@@ -4,8 +4,6 @@
 
 import std/[tables, bitops, typetraits, hashes, sequtils, math, macros]
 
-{.feature:"v2".}
-
 const
   MAX_COMPONENT_LAYER = 4
   PARTITION_ZONE_CAP = 10
@@ -44,24 +42,24 @@ type
 #                   Raises Defect. Use for invariant violations that are
 #                   *always* programming errors regardless of build mode
 #                   (null dereference, OOB access, infinite loops, etc.)
-template checkWarn(code: untyped, msg: string) =
+template checkWarn(code: bool, msg: string) =
   # Non-fatal warning emitted only in debug (un-optimised) builds.
   when not defined(release) and not defined(danger):
     if not (code):
       debugEcho "[ECS WARN] " & msg
 
-template check(code: untyped, msg: string) =
+template check(code: bool, msg: string) =
   # Hard assertion active in debug + release, suppressed by -d:danger.
   when not defined(danger):
     doAssert code, "[ECS ERROR] " & msg
 
-template checkCritical(code: untyped, msg: string) =
+template checkCritical(code: bool, msg: string) =
   # Always-active guard — fires even under -d:danger.
   # Use for invariants whose violation is always a programming error.
   if unlikely(not (code)):
     raise newException(Defect, "[ECS CRITICAL] " & msg)
 
-template onDanger(code: untyped) =
+template onDanger(code: bool) =
   # Code that executes only when NOT in -d:danger mode.
   when not defined(danger):
     code
@@ -226,17 +224,17 @@ proc getArchetype*(w:ECSWorld, e:SomeEntity):ArchetypeNode =
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
   return w.getArchetype(d.obj)
 
-template makeId*(bid,idx:untyped):uint32 =
+template makeId*(bid,idx: SomeInteger):uint32 =
   ## Bild an entity storage ID from a block id `bid` and intra id `idx`
   (bid.uint32 shl ID_SHIFT) or idx.uint32
 
-template makeId(i:untyped):uint32 =
+template makeId(i: SomeInteger):uint32 =
   let bid = i.uint32 div DEFAULT_BLK_SIZE.uint32
   let idx = i.uint32 mod DEFAULT_BLK_SIZE.uint32
 
   (bid shl ID_SHIFT) or idx
 
-template infoFromID*(i:untyped): untyped =
+template infoFromID*(i: SomeInteger): tuple[bid, idx: uint32] =
   let bid = i.uint32 div DEFAULT_BLK_SIZE.uint32
   let idx = i.uint32 mod DEFAULT_BLK_SIZE.uint32
 
@@ -250,7 +248,7 @@ proc isAlive*(w:ECSWorld, d:DenseHandle):bool =
 
 # Return an entity id
 # This is used to allocate new entities
-template getStableEntity(world:ECSWorld):uint32 =
+proc getStableEntity(world:ECSWorld):uint32 =
   if world.free_entities.len > 0:
     world.free_entities.pop()
   else:
