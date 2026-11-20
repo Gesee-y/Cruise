@@ -53,107 +53,124 @@ type
     ## Change counter tick
     tick: uint64
 
-proc toSoATuple(T: NimNode, N: int): NimNode =
-  ## Transform an object type into a tuple-of-arrays (SoA-compatible) type.
-  ##
-  ## Each field of the original object becomes an `array[N, FieldType]`
-  ## entry in the resulting tuple.
-  ##
-  ## This is used at compile time by macros to derive SoA storage layouts.
-  var res = newNimNode(nnkTupleTy)
-  let o = T.getType()[2]
+when not defined(nimony):
+  proc toSoATuple(T: NimNode, N: int): NimNode =
+    ## Transform an object type into a tuple-of-arrays (SoA-compatible) type.
+    ##
+    ## Each field of the original object becomes an `array[N, FieldType]`
+    ## entry in the resulting tuple.
+    ##
+    ## This is used at compile time by macros to derive SoA storage layouts.
+    var res = newNimNode(nnkTupleTy)
+    let o = T.getType()[2]
 
-  for f in o:
-    let v = f.getType()
-    var identdef = newNimNode(nnkIdentDefs)
-    var brack = newNimNode(nnkBracketExpr)
-    var intl = newNimNode(nnkIntLit)
+    for f in o:
+      let v = f.getType()
+      var identdef = newNimNode(nnkIdentDefs)
+      var brack = newNimNode(nnkBracketExpr)
+      var intl = newNimNode(nnkIntLit)
 
-    identdef.add(ident(f.strVal))
-    identdef.add(brack)
-    identdef.add(newNimNode(nnkEmpty))
+      identdef.add(ident(f.strVal))
+      identdef.add(brack)
+      identdef.add(newNimNode(nnkEmpty))
 
-    brack.add(ident"array")
-    brack.add(intl)
+      brack.add(ident"array")
+      brack.add(intl)
 
-    if v.kind == nnkBracketExpr:
-      if v[0].strVal == "distinct":
-        brack.add ident(v.getTypeInst.strVal)
-      elif v[0].strVal == "array":
-        v[0] = ident v[0].strVal
+      if v.kind == nnkBracketExpr:
+        if v[0].strVal == "distinct":
+          brack.add ident(v.getTypeInst.strVal)
+        elif v[0].strVal == "array":
+          v[0] = ident v[0].strVal
 
-        if v[1].kind == nnkBracketExpr:
-          var temp = newNimNode(nnkInfix)
-          temp.add(ident "..")
-          temp.add(v[1][1])
-          temp.add(v[1][2])
-          v[1] = temp
+          if v[1].kind == nnkBracketExpr:
+            var temp = newNimNode(nnkInfix)
+            temp.add(ident "..")
+            temp.add(v[1][1])
+            temp.add(v[1][2])
+            v[1] = temp
 
-        v[2] = ident v[2].strVal
-        brack.add(v)
-      elif v[0].strVal == "set":
-        v[0] = ident(v[0].strVal)
-        if v[1].kind == nnkEnumTy:
-          v[1] = ident(v[1].getTypeInst.strVal)
+          v[2] = ident v[2].strVal
+          brack.add(v)
+        elif v[0].strVal == "set":
+          v[0] = ident(v[0].strVal)
+          if v[1].kind == nnkEnumTy:
+            v[1] = ident(v[1].getTypeInst.strVal)
 
-        brack.add(v)
+          brack.add(v)
 
-    elif v.kind == nnkEnumTy or v.kind == nnkObjectTy:
-      brack.add(ident(v.getTypeInst.strVal))
-    else:
-      brack.add(ident(v.strVal))
+      elif v.kind == nnkEnumTy or v.kind == nnkObjectTy:
+        brack.add(ident(v.getTypeInst.strVal))
+      else:
+        brack.add(ident(v.strVal))
 
-    intl.intVal = N
+      intl.intVal = N
 
-    res.add(identdef)
+      res.add(identdef)
 
-  return res
+    return res
 
-macro toSoAFragmentTy*(Ty: typedesc, N: static int = DEFAULT_BLK_SIZE,
-    P: static bool = false): untyped =
-  let T = Ty.getTypeInst()[1]
-  let S = sizeof(uint)*8
-  let ty = toSoATuple(Ty.getType[1], N)
-  let sy = toSoATuple(Ty.getType[1], S)
-  return quote("@") do:
-    SoAFragment[`@N`, `@P`,`@ty`,`@T`]
+  macro toSoAFragmentTy*(Ty: typedesc, N: static int = DEFAULT_BLK_SIZE,
+      P: static bool = false): untyped =
+    let T = Ty.getTypeInst()[1]
+    let S = sizeof(uint)*8
+    let ty = toSoATuple(Ty.getType[1], N)
+    let sy = toSoATuple(Ty.getType[1], S)
+    return quote("@") do:
+      SoAFragment[`@N`, `@P`,`@ty`,`@T`]
 
-template toVecTy*[T](ty: typedesc[T], N: static int = DEFAULT_BLK_SIZE,
-    P: static bool = false): untyped = FragmentArray[N, P, VecFragment[N, P, T], VecFragment[sizeof(uint)*8, P, T], T]
-macro soaCastTo*(obj: untyped, Ty: typedesc, N: static int,
-    P: static bool = false): untyped =
-  ## Cast an existing value to a `FragmentArray` of the given type.
-  ##
-  ## This is a low-level operation and assumes the underlying layout
-  ## already matches the requested FragmentArray.
-  let T = Ty.getTypeInst()[1]
-  let S = sizeof(uint)*8
-  let ty = toSoATuple(Ty.getType[1], N)
-  let sy = toSoATuple(Ty.getType[1], S)
+  template toVecTy*[T](ty: typedesc[T], N: static int = DEFAULT_BLK_SIZE,
+      P: static bool = false): untyped = FragmentArray[N, P, VecFragment[N, P, T], VecFragment[sizeof(uint)*8, P, T], T]
+  macro soaCastTo*(obj: untyped, Ty: typedesc, N: static int,
+      P: static bool = false): untyped =
+    ## Cast an existing value to a `FragmentArray` of the given type.
+    ##
+    ## This is a low-level operation and assumes the underlying layout
+    ## already matches the requested FragmentArray.
+    let T = Ty.getTypeInst()[1]
+    let S = sizeof(uint)*8
+    let ty = toSoATuple(Ty.getType[1], N)
+    let sy = toSoATuple(Ty.getType[1], S)
 
-  return quote("@") do:
-    cast[FragmentArray[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`]](`@obj`)
+    return quote("@") do:
+      cast[FragmentArray[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`]](`@obj`)
 
-template vecCastTo*(obj: untyped, Ty: typedesc, N: static int,
-    P: static bool = false): untyped =
-  cast[FragmentArray[N, P, VecFragment[N, P, Ty], VecFragment[UINT_BITS, P, Ty], Ty]](obj)
+  template vecCastTo*(obj: untyped, Ty: typedesc, N: static int,
+      P: static bool = false): untyped =
+    cast[FragmentArray[N, P, VecFragment[N, P, Ty], VecFragment[UINT_BITS, P, Ty], Ty]](obj)
 
-macro newSoAFragArr*(Ty: typedesc, N: static int,
-    P: static bool = false): untyped =
-  ## Allocate and initialize a new `FragmentArray`.
-  ##
-  ## This sets up empty dense storage and pre-allocates sparse structures.
-  let T = Ty.getTypeInst()[1]
-  let ty = toSoATuple(Ty.getType[1], N)
-  let sy = toSoATuple(Ty.getType[1], sizeof(uint)*8)
-  let S = sizeof(uint)*8
-  return quote("@") do:
-    let f = new(FragmentArray[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`])
-    f.sparse = newSeqOfCap[SoAFragment[`@S`, `@P`, `@sy`, `@T`]](INITIAL_SPARSE_SIZE)
-    f.toSparse = newSeqOfCap[int](INITIAL_SPARSE_SIZE*`@S`)
-    f.freeBlocks = newSeq[int]()
-    f.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
-    f
+  macro newSoAFragArr*(Ty: typedesc, N: static int,
+      P: static bool = false): untyped =
+    ## Allocate and initialize a new `FragmentArray`.
+    ##
+    ## This sets up empty dense storage and pre-allocates sparse structures.
+    let T = Ty.getTypeInst()[1]
+    let ty = toSoATuple(Ty.getType[1], N)
+    let sy = toSoATuple(Ty.getType[1], sizeof(uint)*8)
+    let S = sizeof(uint)*8
+    return quote("@") do:
+      let f = new(FragmentArray[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`])
+      f.sparse = newSeqOfCap[SoAFragment[`@S`, `@P`, `@sy`, `@T`]](INITIAL_SPARSE_SIZE)
+      f.toSparse = newSeqOfCap[int](INITIAL_SPARSE_SIZE*`@S`)
+      f.freeBlocks = newSeq[int]()
+      f.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
+      f
+else:
+  template toSoAFragmentTy*(t: typedesc, N: static[int] = DEFAULT_BLK_SIZE, 
+    P: static[bool] = false): untyped {.requires: N > 0., plugin: "deps/fragment"}
+
+  template soaCastTo*(obj: pointer, ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
+    P: static[bool] = false): untyped {.requires: N > 0, plugin: "deps/fragment".}
+
+  template vecCastTo*(obj: untyped, Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
+      P: static[bool] = false): untyped {.untyped, requires: N > 0.} =
+    cast[FragmentArray[N, P, VecFragment[N, P, Ty], VecFragment[UINT_BITS, P, Ty], Ty]](obj)
+
+  template newSoAFragArr*(Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
+      P: static[bool] = false): untyped {.requires: N > 0, plugin: "deps/fragment".}
+
+when defined(nimony):
+  {.push: untyped.}
 
 proc newVecFragArr*[T](ty: typedesc[T], N: static int,
     P: static bool = false): FragmentArray[N, P, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T], T] =
@@ -164,6 +181,9 @@ proc initFragArr*[N,P,T,S,B](fr: var FragmentArray[N,P,T,S,P]) =
   fr.toSparse = newSeqOfCap[int](INITIAL_SPARSE_SIZE*UINT_BITS)
   fr.freeBlocks = newSeq[int]()
   fr.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
+
+when defined(nimony):
+  {.pop: untyped.}
 
 # ################################################################################################################################################## #
 # ############################################################## OPERATIONS ######################################################################## #
