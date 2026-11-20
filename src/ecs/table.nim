@@ -21,6 +21,7 @@ const
   DEFAULT_BLK_SIZE = UINT_BITS*UINT_BITS
   # Initial capacity of the sparse storage.
   INITIAL_SPARSE_SIZE = 10000
+  IS_NIM3 = defined(nimony)
 
 type
   Range = object

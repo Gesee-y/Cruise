@@ -53,7 +53,7 @@ type
     ## Change counter tick
     tick: uint64
 
-when not defined(nimony):
+when not IS_NIM3:
   proc toSoATuple(T: NimNode, N: int): NimNode =
     ## Transform an object type into a tuple-of-arrays (SoA-compatible) type.
     ##
@@ -169,7 +169,7 @@ else:
   template newSoAFragArr*(Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
       P: static[bool] = false): untyped {.requires: N > 0, plugin: "deps/fragment".}
 
-when defined(nimony):
+when IS_NIM3:
   {.push: untyped.}
 
 proc newVecFragArr*[T](ty: typedesc[T], N: static int,
@@ -182,7 +182,7 @@ proc initFragArr*[N,P,T,S,B](fr: var FragmentArray[N,P,T,S,P]) =
   fr.freeBlocks = newSeq[int]()
   fr.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
 
-when defined(nimony):
+when IS_NIM3:
   {.pop: untyped.}
 
 # ################################################################################################################################################## #
