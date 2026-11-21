@@ -5,9 +5,8 @@ type
   Position = object
     x, y, z: float32
 
-const
-  TestBlockSize = (sizeof(uint) * 8) * (sizeof(uint) * 8)
-  TestIdShift = 12
+const TestBlockSize = (sizeof(uint) * 8) * (sizeof(uint) * 8)
+const TestIdShift = 12
 
 suite "Type-erased fragment operations":
   test "Copies a SoA slot without its component type":
