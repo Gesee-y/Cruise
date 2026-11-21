@@ -121,8 +121,9 @@ proc unsafeAdd*(seqVar: pointer; val: ptr byte; stride: int) =
 # Safe API
 # -------------------------------------------------------------------------------
 
+const header = sizeof(int)
+
 proc ensureCap[T](s: var VSeq[T], len: int) =
-  let header = sizeof(int)
   if s.payload.cap < len:
     let newCap = len*2
     let newData = realloc0(s.payload, header + s.payload.cap * sizeof(T), header + newCap * sizeof(T))
@@ -264,6 +265,9 @@ template destroy[T](s: var VSeq[T]) =
     s[i].reset()
 
   s.payload.dealloc()
+  s.len = 0
+
+proc `=wasMoved`*[T](s: var VSeq[T]) =
   s.len = 0
 
 proc `=destroy`*[T](s: var VSeq[T]) =

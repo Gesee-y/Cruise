@@ -29,6 +29,11 @@ type
 
   ArchetypeMask = array[MAX_COMPONENT_LAYER, uint]
 
+template checkIsNil(h: pointer, action: untyped): bool =
+  when not IS_NIM3:
+    if h == nil:
+      action
+
 # Three severity levels for different build configurations:
 #
 #  checkWarn      — Debug builds only (no -d:release, no -d:danger).
@@ -229,11 +234,11 @@ proc getArchetype*(w:ECSWorld, e:SomeEntity):ArchetypeNode =
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
   return w.getArchetype(d.obj)
 
-template makeId*(bid,idx: SomeInteger):uint32 =
+template makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): uint32 =
   ## Bild an entity storage ID from a block id `bid` and intra id `idx`
   (bid.uint32 shl ID_SHIFT) or idx.uint32
 
-template makeId(i: SomeInteger):uint32 =
+template makeIdFromLinear*(i: SomeInteger):uint32 =
   let bid = i.uint32 div DEFAULT_BLK_SIZE.uint32
   let idx = i.uint32 mod DEFAULT_BLK_SIZE.uint32
 

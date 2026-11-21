@@ -15,6 +15,39 @@ else:
     L0_MASK*  = 63
   type BitBlock* = uint64
 
+when not declared(countTrailingZeroBits):
+  proc countTrailingZeroBits*(x: uint64): int {.inline.} =
+    if x == 0: return 64
+    var v = x
+    var c = 0
+    if (v and 0xFFFFFFFF'u64) == 0:
+      c += 32
+      v = v shr 32
+    if (v and 0xFFFF'u64) == 0:
+      c += 16
+      v = v shr 16
+    if (v and 0xFF'u64) == 0:
+      c += 8
+      v = v shr 8
+    if (v and 0xF'u64) == 0:
+      c += 4
+      v = v shr 4
+    if (v and 0x3'u64) == 0:
+      c += 2
+      v = v shr 2
+    if (v and 0x1'u64) == 0:
+      c += 1
+    c
+
+when not declared(countSetBits):
+  proc countSetBits*(x: uint64): int {.inline.} =
+    var v = x
+    var c = 0
+    while v != 0:
+      v = v and (v - 1)
+      inc c
+    c
+
 # ============================================================================
 # Dense HiBitSet — 3-level
 # ============================================================================
@@ -129,30 +162,56 @@ template unsetBatch*(h: var HiBitSet, idxs: openArray[uint|int]) =
   for idx in idxs:
     h.unset(idx.int)
 
-proc get*(h: HiBitSet | ptr HiBitSet, idx: int): bool {.inline.} =
+proc get*(h: HiBitSet, idx: int): bool {.inline.} =
   ## Returns true if the bit at `idx` is set. Time complexity: O(1)
   if idx >= h.len: return false
   let l0Idx  = idx shr L0_SHIFT
   let bitPos = idx and L0_MASK
   (h.layer0[l0Idx] and (BitBlock(1) shl bitPos)) != 0
 
-proc getL0*(h: HiBitSet | ptr HiBitSet, idx: int): BitBlock {.inline.} =
+proc get*(h: ptr HiBitSet, idx: int): bool {.inline.} =
+  checkIsNil h: 
+    return false
+  get(h[], idx)
+
+proc getL0*(h: HiBitSet, idx: int): BitBlock {.inline.} =
   ## Returns the raw block at layer0 index `idx`.
   if idx >= h.layer0.len: return 0
   h.layer0[idx]
 
-proc getL1*(h: HiBitSet | ptr HiBitSet, idx: int): BitBlock {.inline.} =
+proc getL0*(h: ptr HiBitSet, idx: int): BitBlock {.inline.} =
+  checkIsNil h: 
+    return 0
+  getL0(h[], idx)
+
+proc getL1*(h: HiBitSet, idx: int): BitBlock {.inline.} =
   ## Returns the raw block at layer0 index `idx`.
   if idx >= h.layer1.len: return 0
   h.layer1[idx]
 
-proc hasL0*(h: HiBitSet | ptr HiBitSet, l0Idx: int): bool {.inline.} =
+proc getL1*(h: ptr HiBitSet, idx: int): BitBlock {.inline.} =
+  checkIsNil h: 
+    return 0
+  getL1(h[], idx)
+
+proc hasL0*(h: HiBitSet, l0Idx: int): bool {.inline.} =
   l0Idx < h.layer0.len
 
-proc `[]`*(h: HiBitSet | ptr HiBitSet, idx: int): bool {.inline.} = h.get(idx)
+proc hasL0*(h: ptr HiBitSet, l0Idx: int): bool {.inline.} =
+  checkIsNil h: 
+    return false
+  hasL0(h[], l0Idx)
 
-proc `[]=`*(h: var HiBitSet | ptr HiBitSet, idx: int, value: bool) {.inline.} =
+proc `[]`*(h: HiBitSet, idx: int): bool {.inline.} = h.get(idx)
+proc `[]`*(h: ptr HiBitSet, idx: int): bool {.inline.} = h.get(idx)
+
+proc `[]=`*(h: var HiBitSet, idx: int, value: bool) {.inline.} =
   if value: h.set(idx) else: h.unset(idx)
+
+proc `[]=`*(h: ptr HiBitSet, idx: int, value: bool) {.inline.} =
+  checkIsNil h:
+    return
+  if value: h[].set(idx) else: h[].unset(idx)
 
 proc clear*(h: var HiBitSet) =
   ## Resets all bits to 0. Time complexity: O(n)
@@ -162,7 +221,7 @@ proc clear*(h: var HiBitSet) =
 
 # ---------- block-level helpers used by set operations ----------
 
-template rebuildL1L2(res: var HiBitSet | ptr HiBitSet) =
+template rebuildL1L2(res: var HiBitSet) =
   ## Recomputes layer1 and layer2 from scratch based on layer0.
   ## Used after bulk operations that set layer0 directly.
   for l1Idx in 0..<res.layer1.len: res.layer1[l1Idx] = 0
@@ -190,7 +249,7 @@ template `and`*(a, b: var HiBitSet): HiBitSet =
   res.rebuildL1L2()
   res
 
-template `andi`*(a: var HiBitSet | ptr HiBitSet, b: var HiBitSet | ptr HiBitSet) =
+template `andi`*(a: var HiBitSet, b: var HiBitSet) =
   ## In-place AND.
   let minL0 = min(a.layer0.len, b.layer0.len)
   a.layer0.setLen(minL0)
@@ -218,7 +277,7 @@ template `or`*(a, b: var HiBitSet): HiBitSet =
   res.rebuildL1L2()
   res
 
-template `ori`*(a: var HiBitSet | ptr HiBitSet, b: var HiBitSet | ptr HiBitSet) =
+template `ori`*(a: var HiBitSet, b: var HiBitSet) =
   ## In-place OR.
   let maxL0 = max(a.layer0.len, b.layer0.len)
   let maxL1 = (maxL0 + L0_BITS - 1) shr L0_SHIFT
@@ -259,7 +318,7 @@ template andNot*(a, b: HiBitSet): HiBitSet =
   res.rebuildL1L2()
   res
 
-template andNoti*(a: var HiBitSet | ptr HiBitSet, b: HiBitSet | ptr HiBitSet) =
+template andNoti*(a: var HiBitSet, b: HiBitSet) =
   ## In-place AND NOT.
   for i in 0..<a.layer0.len:
     let bVal = if i < b.layer0.len: b.layer0[i] else: BitBlock(0)
@@ -285,12 +344,8 @@ template `noti`*(a: var HiBitSet) =
 
 # ---------- iteration ----------
 
-iterator items*(h: HiBitSet | ptr HiBitSet): int =
+iterator items*(h: HiBitSet): int =
   ## Iterates over all set bit indices using trailing-zero-count skipping.
-  ##
-  ## Example:
-  ##   for idx in bitset:
-  ##     echo "bit ", idx, " is set"
   for l2Idx in 0..<h.layer2.len:
     var l2Block = h.layer2[l2Idx]
     while l2Block != 0:
@@ -314,7 +369,7 @@ iterator items*(h: HiBitSet | ptr HiBitSet): int =
 
       l2Block = l2Block and (l2Block - 1)
 
-iterator blkIter*(h: HiBitSet | ptr HiBitSet): int =
+iterator blkIter*(h: HiBitSet): int =
   ## Iterates over layer0 block indices that contain at least one set bit.
   for l2Idx in 0..<h.layer2.len:
     var l2Block = h.layer2[l2Idx]
