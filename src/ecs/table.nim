@@ -65,6 +65,10 @@ template onDanger(code: bool) =
   when not defined(danger):
     code
 
+when IS_NIM3:
+  include "unsafeSeqV3.nim"
+else:
+  include "unsafeSeqV2.nim"
 include "sparseset.nim"
 include "hibitset.nim"
 

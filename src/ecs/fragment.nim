@@ -196,105 +196,121 @@ else:
 # ############################################################## OPERATIONS ######################################################################## #
 # ################################################################################################################################################## #
 
-macro toObject(Ty: typedesc, c: untyped, idx: untyped): untyped =
-  # Materialize an AoS object from SoA storage at a given index.
-  # This version builds an object literal directly.
-  let T = Ty.getTypeInst()[1]
-  var res = newNimNode(nnkObjConstr)
-  let ty = Ty.getType()[1].getType()[2]
-  res.add(T)
+when not IS_NIM3:
+  macro toObject(Ty: typedesc, c: untyped, idx: untyped): untyped =
+    # Materialize an AoS object from SoA storage at a given index.
+    # This version builds an object literal directly.
+    let T = Ty.getTypeInst()[1]
+    var res = newNimNode(nnkObjConstr)
+    let ty = Ty.getType()[1].getType()[2]
+    res.add(T)
 
-  for f in ty:
-    var ex = newNimNode(nnkExprColonExpr)
-    var brack = newNimNode(nnkBracketExpr)
-    var brack2 = newNimNode(nnkDotExpr)
+    for f in ty:
+      var ex = newNimNode(nnkExprColonExpr)
+      var brack = newNimNode(nnkBracketExpr)
+      var brack2 = newNimNode(nnkDotExpr)
 
-    ex.add(ident(f.strVal))
-    brack2.add(c)
-    brack2.add(ident(f.strVal))
-    brack.add(brack2)
-    brack.add(idx)
-    ex.add(brack)
-    res.add(ex)
+      ex.add(ident(f.strVal))
+      brack2.add(c)
+      brack2.add(ident(f.strVal))
+      brack.add(brack2)
+      brack.add(idx)
+      ex.add(brack)
+      res.add(ex)
 
-  return quote("@") do:
-    `@res`
+    return quote("@") do:
+      `@res`
 
-macro toObjectParam(T: typedesc, c: untyped, idx: untyped): untyped =
-  # Materialize an AoS object using a constructor call.
-  # This version respects Nim hygiene and avoids redeclarations in C backends.
-  let typeNode = T.getType()
+  macro toObjectParam(T: typedesc, c: untyped, idx: untyped): untyped =
+    # Materialize an AoS object using a constructor call.
+    # This version respects Nim hygiene and avoids redeclarations in C backends.
+    let typeNode = T.getType()
 
-  let typeName = typeNode[1].strVal
-  let constructorName = ident("new" & typeName)
+    let typeName = typeNode[1].strVal
+    let constructorName = ident("new" & typeName)
 
-  let fields = typeNode[1].getType()[2]
+    let fields = typeNode[1].getType()[2]
 
-  var res = newNimNode(nnkCall)
-  res.add(constructorName)
+    var res = newNimNode(nnkCall)
+    res.add(constructorName)
 
-  for f in fields:
-    let bracketAccess = newNimNode(nnkBracketExpr).add(c, idx)
-    let fieldAccess = newDotExpr(bracketAccess, ident(f.strVal))
-    res.add(fieldAccess)
+    for f in fields:
+      let bracketAccess = newNimNode(nnkBracketExpr).add(c, idx)
+      let fieldAccess = newDotExpr(bracketAccess, ident(f.strVal))
+      res.add(fieldAccess)
 
-  return res
+    return res
 
-macro toObjectMod(T: typedesc, c: untyped, idx: untyped, v: untyped) =
-  # Assign all fields of an AoS value into SoA storage at a given index.
-  var res = newNimNode(nnkStmtList)
-  let ty = T.getType()[1].getType()[2]
+  macro toObjectMod(T: typedesc, c: untyped, idx: untyped, v: untyped) =
+    # Assign all fields of an AoS value into SoA storage at a given index.
+    var res = newNimNode(nnkStmtList)
+    let ty = T.getType()[1].getType()[2]
 
-  for f in ty:
-    var asg = newNimNode(nnkAsgn)
-    var brack = newNimNode(nnkBracketExpr)
-    var dot1 = newNimNode(nnkDotExpr)
-    var dot2 = newNimNode(nnkDotExpr)
+    for f in ty:
+      var asg = newNimNode(nnkAsgn)
+      var brack = newNimNode(nnkBracketExpr)
+      var dot1 = newNimNode(nnkDotExpr)
+      var dot2 = newNimNode(nnkDotExpr)
 
-    dot1.add(c)
-    dot1.add(ident(f.strVal))
-    brack.add(dot1)
-    brack.add(idx)
-    asg.add(brack)
+      dot1.add(c)
+      dot1.add(ident(f.strVal))
+      brack.add(dot1)
+      brack.add(idx)
+      asg.add(brack)
 
-    dot2.add(v)
-    dot2.add(ident(f.strVal))
-    asg.add(dot2)
-    res.add(asg)
+      dot2.add(v)
+      dot2.add(ident(f.strVal))
+      asg.add(dot2)
+      res.add(asg)
 
-  return quote("@") do:
-    `@res`
+    return quote("@") do:
+      `@res`
 
-macro toObjectCopy(T: typedesc, cDst: untyped, idxDst: untyped, cSrc: untyped,
-    idxSrc: untyped) =
-  ## Override SoA values using another SoA-backed value directly field-by-field.
-  var res = newNimNode(nnkStmtList)
-  let ty = T.getType()[1].getType()[2]
+  macro toObjectCopy(T: typedesc, cDst: untyped, idxDst: untyped, cSrc: untyped,
+      idxSrc: untyped) =
+    ## Override SoA values using another SoA-backed value directly field-by-field.
+    var res = newNimNode(nnkStmtList)
+    let ty = T.getType()[1].getType()[2]
 
-  for f in ty:
-    var asg = newNimNode(nnkAsgn)
-    var brack = newNimNode(nnkBracketExpr)
-    var brack2 = newNimNode(nnkBracketExpr)
-    var dot1 = newNimNode(nnkDotExpr)
-    var dot2 = newNimNode(nnkDotExpr)
+    for f in ty:
+      var asg = newNimNode(nnkAsgn)
+      var brack = newNimNode(nnkBracketExpr)
+      var brack2 = newNimNode(nnkBracketExpr)
+      var dot1 = newNimNode(nnkDotExpr)
+      var dot2 = newNimNode(nnkDotExpr)
 
-    dot1.add(cDst)
-    dot1.add(ident(f.strVal))
-    brack.add(dot1)
-    brack.add(idxDst)
-    asg.add(brack)
+      dot1.add(cDst)
+      dot1.add(ident(f.strVal))
+      brack.add(dot1)
+      brack.add(idxDst)
+      asg.add(brack)
 
-    dot2.add(cSrc)
-    dot2.add(ident(f.strVal))
-    brack2.add(dot2)
-    brack2.add(idxSrc)
-    asg.add(brack2)
-    res.add(asg)
+      dot2.add(cSrc)
+      dot2.add(ident(f.strVal))
+      brack2.add(dot2)
+      brack2.add(idxSrc)
+      asg.add(brack2)
+      res.add(asg)
 
-  return quote("@") do:
-    `@res`
+    return quote("@") do:
+      `@res`
 
-template getDenseMeta*(i):untyped =
+else:
+  # Fetch an element from an SoA fragment array
+  macro toObject[N: static[int], P: static[bool], D: SoAFragment, S: SoAFragment, T](Ty: typedesc[T], 
+    c: FragmentArray[N, P, D, S], idx: int): untyped {.requires: idx >= 0 and idx < N, plugin: "deps/object".}
+
+  # Modify an element in a SoA fragment array
+  macro toObjectMod[N: static[int], P: static[bool], D: SoAFragment, S: SoAFragment, T](Ty: typedesc[T], 
+    c: var FragmentArray[N, P, D, S], idx: int, v: T) {.requires: idx >= 0 and idx < N, plugin: "deps/object".}
+ 
+  # Copy an element of a SoA frament array into another
+  # Avoids making an intermediate copy for the operation.
+  macro toObjectCopy[N: static[int], P: static[bool], D: SoAFragment, S: SoAFragment, T](Ty: typedesc[T], 
+    cDst: var FragmentArray[N, P, D, S, T], cSrc: FragmentArray[N, P, D, S, T], 
+    idxDst, idxSrc: int) {.requires: idxDst >= 0 and idxDst < N, plugin: "deps/object".}
+
+template getDenseMeta*(i: SomeInteger):untyped =
   (i shr ID_SHIFT, i and ID_MASK)
 
 template toIdx*(i: untyped): untyped =
