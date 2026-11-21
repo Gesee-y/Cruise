@@ -119,8 +119,6 @@ proc getRawInterface*[N: static[int], P: static[bool], T, S: AllFragment, B: obj
     result.blockStride = sizeof(T)
     result.blockDataOffset = (cast[uint](addr blockValue.data) -
       cast[uint](addr blockValue)).int
-  else:
-    {.error: "raw fragment interface supports SoAFragment and VecFragment only".}
   result.sparseLength = f.blocks.sparseLen
   result.denseLength = f.blocks.denseLen
   result.denseData = f.blocks.rawDenseData
@@ -310,7 +308,7 @@ else:
   template newSoAFragArr*(ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
         P: static[bool] = false): untyped {.requires: N > 0, untyped.} =
 
-    var f = new(FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty])
+    var f: FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty]
     initFragArr(f)
     f
 
@@ -359,9 +357,8 @@ else:
       inc i
 
 template getDenseMeta*(i: SomeInteger): (uint, uint) =
-  block:
-    let packed = i.uint
-    (packed shr ID_SHIFT, packed and ID_MASK.uint)
+  let packed = i.uint
+  (packed shr ID_SHIFT, packed and ID_MASK.uint)
 
 template toIdx*(i: SomeInteger): uint =
   ## Convert a packed (block,index) ID into a linear index.
@@ -573,20 +570,18 @@ proc deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: o
 
 when defined(nimony):
   {.push: untyped.}
-proc `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B] | ref SoAFragment[N,
-    P, T, B], i: SomeInteger, v: untyped) =
+proc `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: SomeInteger, v: untyped) =
   ## Write a value into a fragment slot.
-  check(i.int < N, "Invalid access. " & $i &
+  check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
   when P:
     setComponent(addr blk, i.uint, v)
   else:
     toObjectMod(B, blk.data, i.uint, v)
 
-proc `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T,
-    B] | ref SoAFragment[N, P, T, B], i: SomeInteger): B =
+proc `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B], i: SomeInteger): B =
   ## Read a value from a fragment slot.
-  check(i.int < N, "Invalid access. " & $i &
+  check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
 
   when P == true:
@@ -594,18 +589,18 @@ proc `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[
   else:
     toObject(B, blk.data, i)
 
-proc `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B] | ref VecFragment[N, P, B], i: SomeInteger, v: B) =
+proc `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: SomeInteger, v: B) =
   ## Write a value into a fragment slot.
-  check(i.int < N, "Invalid access. " & $i &
+  check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
   when P:
     setComponent(addr blk, i.uint, v)
   else:
     blk.data[i] = v
 
-proc `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B] | ref VecFragment[N, P, B], i: SomeInteger): B =
+proc `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: SomeInteger): B =
   ## Read a value from a fragment slot.
-  check(i.int < N, "Invalid access. " & $i &
+  check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
 
   when P == true:
