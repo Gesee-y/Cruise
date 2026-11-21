@@ -1,50 +1,74 @@
 import plugins
+import std/[syncio]
 
-proc isTypevar(defs: NifCursor; s: SymId): bool =
-  ## The compiler answers a request for a type variable with its `(typevar …)`
-  ## declaration, so this is a positive test. Inferring "typevar" from a symbol's
-  ## absence would instead report every not-yet-requested type as one.
-  isTypevarDecl(findDecl(defs, s))
+proc toSoATupleTy(def, c: NifCursor, n: NifCursor): NifBuilder =
+  result = createTree()
+  var ty = firstChild(c)
+  skip ty # Skip calling template name
+  var obj: NifCursor = ty
 
-proc collectUnknown(defs: NifCursor; n: NifCursor; missing: var seq[SymId];
-                    instanceArgs: bool) =
-  ## Every symbol in `n` that has not been provided yet. Collected across the
-  ## whole argument, so one request covers a level instead of one round each.
-  var n = n
-  if n.kind == Symbol:
-    let decl = findDecl(defs, n.symId)
+  # If it's an object type that was passed to the proc
+  # Else it's a tuple
+  if obj.kind == Symbol:
+    var decl = findDecl(def, ty.symId)
     if not decl.hasMore:
-      missing.add n.symId
-    elif instanceArgs and decl.stmtKind == TypeS and asTypeDecl(decl).typevars.typeKind == AtT:
-      # A generic instance: `$` renders its arguments, so they are needed too.
-      collectUnknown(defs, asTypeDecl(decl).typevars, missing, instanceArgs)
-  elif n.kind == TagLit:
-    n.into:
-      while n.hasMore:
-        collectUnknown(defs, n, missing, instanceArgs)
-        skip n
+      return needTypes(@[ty.symId])
 
-proc unwrap(n: NifCursor): NifCursor =
-  ## `typeof(x)` reaches a plugin as `(typedesc X)` while a written-out type
-  ## expression does not, so normalize before looking at the type itself.
-  result = n
-  if result.typeKind == TypedescT:
-    result = firstChild(result)
+    obj = firstChild(def).firstChild
+    skip obj
+    skip obj
+    skip obj
+    skip obj
+  
+  result.withTree TupleT, obj.info:
+    if obj.typeKind == TupleT:
+      obj.loopInto:
+        result.withTree KvU, obj.info:
+          var ty = firstChild(obj)
+          result.takeTree(ty)
+          result.withTree ArrayT, ty.info:
+            result.addSubtree ty
+            result.withTree RangetypeT, ty.info:
+              result.withTree IT, ty.info:
+                result.addIntLit(sizeof(int)*8)
 
-proc toSoATupleTy(res: var NifBuilder, def: NifCursor, n: int) =
-  res.withTree TupleT, def.info:
-    for field in def.fields:
-      res.withTree KvU, field.name.info:
-        var f = field
-        res.takeTree f.name
+              result.addIntLit(0)
+              result.withTree SubX, ty.info:
+                result.withTree IT, ty.info:
+                  result.addIntLit(sizeof(int)*8)
+                
+                result.addSubtree(n)
+                result.addIntLit(1)
 
-        res.withTree ArrayT, field.typ.info:
-          res.takeTree f.typ
-          res.withTree, RangeTypeT, field.typ.info:
-            res.withTree, IT, field.typ.info:
-              res.addIntLit(sizeof(int)*8)
+        skip obj
+          
 
-            res.addIntLit(0)
-            res.addIntLit(n-1)
+    elif obj.typeKind == ObjectT:
+      for field in obj.asObjectDecl.fields:
+        result.withTree KvU, field.name.info:
+          var f = field
+          result.takeTree f.name
 
-proc toSoAFragmentTy(res: var NifBuilder, def: NifCursor, n: int, p: bool) =
+          result.withTree ArrayT, field.typ.info:
+            result.takeTree f.typ
+            result.withTree RangetypeT, field.typ.info:
+              result.withTree IT, field.typ.info:
+                result.addIntLit(sizeof(int)*8)
+
+              result.addIntLit(0)
+              result.withTree SubX, field.typ.info:
+                result.withTree IT, field.typ.info:
+                  result.addIntLit(sizeof(int)*8)
+                
+                result.addSubtree(n)
+                result.addIntLit(1)
+    else:
+      result.addTree errorTree("Needs an `object` type or a `tuple` to create an SoA layout.", def)
+
+var inp = loadPluginInput()
+var def = loadTypeDefinitions()
+var n = firstChild(inp)
+skip n
+skip n
+saveTree toSoATupleTy(def, inp, n)
+

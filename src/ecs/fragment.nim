@@ -2,6 +2,8 @@
 # ############################################################# FRAGMENT ARRAYS #################################################################### #
 # ################################################################################################################################################## #
 
+const SPARSE_BLOCK_SIZE = sizeof(int)*8
+
 type
   SoAFragment*[N: static int, P: static bool, T, B] = object
     ## A single Structure-of-Arrays (SoA) fragment.
@@ -52,6 +54,22 @@ type
     freeBlocks: seq[int]
     ## Change counter tick
     tick: uint64
+
+when IS_NIM3:
+  {.push: untyped.}
+
+proc newVecFragArr*[T](ty: typedesc[T], N: static int,
+    P: static bool = false): FragmentArray[N, P, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T], T] =
+  new(result)
+
+proc initFragArr*[N,P,T,S,B](fr: var FragmentArray[N,P,T,S,P]) =
+  fr.sparse = newSeqOfCap[S](INITIAL_SPARSE_SIZE)
+  fr.toSparse = newSeqOfCap[int](INITIAL_SPARSE_SIZE*UINT_BITS)
+  fr.freeBlocks = newSeq[int]()
+  fr.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
+
+when IS_NIM3:
+  {.pop: untyped.}
 
 when not IS_NIM3:
   proc toSoATuple(T: NimNode, N: int): NimNode =
@@ -115,7 +133,6 @@ when not IS_NIM3:
     let T = Ty.getTypeInst()[1]
     let S = sizeof(uint)*8
     let ty = toSoATuple(Ty.getType[1], N)
-    let sy = toSoATuple(Ty.getType[1], S)
     return quote("@") do:
       SoAFragment[`@N`, `@P`,`@ty`,`@T`]
 
@@ -156,34 +173,24 @@ when not IS_NIM3:
       f.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
       f
 else:
-  template toSoAFragmentTy*(t: typedesc, N: static[int] = DEFAULT_BLK_SIZE, 
-    P: static[bool] = false): untyped {.requires: N > 0., plugin: "deps/fragment"}
+  template toSoATuple*(ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE): untyped {.requires: N > 0, plugin: "deps/fragment"}
+  
+  template toSoAFragmentTy*(T: typedesc, N: static[int] = DEFAULT_BLK_SIZE, 
+    P: static[bool] = false): untyped {.requires: N > 0.} = SoAFragment[N, P, toSoATuple(T, N), T]
+  
+  template soaCastTo*(obj: pointer, ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE, 
+    P: static[bool] = false): untyped = cast[FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty]](obj)
 
-  template soaCastTo*(obj: pointer, ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
-    P: static[bool] = false): untyped {.requires: N > 0, plugin: "deps/fragment".}
-
-  template vecCastTo*(obj: untyped, Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
+  template vecCastTo*(obj: pointer, Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
       P: static[bool] = false): untyped {.untyped, requires: N > 0.} =
     cast[FragmentArray[N, P, VecFragment[N, P, Ty], VecFragment[UINT_BITS, P, Ty], Ty]](obj)
 
-  template newSoAFragArr*(Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
-      P: static[bool] = false): untyped {.requires: N > 0, plugin: "deps/fragment".}
+  template newSoAFragArr*(ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
+        P: static[bool] = false): untyped {.requires: N > 0.} =
 
-when IS_NIM3:
-  {.push: untyped.}
-
-proc newVecFragArr*[T](ty: typedesc[T], N: static int,
-    P: static bool = false): FragmentArray[N, P, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T], T] =
-  new(result)
-
-proc initFragArr*[N,P,T,S,B](fr: var FragmentArray[N,P,T,S,P]) =
-  fr.sparse = newSeqOfCap[S](INITIAL_SPARSE_SIZE)
-  fr.toSparse = newSeqOfCap[int](INITIAL_SPARSE_SIZE*UINT_BITS)
-  fr.freeBlocks = newSeq[int]()
-  fr.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
-
-when IS_NIM3:
-  {.pop: untyped.}
+    let f = new(FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty])
+    initFragArr(f)
+    f
 
 # ################################################################################################################################################## #
 # ############################################################## OPERATIONS ######################################################################## #
