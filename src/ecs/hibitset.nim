@@ -610,7 +610,7 @@ proc set*(h: var SparseHiBitSet, idx: int) {.inline.} =
   let l2Bit = l1Idx and L0_MASK
   h.setL2(l2Idx, h.getL2(l2Idx) or (BitBlock(1) shl l2Bit))
 
-proc setBatch*(h: var SparseHiBitSet, idxs: openArray[uint|int]) =
+proc setBatch*(h: var SparseHiBitSet, idxs: openArray[uint]) =
   ## Sets multiple bits. Optimised for sequential / grouped indices.
   if idxs.len == 0: return
   var lastL0Idx = -1
@@ -649,7 +649,7 @@ proc unset*(h: var SparseHiBitSet, idx: int) {.inline.} =
     if l1New == 0:
       h.setL2(l2Idx, h.getL2(l2Idx) and not (BitBlock(1) shl l2Bit))
 
-proc unsetBatch*(h: var SparseHiBitSet, idxs: openArray[uint|int]) =
+proc unsetBatch*(h: var SparseHiBitSet, idxs: openArray[uint]) =
   for idx in idxs: h.unset(idx.int)
 
 proc get*(h: SparseHiBitSet, idx: int): bool {.inline.} =

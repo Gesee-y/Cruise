@@ -288,7 +288,7 @@ when not IS_NIM3:
     return quote("@") do:
       cast[FragmentArray[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`]](`@obj`)
 
-  template vecCastTo*(obj: untyped, Ty: typedesc, N: static int, P: static bool = false): untyped =
+  template vecCastTo*(obj: untyped, Ty: typedesc, N: static int = DEFAULT_BLK_SIZE, P: static bool = false): untyped =
     cast[FragmentArray[N, P, VecFragment[N, P, Ty], VecFragment[UINT_BITS, P, Ty], Ty]](obj)
 
   macro newSoAFragArr*(Ty: typedesc, N: static int = DEFAULT_BLK_SIZE,
@@ -351,27 +351,27 @@ when not IS_NIM3:
         newDotExpr(value, ident(field.strVal))))
 
 else:
-  template toObject*[T: object, C: tuple, I: SomeInteger](Ty: typedesc[T],
+  template toObject*[T: object, C: tuple, I: uint](Ty: typedesc[T],
       c: C, idx: I): T {.plugin: "deps/object".}
 
-  template toObjectParam*[T: object, C: tuple, I: SomeInteger](Ty: typedesc[T],
+  template toObjectParam*[T: object, C: tuple, I: uint](Ty: typedesc[T],
       c: C, idx: I): T {.plugin: "deps/object".}
 
-  template toObjectParam*[T: object, N: static[int], I: SomeInteger](Ty: typedesc[T],
+  template toObjectParam*[T: object, N: static[int], I: uint](Ty: typedesc[T],
       c: array[N, T], idx: I): T = c[idx]
 
-  template toObjectMod*[T: object, C: tuple, I: SomeInteger](Ty: typedesc[T],
+  template toObjectMod*[T: object, C: tuple, I: uint](Ty: typedesc[T],
       c: var C, idx: I, value: T) {.plugin: "deps/object".}
 
-template getDenseMeta*(i: SomeInteger): (uint, uint) =
+template getDenseMeta*(i: uint): (uint, uint) =
   let packed = i.uint
   (packed shr ID_SHIFT, packed and ID_MASK.uint)
 
-template getFragmentMeta[N: static int](i: SomeInteger): (int, int) =
+template getFragmentMeta[N: static int](i: uint): (int, int) =
   let linearIndex = i.int
   (linearIndex div N, linearIndex mod N)
 
-template toIdx*(i: SomeInteger): uint =
+template toIdx*(i: uint): uint =
   ## Convert a packed (block,index) ID into a linear index.
   let (bid, id) = i.getDenseMeta
   id+bid*DEFAULT_BLK_SIZE.uint
@@ -381,9 +381,9 @@ when defined(nimony):
 
 template swapVals(b: untyped, i, j: SomeInteger) =
   ## Swap two values inside a buffer.
-  let tmp = b[i]
-  b[i] = b[j]
-  b[j] = tmp
+  let tmp = b[i.uint]
+  b[i.uint] = b[j.uint]
+  b[j.uint] = tmp
 
 when defined(nimony):
   {.pop.}
@@ -395,8 +395,8 @@ proc overrideVals*[N: static int, P: static bool, T, S: AllFragment, B: object](
 
 template overrideVals[N: static int, P: static bool, T: tuple, B: object](b: var SoAFragment[N, P, T, B], i, j: SomeInteger) =
   ## Override one value with a type-erased copy where permitted.
-  let value = b[j]
-  b[i] = value
+  let value = b[j.uint]
+  b[i.uint] = value
 
 proc overrideValsBatch*[N: static[int], P: static[bool], T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B],
     ids, swapIds, addIds: openArray[uint32]) =
@@ -437,8 +437,8 @@ template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment, B: 
   f.sparse.getMut(physIdx).ticks[si] = f.tick
   checkedChangeFilter(f).sSet(id.int)
 
-template getDenseBlock*(f: FragmentArray, block_id: SomeInteger): untyped = f.blocks[block_id]
-template getSparseBlock*(f: FragmentArray, block_id: SomeInteger): untyped = f.sparse[f.toSparse[block_id]-1]
+template getDenseBlock*(f: FragmentArray, block_id: SomeInteger): untyped = f.blocks[block_id.uint]
+template getSparseBlock*(f: FragmentArray, block_id: SomeInteger): untyped = f.sparse[f.toSparse[block_id.uint]-1]
 template getDenseField*(f: FragmentArray, block_id: SomeInteger, f0: untyped): untyped =
   ## Return a pointer to the column of data in dense storage of the field for a given block id
   ## Example
@@ -455,9 +455,9 @@ template getSparseField*(f: FragmentArray, block_id: SomeInteger,
   ## ```
   addr f.getSparseBlock(block_id).data.f0
 template getBlockTick*(f: var FragmentArray,
-    block_id: SomeInteger): uint64 = f.blkTicks[block_id]
+    block_id: SomeInteger): uint64 = f.blkTicks[block_id.uint]
 template getSparseTick*(f: var FragmentArray,
-    block_id: SomeInteger): uint64 = f.sparseTicks[block_id]
+    block_id: SomeInteger): uint64 = f.sparseTicks[block_id.uint]
 
 template getDataType*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B]): typedesc[B] =
   ## Return the AoS component type stored in this array.
@@ -532,19 +532,19 @@ proc newBlockAt*[N: static int, P: static bool, T, S: AllFragment, B: object](f:
 when defined(nimony):
   {.pop.}
 
-proc getBlockId*(i: SomeInteger): uint =
+proc getBlockId*(i: uint): uint =
   ## Compute the block index for a linear index.
   return (i.uint shr ID_SHIFT.uint)
 
-proc getIdInBlock*(i: SomeInteger): uint =
+proc getIdInBlock*(i: uint): uint =
   return i.uint and ID_MASK.uint
 
 template getBlock*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B],
-    i: SomeInteger): untyped =
+    i: uint): untyped =
   ## Get the dense block from a packed ID.
   f.blocks[getBlockId(i).int]
 
-template activateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: SomeInteger) =
+template activateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: uint) =
   ## Mark a sparse index as active.
   let bid = i.uint shr BIT_DIVIDER.uint
   if bid.int >= f.toSparse.len or f.toSparse[bid] == 0:
@@ -561,7 +561,7 @@ template activateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B:
       f.newSparseBlock(i.int, 0'u)
   f.sparseMask.setBatch(idxs)
 
-template deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: SomeInteger) =
+template deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: uint) =
   ## Deactivate a sparse index.
   f.sparseMask.unset(i.int)
   let bid = i.int shr BIT_DIVIDER
@@ -581,7 +581,7 @@ proc deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: o
 
 when defined(nimony):
   {.push: untyped.}
-proc `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: SomeInteger, v: B) =
+proc `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: uint, v: B) =
   ## Write a value into a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
@@ -590,17 +590,17 @@ proc `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFrag
   else:
     toObjectMod(B, blk.data, i.uint, v)
 
-proc `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B], i: SomeInteger): B =
+proc `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B], i: uint): B =
   ## Read a value from a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
 
   when P == true:
-    toObjectParam(B, blk.data, i)
+    toObjectParam(B, blk.data, i.uint)
   else:
-    toObject(B, blk.data, i)
+    toObject(B, blk.data, i.uint)
 
-proc `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: SomeInteger, v: B) =
+proc `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: uint, v: B) =
   ## Write a value into a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
@@ -609,33 +609,33 @@ proc `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P,
   else:
     blk.data[i] = v
 
-proc `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: SomeInteger): B =
+proc `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: uint): B =
   ## Read a value from a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
 
   when P == true:
-    toObjectParam(B, blk.data, i)
+    toObjectParam(B, blk.data, i.uint)
   else:
     blk.data[i]
 
 proc `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B],
-    i: SomeInteger): B =
+    i: uint): B =
   ## Read a value using a packed (block,index) ID.
   let (blk, idx) = getFragmentMeta[N](i)
 
   check(f.blocks.contains(blk), "Invalid access. " & $blk &
       "is out of bound. The component only has " & $(f.blocks.len) & "blocks")
-  f.blocks[blk][idx]
+  f.blocks[blk][idx.uint]
 
-proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: SomeInteger, v: B) =
+proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: uint, v: B) =
   ## Write a value using a packed (block,index) ID.
   let (blk, idx) = getFragmentMeta[N](i)
 
   check(f.blocks.contains(blk), "Invalid access. Trying to access missing block at " & $blk)
 
   when P: setChanged(f, i.uint)
-  f.blocks.getMut(blk)[idx] = v
+  f.blocks.getMut(blk)[idx.uint] = v
 
 template len[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B]): int =
   ## Return the capacity of a fragment.
@@ -646,12 +646,12 @@ when defined(nimony):
 iterator iter*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B]): B =
   ## Iterate over all values in a fragment.
   for i in 0..<N:
-    yield blk[i]
+    yield blk[i.uint]
 
 iterator pairs*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B]): (int, B) =
   ## Iterate over (index, value) pairs in a fragment.
   for i in 0..<N:
-    yield (i, blk[i])
+    yield (i, blk[i.uint])
 
 when defined(nimony):
   {.push: untyped.}
@@ -667,7 +667,7 @@ iterator pairs*[N: static int, P: static bool, T, S: AllFragment, B: object](f: 
   var j = 0
   for blk in f.blocks:
     for i in 0..<N:
-      yield (i+j*N, blk[i])
+      yield (i+j*N, blk[i.uint])
 
 when defined(nimony):
   {.pop.}
