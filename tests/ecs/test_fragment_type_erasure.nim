@@ -33,7 +33,7 @@ proc main() =
     fragments.blocks.setLen(1)
     let raw = fragments.getRawInterface()
     var source = Position(x: 42, y: 84, z: 126)
-    var destination: Position
+    var destination = default(Position)
 
     raw.layout.writeAosToDense(raw.getBlock(0), 2, addr source)
     raw.layout.readAosFromDense(addr destination, raw.getBlock(0), 2)

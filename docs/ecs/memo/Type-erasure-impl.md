@@ -71,3 +71,13 @@ Now we can define ops operating on raw sequences of bytes instead of relying on 
 In order to keep all that safe, we need to see how VSeq does it.
 It make sure to zero the source on unsafe set to make it act as a move, an keeping internal counter right, it's parameters are sink so the object would have got destroyed anyways, and since we only accept `object` and `tuple`, it's pretty safe.
 
+## Affected operation
+
+We will use this new type erasue everytimes it's possible, reducing the huge amount of macros used in the code base.
+Some function requires necessary information, so we will have 2 versions of functions:
+
+1. the happy path: On this path we assume the functions has all the runtime informations necessary, for example the id of the archetype, and such kind of informations that requires some slow lookup
+
+2. The provider path: On this path, given the version of Nim, we are free to implement it as we see fit. Maybe with macro, maybe with a simple function, the goal is to keep the same user facing API but with the same performances
+
+Maybe we can et back the old API where we fetch archetypes and use it as keys for operation like instead of `w.createEntity(Pos, Vel)` (which is a cool syntax we can try to keep), we can also have `w.createEntity(posVelArchetype)` which easily reduces 

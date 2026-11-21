@@ -1,11 +1,15 @@
 # Sparse-indexed storage for fragment blocks.
 
 import ./checks
+when defined(nimony):
+  import unsafeSeqV3
+else:
+  import unsafeSeqV2
 
 type
   CSparseSet*[T: object] = object
-    sparse: seq[int]                 # Dense position + 1; zero means absent.
-    dense: seq[T]
+    sparse: VSeq[int]                 # Dense position + 1; zero means absent.
+    dense: VSeq[T]
     denseIds: seq[uint16]
     actives: set[uint16]
 
@@ -16,35 +20,30 @@ proc contains*[T: object](s: CSparseSet[T], i: int): bool
   uint16(i) in s.actives
 
 when defined(nimony):
-  proc denseIndexOf[T: object](s: CSparseSet[T], i: SomeInteger): int
+  proc denseIndexOf[T: object](s: CSparseSet[T], i: int): int
       {.ensures: result >= 0 and result < s.dense.len.} =
-    result = s.sparse[i.int] - 1
+    result = s.sparse[i] - 1
     {.assume: result >= 0 and result < s.dense.len.}
 
-  proc `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): var T =
+  proc `[]`*[T: object](s: CSparseSet[T], i: int): T =
     s.dense[s.denseIndexOf(i)]
 else:
   proc `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): T =
     s.dense[s.sparse[i.int] - 1]
 
-  proc `[]`*[T: object](s: var CSparseSet[T], i: SomeInteger): var T =
-    s.dense[s.sparse[i.int] - 1]
-
 when defined(nimony):
   proc getMut*[T: object](s: var CSparseSet[T], i: int): var T
       {.requires: s.contains(i).} =
-    s.dense[s.denseIndexOf(i)]
+    s.dense.payload.data[s.denseIndexOf(i)]
 else:
-  proc getMut*[T: object](s: var CSparseSet[T], i: SomeInteger): var T =
+  template getMut*[T: object](s: CSparseSet[T], i: SomeInteger): T =
     s.dense[s.sparse[i.int] - 1]
 
-proc rawDenseData*[T: object](s: var CSparseSet[T]): pointer =
-  if s.dense.len > 0:
-    result = cast[pointer](addr s.dense[0])
+proc rawDenseData*[T: object](s: CSparseSet[T]): pointer =
+  result = cast[pointer](addr s.dense)
 
-proc rawSparseMap*[T: object](s: var CSparseSet[T]): pointer =
-  if s.sparse.len > 0:
-    result = cast[pointer](addr s.sparse[0])
+proc rawSparseMap*[T: object](s: CSparseSet[T]): pointer =
+  result = cast[pointer](addr s.sparse)
 
 proc denseLen*[T: object](s: CSparseSet[T]): int = s.dense.len
 proc sparseLen*[T: object](s: CSparseSet[T]): int = s.sparse.len
@@ -82,7 +81,7 @@ proc unset*[T: object](s: var CSparseSet[T], index: int) =
     let denseIndex = s.sparse[index] - 1
     let last = s.dense.high
     if denseIndex != last:
-      s.dense[denseIndex] = move(s.dense[last])
+      s.dense[denseIndex] = s.dense[last]
       let movedId = s.denseIds[last]
       s.denseIds[denseIndex] = movedId
       s.sparse[movedId.int] = denseIndex + 1

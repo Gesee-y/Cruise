@@ -19,14 +19,16 @@
 # Internal layout accessors (not exported)
 # -----------------------------------------------------------------------------
 
+import std/[assertions]
+
 type
   VSeqPayload[T] = object
     cap: int
-    data: UncheckedArray[T]
+    data*: UncheckedArray[T]
 
   VSeq*[T] = object
     len: int
-    payload: ptr VSeqPayload[T]
+    payload*: ptr VSeqPayload[T]
 
 const CHECKS_ENABLED = not defined(danger)
 
@@ -66,7 +68,11 @@ proc unsafeSeqDataPtr*(seqVar: pointer): pointer {.inline.} =
 # -----------------------------------------------------------------------------
 
 proc nextCap(current: int): int {.inline, ensures: result > current.} =
-  if current == 0: 4 else: current * 2
+  if current == 0: 
+    result = 4 
+  else: 
+    result = current * 2
+  {.assume: result > current.}
 
 proc growPayload*(seqVar: pointer; stride: int; minCap: int) {.requires: stride > 0 and minCap > stride.} =
   let payloadPtrLoc = seqPayloadPtr(seqVar)
@@ -79,20 +85,21 @@ proc growPayload*(seqVar: pointer; stride: int; minCap: int) {.requires: stride 
 
   let headerSize = sizeof(int)
   let newPayload = alloc0(headerSize + newCap * stride)
-  payloadCapPtr(newPayload)[] = newCap
+  if newPayload != nil:
+    payloadCapPtr(newPayload)[] = newCap
 
-  let currentLen = seqLenPtr(seqVar)[]
-  if currentLen > 0:
-    copyMem(payloadDataPtr(newPayload), payloadDataPtr(oldPayload), currentLen * stride)
+    let currentLen = seqLenPtr(seqVar)[]
+    if currentLen > 0:
+      copyMem(payloadDataPtr(newPayload), payloadDataPtr(oldPayload), currentLen * stride)
 
-  dealloc(oldPayload)
-  payloadPtrLoc[] = newPayload
+    dealloc(oldPayload)
+    payloadPtrLoc[] = newPayload
 
-template unsafeSet*(s: pointer, i: untyped, v: ptr byte, stride: int) =
+template unsafeSet*(s: pointer, i: untyped, v: ptr byte, stride: int) {.untyped.} =
   var data = unsafeSeqDataPtr(s)
   copyMem(cast[pointer](cast[int](data) + i * stride), v, stride)
 
-template unsafeGet*(s: pointer, i: untyped, stride: int): ptr byte =
+template unsafeGet*(s: pointer, i: untyped, stride: int): ptr byte {.untyped.} =
   var data = unsafeSeqDataPtr(s)
   cast[ptr byte](cast[int](data) + i * stride)
 
@@ -126,7 +133,7 @@ const header = sizeof(int)
 proc ensureCap[T](s: var VSeq[T], len: int) =
   if s.payload.cap < len:
     let newCap = len*2
-    let newData = realloc0(s.payload, header + s.payload.cap * sizeof(T), header + newCap * sizeof(T))
+    let newData = realloc(s.payload, header + newCap * sizeof(T))
 
     s.payload = cast[ptr VSeqPayload[T]](newData)
     s.payload.cap = newCap
@@ -140,18 +147,12 @@ proc newVSeq*[T](len: int = 0): VSeq[T] =
   result.payload.cap = len
 
 proc len*[T](s: VSeq[T]): int = s.len
+proc high*[T](s: VSeq[T]): int = s.len - 1
 
 proc `[]`*[T](s: VSeq[T], i: int): T {.inline, requires: i >= 0 and i < s.len.} =
   s.payload.data[i]
 
-proc `[]`*[T](s: var VSeq[T], i: int): var T {.inline, requires: i >= 0 and i < s.len.} =
-  when CHECKS_ENABLED: assert i >= 0 and i < s.len, "Access out of bound"
-  s.payload.data[i]
-
 proc `[]`*[T](s: VSeq[T], i: BackwardsIndex): T {.inline, requires: i.int > 0 and i.int <= s.len.} =
-  s[s.len - i.int]
-
-proc `[]`*[T](s: var VSeq[T], i: BackwardsIndex): var T {.inline, requires: i.int > 0 and i.int <= s.len.} =
   s[s.len - i.int]
 
 proc `[]=`*[T](s: var VSeq[T], i: int, v: sink T) {.inline, requires: i >= 0 and i < s.len.} =
@@ -160,13 +161,13 @@ proc `[]=`*[T](s: var VSeq[T], i: int, v: sink T) {.inline, requires: i >= 0 and
 proc `[]=`*[T](s: var VSeq[T], i: BackwardsIndex, v: sink T) {.inline, requires: i.int > 0 and i.int <= s.len.} =
   s[s.len - i.int] = v
 
-proc shrink*[T](s: var VSeq[T], newLen: int) {.requires: s.len >= newLen, ensures: s.len == newLen.} =
+proc shrink*[T: HasDefault](s: var VSeq[T], newLen: int) {.requires: s.len >= newLen, ensures: s.len == newLen.} =
   for i in newLen..<s.len:
-    s[i].reset()
+    s[i] = default(T)
 
   s.len = newLen
 
-proc grow*[T](s: var VSeq[T], newLen: int) {.requires: s.len <= newLen, ensures: s.len == newLen.} = 
+proc grow*[T: HasDefault](s: var VSeq[T], newLen: int) {.requires: s.len <= newLen, ensures: s.len == newLen.} = 
   ensureCap(s, newLen)
   let oldLen = s.len
   s.len = newLen
@@ -174,7 +175,9 @@ proc grow*[T](s: var VSeq[T], newLen: int) {.requires: s.len <= newLen, ensures:
   for i in oldLen..<newLen:
     s[i] = default(T)
 
-proc setLen*[T](s: var VSeq[T], newLen: int) =
+  {.assume: s.len == newLen.}
+
+proc setLen*[T: HasDefault](s: var VSeq[T], newLen: int) =
   if s.len < newLen:
     grow(s, newLen)
   else:
@@ -188,11 +191,11 @@ proc unsafeSetAndZero*(v: pointer, i: int, source: ptr byte, stride: int) =
   v.unsafeSet(i, source, stride)
   zeroMem(source, stride)
 
-proc add*[T](s: var VSeq[T], v: T) =
+proc add*[T: HasDefault](s: var VSeq[T], v: T) =
   s.grow(s.len+1)
   s[s.len-1] = v
 
-proc add*[T](s: var VSeq[T], v: openArray[T]) =
+proc add*[T: HasDefault](s: var VSeq[T], v: openArray[T]) =
   let oldLen = s.len
   s.grow(oldLen + v.len)
 
@@ -207,41 +210,41 @@ proc `&`*[T](s1, s2: VSeq[T]): VSeq[T] =
   for i in 0..<s2.len:
     result[s1.len + i] = s2[i]
 
-proc pop*[T](s: var VSeq[T]): T {.requires: s.len > 0.} =
+proc pop*[T: HasDefault](s: var VSeq[T]): T {.requires: s.len > 0.} =
   result = s[^1]
   s[^1] = default(T)
   dec s.len
 
-proc delete*[T](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
+proc delete*[T: HasDefault](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
   for i in i..<s.len-1:
     s[i] = s[i+1]
 
   s[^1] = default(T)
   dec s.len
 
-proc insert*[T](s: var VSeq[T], i: int, v: T) {.requires: i >= 0 and i < s.len.} =
+proc insert*[T: HasDefault](s: var VSeq[T], i: int, v: T) {.requires: i >= 0 and i < s.len.} =
   s.grow(s.len+1)
   for i in countdown(s.len-1, i+1):
     s[i] = s[i-1]
   s[i] = v
 
 
-proc del*[T](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
+proc del*[T: HasDefault](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
   s[i] = s[^1]
   s[^1] = default(T)
   s.shrink(s.len-1)
 
-proc toSeq*[T](s: VSeq[T]): seq[T] {.ensures: s.len == result.len.} =
+proc toSeq*[T: HasDefault](s: VSeq[T]): seq[T] {.ensures: s.len == result.len.} =
   result = newSeq[T](s.len)
   for i in 0..<s.len:
     result[i] = s[i]
 
-proc toVSeq*[T](s: seq[T]): VSeq[T] {.ensures: s.len == result.len.} =
+proc toVSeq*[T: HasDefault](s: seq[T]): VSeq[T] {.ensures: s.len == result.len.} =
   result = newVSeq[T](s.len)
   for i in 0..<s.len:
     result[i] = s[i]
 
-proc clear*[T](s: var VSeq[T]) = 
+proc clear*[T: HasDefault](s: var VSeq[T]) = 
   s.setLen(0)
 
 iterator items*[T](s: VSeq[T]): T =
@@ -260,9 +263,9 @@ iterator mpairs*[T](s: var VSeq[T]): (int, T) =
   for i in 0..<s.len:
     yield (i, s[i])
   
-template destroy[T](s: var VSeq[T]) =
+template destroy[T: HasDefault](s: var VSeq[T]) =
   for i in 0..<s.len:
-    s[i].reset()
+    s[i] = default(T)
 
   s.payload.dealloc()
   s.len = 0
@@ -270,17 +273,17 @@ template destroy[T](s: var VSeq[T]) =
 proc `=wasMoved`*[T](s: var VSeq[T]) =
   s.len = 0
 
-proc `=destroy`*[T](s: var VSeq[T]) =
+proc `=destroy`*[T: HasDefault](s: var VSeq[T]) =
   destroy(s)
 
-proc `=sink`*[T](dest: var VSeq[T]; src: VSeq[T]) =
+proc `=sink`*[T: HasDefault](dest: var VSeq[T]; src: VSeq[T]) =
   if dest.payload != src.payload:
     destroy(dest)
   
   dest.payload = src.payload
   dest.len = src.len
 
-proc `=copy`*[T](dest: var VSeq[T]; src: VSeq[T]) =
+proc `=copy`*[T: HasDefault](dest: var VSeq[T]; src: VSeq[T]) =
   if src.payload == dest.payload:
     return
   
@@ -290,7 +293,7 @@ proc `=copy`*[T](dest: var VSeq[T]; src: VSeq[T]) =
   for i in 0..<src.len:
     dest[i] = src[i]
     
-proc `=dup`*[T](src: VSeq[T]): VSeq[T] =
+proc `=dup`*[T: HasDefault](src: VSeq[T]): VSeq[T] =
   result = newVSeqOfCap[T](src.payload.cap)
   result.setLen(src.len)
   for i in 0..<src.len:

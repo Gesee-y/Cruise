@@ -67,7 +67,7 @@ suite "ComponentRegistry – core behavior":
     entry.newBlockAtOp(entry.rawPointer, 0)
 
     let frag = getvalue[Position](entry)
-    check frag.blocks[0] != nil
+    check frag.blocks.contains(0)
 
   test "New block with offset":
     var reg = newRegistry()
