@@ -4,5 +4,5 @@
 *.exe
 *.txt
 .nimcache
-nimcache
+nimcache*
 test_frag.nim
