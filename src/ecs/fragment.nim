@@ -5,7 +5,7 @@
 const SPARSE_BLOCK_SIZE = sizeof(int)*8
 
 type
-  SoAFragment*[N: static int, P: static bool, T, B] = object
+  SoAFragment*[P: static bool, T] = object
     ## A single Structure-of-Arrays (SoA) fragment.
     ##
     ## A fragment represents a fixed-size block (`N`) of component data stored
@@ -18,12 +18,12 @@ type
     ## - T: Tuple type holding the SoA arrays.
     ## - B: Original component (AoS) type.
     data*: T
-    ticks*: array[N, uint64]
+    ticks*: seq[uint64]
 
-  VecFragment*[N: static int, P: static bool, B] = object
+  VecFragment*[P: static bool, B] = object
     ## Vector Storage
-    data*: array[N, B]
-    ticks*: array[N, uint64]
+    data*: VSeq[B]
+    ticks*: seq[uint64]
 
   FragmentArray*[N: static int, P: static bool, T, S, B] = ref object
     ## A dynamically-sized array of data fragments.
@@ -38,7 +38,7 @@ type
     ## - T: Type for dense storage.
     ## - S: Type for sparse storage.
     ## - B: Original component type.
-    blocks*: seq[ref T]
+    blocks*: seq[T]
     blkTicks*: seq[uint64]
     ## Sparse blocks (one block represents sizeof(uint)*8 entities).
     sparse*: seq[S]
