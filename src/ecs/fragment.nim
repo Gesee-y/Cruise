@@ -38,14 +38,13 @@ type
     ## - T: Type for dense storage.
     ## - S: Type for sparse storage.
     ## - B: Original component type.
-    blocks*: seq[T]
+    # Sparse set to represent the dense fragment blocks
+    blocks*: CSparseSet[T]
     blkTicks*: seq[uint64]
-    ## Sparse blocks (one block represents sizeof(uint)*8 entities).
-    sparse*: seq[S]
+    ## Sparse set to represent the sparse blocks.
+    sparse*: CSparseSet[S]
     sparseTicks*: seq[uint64]
     changeFilter: QueryFilter
-    ## Mapping from dense indices to sparse blocks.
-    toSparse*: seq[int]
     ## Dense activation mask.
     mask: seq[uint]
     ## Active sparse indices.

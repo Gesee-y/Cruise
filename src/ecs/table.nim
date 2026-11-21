@@ -29,7 +29,7 @@ type
 
   ArchetypeMask = array[MAX_COMPONENT_LAYER, uint]
 
-template checkIsNil(h: pointer, action: untyped): bool =
+template checkIsNil(h: pointer, action: untyped) =
   when not IS_NIM3:
     if h == nil:
       action
