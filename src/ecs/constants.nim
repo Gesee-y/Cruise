@@ -1,0 +1,39 @@
+## Shared compile-time configuration and ID layout for Cruise ECS.
+
+const
+  MAX_COMPONENT_LAYER* = 4
+  PARTITION_ZONE_CAP* = 10
+  EVENT_ACTIVE* = false
+  UINT_BITS* = sizeof(uint) * 8
+  BIT_REMAINDER* = UINT_BITS - 1
+  BLK_SHIFT* = 20
+  ID_SHIFT* = 32 - BLK_SHIFT
+  BLK_MASK* = (1 shl BLK_SHIFT) - 1
+  ID_MASK* = (1 shl ID_SHIFT) - 1
+  DEFAULT_BLK_SIZE* = UINT_BITS * UINT_BITS
+  SPARSE_BLOCK_SIZE* = UINT_BITS
+  INITIAL_SPARSE_SIZE* = 10000
+  IS_NIM3* = defined(nimony)
+  SHIFT16* = 16
+  MASK16* = (1 shl SHIFT16) - 1
+  MAX_COMPONENTS* = MAX_COMPONENT_LAYER * UINT_BITS
+  ECENTITY_KIND_POS* = 5
+  ECBASE_POS* = 7
+  ECDEST_POS* = 23
+  ECCUSTOM_POS* = 39
+
+when sizeof(uint) == 8:
+  const BIT_DIVIDER* = 6
+else:
+  const BIT_DIVIDER* = 5
+
+when defined(js):
+  const
+    L0_BITS* = 32
+    L0_SHIFT* = 5
+    L0_MASK* = 31
+else:
+  const
+    L0_BITS* = 64
+    L0_SHIFT* = 6
+    L0_MASK* = 63

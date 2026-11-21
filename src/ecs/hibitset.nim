@@ -1,18 +1,13 @@
 # ####################################################################################################################################################### #
 # ######################################################## CRUISE HIBITSETS ############################################################################# #
+
+import ./checks
+import ./constants
 # ####################################################################################################################################################### #
 
 when defined(js):
-  const
-    L0_BITS*  = 32
-    L0_SHIFT* = 5
-    L0_MASK*  = 31
   type BitBlock* = uint32
 else:
-  const
-    L0_BITS*  = 64
-    L0_SHIFT* = 6
-    L0_MASK*  = 63
   type BitBlock* = uint64
 
 when not declared(countTrailingZeroBits):
@@ -48,6 +43,15 @@ when not declared(countSetBits):
       inc c
     c
 
+proc trailingZeroCount(x: BitBlock): int {.noSideEffect.} =
+  result = 0
+  var value = x
+  while value != 0 and (value and BitBlock(1)) == 0:
+    inc result
+    value = value shr 1
+  if value == 0:
+    result = L0_BITS
+
 # ============================================================================
 # Dense HiBitSet — 3-level
 # ============================================================================
@@ -65,9 +69,10 @@ proc newHiBitSet*(capacity: int = 4096): HiBitSet =
   let l0Size = (capacity + L0_BITS - 1)  shr L0_SHIFT
   let l1Size = (l0Size   + L0_BITS - 1)  shr L0_SHIFT
   let l2Size = (l1Size   + L0_BITS - 1)  shr L0_SHIFT
-  result.layer0 = newSeq[BitBlock](l0Size)
-  result.layer1 = newSeq[BitBlock](l1Size)
-  result.layer2 = newSeq[BitBlock](l2Size)
+  result = HiBitSet(
+    layer0: newSeq[BitBlock](l0Size),
+    layer1: newSeq[BitBlock](l1Size),
+    layer2: newSeq[BitBlock](l2Size))
 
 proc len*(h: HiBitSet): int {.inline.} =
   ## Total capacity of the bitset in bits.
@@ -349,19 +354,19 @@ iterator items*(h: HiBitSet): int =
   for l2Idx in 0..<h.layer2.len:
     var l2Block = h.layer2[l2Idx]
     while l2Block != 0:
-      let l2Tz  = countTrailingZeroBits(l2Block)
+      let l2Tz  = trailingZeroCount(l2Block)
       let l1Idx = (l2Idx shl L0_SHIFT) or l2Tz
 
       if l1Idx < h.layer1.len:
         var l1Block = h.layer1[l1Idx]
         while l1Block != 0:
-          let l1Tz  = countTrailingZeroBits(l1Block)
+          let l1Tz  = trailingZeroCount(l1Block)
           let l0Idx = (l1Idx shl L0_SHIFT) or l1Tz
 
           if l0Idx < h.layer0.len:
             var l0Block = h.layer0[l0Idx]
             while l0Block != 0:
-              let l0Tz = countTrailingZeroBits(l0Block)
+              let l0Tz = trailingZeroCount(l0Block)
               yield (l0Idx shl L0_SHIFT) or l0Tz
               l0Block = l0Block and (l0Block - 1)
 
@@ -374,13 +379,13 @@ iterator blkIter*(h: HiBitSet): int =
   for l2Idx in 0..<h.layer2.len:
     var l2Block = h.layer2[l2Idx]
     while l2Block != 0:
-      let l2Tz  = countTrailingZeroBits(l2Block)
+      let l2Tz  = trailingZeroCount(l2Block)
       let l1Idx = (l2Idx shl L0_SHIFT) or l2Tz
 
       if l1Idx < h.layer1.len:
         var l1Block = h.layer1[l1Idx]
         while l1Block != 0:
-          let l1Tz  = countTrailingZeroBits(l1Block)
+          let l1Tz  = trailingZeroCount(l1Block)
           let l0Idx = (l1Idx shl L0_SHIFT) or l1Tz
           yield l0Idx
           l1Block = l1Block and (l1Block - 1)
@@ -389,6 +394,7 @@ iterator blkIter*(h: HiBitSet): int =
 
 proc card*(h: HiBitSet): int =
   ## Returns the number of set bits (cardinality).
+  result = 0
   for blk in h.layer0: result += countSetBits(blk)
 
 proc `$`*(h: HiBitSet): string =
@@ -436,10 +442,13 @@ proc newSparseHiBitSet*(initialCapacity: int = 64): SparseHiBitSet =
   ## Example:
   ##   var bs = newSparseHiBitSet()
   ##   bs.set(10_000_000)   # only 3 blocks allocated, not 10 M bits
-  result.layer0Dense    = newSeq[BitBlock](initialCapacity)
-  result.layer0Sparse   = newSeq[int](initialCapacity)
-  result.layer0DenseIdx = newSeq[int](initialCapacity)
-  result.layer0Count    = 0
+  result = SparseHiBitSet(
+    layer0Dense: newSeq[BitBlock](initialCapacity),
+    layer0Sparse: newSeq[int](initialCapacity),
+    layer0DenseIdx: newSeq[int](initialCapacity),
+    layer0Count: 0,
+    layer1Dense: @[], layer1Sparse: @[], layer1DenseIdx: @[], layer1Count: 0,
+    layer2Dense: @[], layer2Sparse: @[], layer2DenseIdx: @[], layer2Count: 0)
 
   let l1Cap = max(8, initialCapacity shr L0_SHIFT)
   result.layer1Dense    = newSeq[BitBlock](l1Cap)
@@ -472,12 +481,12 @@ proc ensureCapL2(h: var SparseHiBitSet, idx: int) {.inline.} =
 
 # ---------- L0 sparse-set ----------
 
-proc hasL0*(h: SparseHiBitSet, l0Idx: int): bool {.inline.} =
+proc hasL0*(h: SparseHiBitSet, l0Idx: int): bool {.inline, noSideEffect.} =
   if l0Idx >= h.layer0Sparse.len: return false
   let d = h.layer0Sparse[l0Idx]
   d < h.layer0Count and h.layer0DenseIdx[d] == l0Idx
 
-proc getL0*(h: SparseHiBitSet, l0Idx: int): BitBlock {.inline.} =
+proc getL0*(h: SparseHiBitSet, l0Idx: int): BitBlock {.inline, noSideEffect.} =
   if not h.hasL0(l0Idx): return 0
   h.layer0Dense[h.layer0Sparse[l0Idx]]
 
@@ -503,12 +512,12 @@ proc setL0(h: var SparseHiBitSet, l0Idx: int, value: BitBlock) {.inline.} =
 
 # ---------- L1 sparse-set ----------
 
-proc hasL1*(h: SparseHiBitSet, l1Idx: int): bool {.inline.} =
+proc hasL1*(h: SparseHiBitSet, l1Idx: int): bool {.inline, noSideEffect.} =
   if l1Idx >= h.layer1Sparse.len: return false
   let d = h.layer1Sparse[l1Idx]
   d < h.layer1Count and h.layer1DenseIdx[d] == l1Idx
 
-proc getL1*(h: SparseHiBitSet, l1Idx: int): BitBlock {.inline.} =
+proc getL1*(h: SparseHiBitSet, l1Idx: int): BitBlock {.inline, noSideEffect.} =
   if not h.hasL1(l1Idx): return 0
   h.layer1Dense[h.layer1Sparse[l1Idx]]
 
@@ -769,17 +778,17 @@ iterator items*(h: SparseHiBitSet): int =
     var l2Block = h.layer2Dense[i2]
 
     while l2Block != 0:
-      let l2Tz  = countTrailingZeroBits(l2Block)
+      let l2Tz  = trailingZeroCount(l2Block)
       let l1Idx = (l2Idx shl L0_SHIFT) or l2Tz
 
       var l1Block = h.getL1(l1Idx)
       while l1Block != 0:
-        let l1Tz  = countTrailingZeroBits(l1Block)
+        let l1Tz  = trailingZeroCount(l1Block)
         let l0Idx = (l1Idx shl L0_SHIFT) or l1Tz
 
         var l0Block = h.getL0(l0Idx)
         while l0Block != 0:
-          let l0Tz = countTrailingZeroBits(l0Block)
+          let l0Tz = trailingZeroCount(l0Block)
           yield (l0Idx shl L0_SHIFT) or l0Tz
           l0Block = l0Block and (l0Block - 1)
 
@@ -794,12 +803,12 @@ iterator blkIter*(h: SparseHiBitSet): int =
     var l2Block = h.layer2Dense[i2]
 
     while l2Block != 0:
-      let l2Tz  = countTrailingZeroBits(l2Block)
+      let l2Tz  = trailingZeroCount(l2Block)
       let l1Idx = (l2Idx shl L0_SHIFT) or l2Tz
 
       var l1Block = h.getL1(l1Idx)
       while l1Block != 0:
-        let l1Tz  = countTrailingZeroBits(l1Block)
+        let l1Tz  = trailingZeroCount(l1Block)
         yield (l1Idx shl L0_SHIFT) or l1Tz
         l1Block = l1Block and (l1Block - 1)
 
@@ -807,6 +816,7 @@ iterator blkIter*(h: SparseHiBitSet): int =
 
 proc card*(h: SparseHiBitSet): int =
   ## Returns the number of set bits.
+  result = 0
   for i in 0..<h.layer0Count:
     result += countSetBits(h.layer0Dense[i])
 
@@ -825,4 +835,4 @@ proc `$`*(h: SparseHiBitSet): string =
     first = false
   result.add("]")
 
-type HiBitSetType = HiBitSet
+type HiBitSetType* = HiBitSet

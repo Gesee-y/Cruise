@@ -3,8 +3,10 @@
 # ################################################################################################################################################## #
 
 import std/typetraits
-
-const SPARSE_BLOCK_SIZE = sizeof(int)*8
+import ./constants, ./checks, ./sparseset, ./hibitset, ./query_filter
+export constants, checks, sparseset, hibitset, query_filter
+when not IS_NIM3:
+  import std/macros
 
 type
   SoAFragment*[N: static int, P: static bool, T, B] = object
@@ -47,7 +49,7 @@ type
     sparse*: CSparseSet[S]
     sparseTicks*: seq[uint64]
     toSparse*: seq[int]
-    changeFilter: QueryFilter
+    changeFilter*: QueryFilter
     ## Dense activation mask.
     mask: seq[uint]
     ## Active sparse indices.
@@ -115,12 +117,10 @@ proc getRawInterface*[N: static[int], P: static[bool], T: object, S: object, B](
       cast[uint](addr blockValue)).int
   else:
     {.error: "raw fragment interface supports SoAFragment and VecFragment only".}
-  result.sparseLength = f.blocks.sparse.len
-  result.denseLength = f.blocks.dense.len
-  if result.denseLength > 0:
-    result.denseData = cast[pointer](addr f.blocks.dense[0])
-  if result.sparseLength > 0:
-    result.sparseMap = cast[pointer](addr f.blocks.sparse[0])
+  result.sparseLength = f.blocks.sparseLen
+  result.denseLength = f.blocks.denseLen
+  result.denseData = f.blocks.rawDenseData
+  result.sparseMap = f.blocks.rawSparseMap
   result.blockSize = N
 
 proc getBlock*(raw: RawFragmentInterface, blockId: int): pointer =
@@ -354,7 +354,7 @@ template swapVals(b: untyped, i, j: int|uint) =
   b[i] = b[j]
   b[j] = tmp
 
-proc overrideVals[N: static int, P: static bool, T: object, S: object, B](
+proc overrideVals*[N: static int, P: static bool, T: object, S: object, B](
     b: var FragmentArray[N, P, T, S, B], dst, src: uint32) =
   ## Copy a slot through its raw layout when the component is bitwise-safe.
   when supportsCopyMem(B):
@@ -374,7 +374,7 @@ template overrideVals[N, P, T, B](b: var SoAFragment[N, P, T, B] | ref SoAFragme
     let value = b[j]
     b[i] = value
 
-proc overrideValsBatch[N: static[int], P: static[bool], T: object, S: object, B](f: var FragmentArray[N, P, T, S, B],
+proc overrideValsBatch*[N: static[int], P: static[bool], T: object, S: object, B](f: var FragmentArray[N, P, T, S, B],
     ids, swapIds, addIds: openArray[uint32]) =
   assert ids.len == swapIds.len and ids.len == addIds.len
   when supportsCopyMem(B):
@@ -387,12 +387,12 @@ proc overrideValsBatch[N: static[int], P: static[bool], T: object, S: object, B]
       f[ids[i].uint] = displaced
 
 
-template overrideVals(f, archId, ents, ids, toSwap, toAdd: untyped) =
+template overrideVals*(f, archId, ents, ids, toSwap, toAdd: untyped) =
   ## Redirect to the aggressive batch macro.
   f.overrideValsBatch(ids, toSwap, toAdd)
 
 
-template setChanged[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], id: uint) =
+template setChanged*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], id: uint) =
   ## Mark a dense block as modified.
   let (bid, i) = id.getDenseMeta
 
@@ -401,7 +401,7 @@ template setChanged[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], id: uint
   f.blocks.getMut(bid.int).ticks[i] = f.tick
   f.changeFilter.dSet((bid.int * N + i.int))
 
-template setChangedSparse[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], id: uint) =
+template setChangedSparse*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], id: uint) =
   ## Mark a sparse entry as modified.
   let sbid = id shr BIT_DIVIDER
   let si = id and BIT_REMAINDER
@@ -435,11 +435,11 @@ template getBlockTick*(f: var FragmentArray,
 template getSparseTick*(f: var FragmentArray,
     block_id: int|uint): uint64 = f.sparseTicks[block_id]
 
-proc getDataType[N, P, T, S, B](f: FragmentArray[N, P, T, S, B]): typedesc[B] =
+proc getDataType*[N, P, T, S, B](f: FragmentArray[N, P, T, S, B]): typedesc[B] =
   ## Return the AoS component type stored in this array.
   B
 
-proc newSparseBlock[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
+proc newSparseBlock*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
     offset: int, m: uint) =
   ## Allocate or update a sparse block covering a given offset.
   var i = offset shr BIT_DIVIDER
@@ -457,7 +457,7 @@ proc newSparseBlock[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
 
   f.sparseMask.setL0Block(i.int, m.BitBlock)
 
-proc newSparseBlocks[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
+proc newSparseBlocks*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
     offset: int, masks: openArray[uint]) =
   ## Allocate multiple sparse blocks at once.
   let base = offset shr BIT_DIVIDER
@@ -480,7 +480,7 @@ proc newSparseBlocks[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
 
     f.sparseMask.setL0Block(i.int, m.BitBlock)
 
-proc freeSparseBlock[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int) =
+proc freeSparseBlock*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int) =
   ## Free a sparse block and recycle its index for future use.
   if i < f.toSparse.len and f.toSparse[i] != 0:
     f.freeBlocks.add(f.toSparse[i])
@@ -488,7 +488,7 @@ proc freeSparseBlock[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int)
     f.toSparse[i] = 0
     f.sparseMask.setL0Block(i, 0'u.BitBlock)
 
-proc newBlockAt[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int) =
+proc newBlockAt*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int) =
   ## Allocate a new dense block at a specific index with exponential growth.
   check(i >= 0,
     "newBlockAt: block index cannot be negative (got " & $i & ").")
@@ -506,24 +506,24 @@ proc getBlockId*[N, P, T, S, B](i: int|uint): uint =
 proc getIdInBlock*[N, P, T, S, B](i: int|uint): uint =
   return i.uint and ID_MASK
 
-proc getBlock[N, P, T, S, B](f: FragmentArray[N, P, T, S, B],
+proc getBlock*[N, P, T, S, B](f: FragmentArray[N, P, T, S, B],
     i: int): T =
   ## Get the dense block containing a given linear index.
   return f.blocks[getBlockId(f, i)]
 
-template getBlock[N, P, T, S, B](f: FragmentArray[N, P, T, S, B],
+template getBlock*[N, P, T, S, B](f: FragmentArray[N, P, T, S, B],
     i: uint): untyped =
   ## Get the dense block from a packed ID.
   f.blocks[i.getBlockID]
 
-template activateSparseBit[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int|uint) =
+template activateSparseBit*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int|uint) =
   ## Mark a sparse index as active.
   let bid = i shr BIT_DIVIDER
   if bid.int >= f.toSparse.len or f.toSparse[bid] == 0:
     f.newSparseBlock(i.int, 0'u)
   f.sparseMask.set(i.int)
 
-template activateSparseBit[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
+template activateSparseBit*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
     idxs: openArray[uint]) =
   ## Mark multiple sparse indices as active.
   ## Optimized to allocate blocks first then set bits in batch.
@@ -533,7 +533,7 @@ template activateSparseBit[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
       f.newSparseBlock(i.int, 0'u)
   f.sparseMask.setBatch(idxs)
 
-template deactivateSparseBit[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int|uint) =
+template deactivateSparseBit*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], i: int|uint) =
   ## Deactivate a sparse index.
   f.sparseMask.unset(i.int)
   let bid = i.int shr BIT_DIVIDER
@@ -541,7 +541,7 @@ template deactivateSparseBit[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
     f.freeSparseBlock(bid)
 
 
-proc deactivateSparseBit[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
+proc deactivateSparseBit*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B],
     idxs: openArray[uint]) =
   ## Deactivate multiple sparse indices.
   f.sparseMask.unsetBatch(idxs)
@@ -643,32 +643,32 @@ proc len[N, P, T, B](blk: SoAFragment[N, P, T, B]): int =
   ## Return the capacity of a fragment.
   N
 
-iterator iter[N, P, T, B](blk: SoAFragment[N, P, T, B] | ref SoAFragment[N, P,
+iterator iter*[N, P, T, B](blk: SoAFragment[N, P, T, B] | ref SoAFragment[N, P,
     T, B]): B =
   ## Iterate over all values in a fragment.
   for i in 0..<N:
     yield blk[i]
 
-iterator pairs[N, P, T, B](blk: SoAFragment[N, P, T, B] | ref SoAFragment[N, P,
+iterator pairs*[N, P, T, B](blk: SoAFragment[N, P, T, B] | ref SoAFragment[N, P,
     T, B]): (int, B) =
   ## Iterate over (index, value) pairs in a fragment.
   for i in 0..<N:
     yield (i, blk[i])
 
-iterator iter[N, P, T, S, B](f: FragmentArray[N, P, T, S, B]): B =
+iterator iter*[N, P, T, S, B](f: FragmentArray[N, P, T, S, B]): B =
   ## Iterate over all values in the fragment array.
   for blk in f.blocks:
     for d in blk.iter:
       yield d
 
-iterator pairs[N, P, T, S, B](f: FragmentArray[N, P, T, S, B]): (int, B) =
+iterator pairs*[N, P, T, S, B](f: FragmentArray[N, P, T, S, B]): (int, B) =
   ## Iterate over (global index, value) pairs.
   var j = 0
   for blk in f.blocks:
     for i in 0..<N:
       yield (i+j*N, blk[i])
 
-proc resize[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], n: int) =
+proc resize*[N, P, T, S, B](f: var FragmentArray[N, P, T, S, B], n: int) =
   ## Resize the number of dense blocks.
   check(n >= 0, "Can't resize to negative size. Got " & $n)
   f.blocks.setLen(n)

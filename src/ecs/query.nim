@@ -2,6 +2,8 @@
 # ################################################################ QUERIES ######################################################################### #
 # ################################################################################################################################################## #
 
+import ./query_filter
+
 type
   QueryOp = enum
     qInclude
@@ -53,61 +55,6 @@ type
 # ################################################################################################################################################## #
 # ################################################################## MASK ITERATOR ################################################################# #
 # ################################################################################################################################################## #
-
-proc newQueryFilter*(size=4096): QueryFilter =
-  ## Build a new query filter, useful to add constraints to a query
-  var q: QueryFilter
-  new(q)
-  when HibitsetType is HiBitSet:
-    q.dLayer = newHiBitSet(size)
-    q.sLayer = newHiBitSet(size)
-  else:
-    q.dLayer = newSparseHiBitSet(size)
-    q.sLayer = newSparseHiBitSet(size)
-  return q
-
-proc `and`*(a, b: var QueryFilter): QueryFilter =
-  result = newQueryFilter()
-  result.dLayer = a.dLayer and b.dLayer
-  result.sLayer = a.sLayer and b.sLayer
-
-proc `or`*(a, b: var QueryFilter): QueryFilter =
-  result = newQueryFilter()
-  result.dLayer = a.dLayer or b.dLayer
-  result.sLayer = a.sLayer or b.sLayer
-
-proc `xor`*(a, b: var QueryFilter): QueryFilter =
-  result = newQueryFilter()
-  result.dLayer = a.dLayer xor b.dLayer
-  result.sLayer = a.sLayer xor b.sLayer
-
-proc `not`*(a: var QueryFilter): QueryFilter =
-  result.dLayer = not a.dLayer
-  result.sLayer = not a.sLayer
-
-proc dGet*(qf: QueryFilter, id: uint|int): bool =
-  ## Returns 1 if the ID is present in the dense filter, 0 otherwise
-  qf.dLayer.get(id.int)
-
-proc dSet*(qf: var QueryFilter, id: uint|int) =
-  ## Sets an ID in the dense filter
-  qf.dLayer.set(id.int)
-
-proc dUnset*(qf: var QueryFilter, id: uint) =
-  ## Unsets an ID from the dense filter
-  qf.dLayer.unset(id.int)
-
-proc sGet*(qf: QueryFilter, id: int | uint): bool =
-  ## Sparse membership check
-  qf.sLayer.get(id.int)
-
-proc sSet*(qf: var QueryFilter, id: int | uint) =
-  ## Insert into sparse filter
-  qf.sLayer.set(id.int)
-
-proc sUnset*(qf: var QueryFilter, id: int | uint) =
-  ## Remove from sparse filter
-  qf.sLayer.unset(id.int)
 
 iterator maskIter(it: uint): int =
   ## Low-level iterator to traverse set bits in an unsigned integer bitmask.
@@ -365,15 +312,15 @@ iterator sparseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, SparseI
     # Iterate through chunks with entities
     let S = sizeof(uint)*8
     let entry = world.registry.entries[includeIds[0]]
-    var res = entry.getSparseMaskOp(entry.rawPointer)
+    var res = entry.getSparseMaskOp(entry.rawPointer)[]
 
     for compId in includeIds[1..^1]:
       let entry = world.registry.entries[compId]
-      res.andi entry.getSparseMaskOp(entry.rawPointer)
+      res.andi entry.getSparseMaskOp(entry.rawPointer)[]
 
     for compId in excludeIds:
       let entry = world.registry.entries[compId]
-      res.andNoti(entry.getSparseMaskOp(entry.rawPointer))
+      res.andNoti(entry.getSparseMaskOp(entry.rawPointer)[])
 
     for compId in sig.modified:
       let entry = world.registry.entries[compId]
@@ -577,14 +524,14 @@ macro executeDQuery*(w: ECSWorld, q: QuerySignature): untyped =
       let layoutProc = ID_TO_LAYOUT[layId].getTypeProc
       symbs.add(sym)
       returnType.add(quote do:
-        ref `layoutProc`(`comp`)
+        ptr `layoutProc`(`comp`)
       )
 
       getComp.add(quote do:
         var `sym` = `wsymb`.get(`comp`)
       )
       blks.add(quote do:
-        var `bsym` = `sym`.blocks[`bid`]
+        var `bsym` = addr `sym`.blocks.getMut(`bid`)
       )
       returnData.add(bsym)
       cnt += 1

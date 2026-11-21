@@ -2,11 +2,7 @@
 # ################################################################## ECS COMMAND BUFFERS ################################################################
 # #######################################################################################################################################################
 
-const
-  ECENTITY_KIND_POS = 5
-  ECBASE_POS = 7
-  ECDEST_POS = 23
-  ECCUSTOM_POS = 39
+import ./constants
 
 type
   # Describe which kind of command we are dealing with.
@@ -100,10 +96,9 @@ proc addCommand(eb: var ECommandBuffer, kind: ECommandKind, h: DenseHandle | Spa
       else:
         eb.sparseComponentAdded[comp].addEntity(h)
     of eckRemComponent:
-      if comp notin eb.sparseComponentRemoved:
-        eb.sparseComponentRemoved[comp] = newCommand(h, eckRemoveComponent, destArch, comp)
+      if comp notin eb.sparseComponentsRemoved:
+        eb.sparseComponentsRemoved[comp] = newCommand(h, eckRemComponent, destArch, comp)
       else:
-        eb.sparseComponentRemoved[comp].addEntity(h)
+        eb.sparseComponentsRemoved[comp].addEntity(h)
 
 
-  

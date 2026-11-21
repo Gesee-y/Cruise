@@ -1,5 +1,5 @@
-import std/[unittest, sequtils, algorithm, random, hashes]
-include "../../src/ecs/table.nim"
+import std/[unittest, algorithm, random]
+import ../../src/ecs/hibitset
 
 randomize(1234)
 

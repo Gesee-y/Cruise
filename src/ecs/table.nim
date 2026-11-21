@@ -2,93 +2,19 @@
 # ####################################################################### ECS TABLE ################################################################ #
 # ################################################################################################################################################## #
 
-import std/[tables, bitops, typetraits, hashes, sequtils, math, macros]
-
-const
-  MAX_COMPONENT_LAYER = 4
-  PARTITION_ZONE_CAP = 10
-  EVENT_ACTIVE = false
-  UINT_BITS = sizeof(uint)*8
-  BIT_DIVIDER = floor(log(UINT_BITS.float, 2.0)).int
-  BIT_REMAINDER = UINT_BITS-1
-  # Bit shift used to extract block indices from packed IDs.
-  BLK_SHIFT = 20
-  ID_SHIFT = 32 - BLK_SHIFT
-  # Mask used to extract local indices from packed IDs.
-  BLK_MASK = (1 shl BLK_SHIFT) - 1
-  ID_MASK = (1 shl ID_SHIFT) - 1
-  # Default size (in elements) of a dense block.
-  DEFAULT_BLK_SIZE = UINT_BITS*UINT_BITS
-  # Initial capacity of the sparse storage.
-  INITIAL_SPARSE_SIZE = 10000
-  IS_NIM3 = defined(nimony)
+import std/[tables, bitops, typetraits, hashes, sequtils, macros]
+import ./constants, ./checks
+import ./query_filter, ./sparseset, ./hibitset, ./fragment, ./entity, ./mask
+export constants, checks, query_filter, sparseset, hibitset, fragment, entity, mask
 
 type
   Range = object
     s,e:int
 
-  ArchetypeMask = array[MAX_COMPONENT_LAYER, uint]
-
-template checkIsNil(h: pointer, action: untyped) =
-  when not IS_NIM3:
-    if h == nil:
-      action
-
-# Three severity levels for different build configurations:
-#
-#  checkWarn      — Debug builds only (no -d:release, no -d:danger).
-#                   Emits a non-fatal warning via debugEcho.
-#                   Use for near-limit situations, suspicious-but-safe state.
-#
-#  check          — Debug + Release (disabled by -d:danger).
-#                   Raises AssertionDefect on violation.
-#                   Use for errors that would silently corrupt ECS state.
-#
-#  checkCritical  — Always active, even under -d:danger.
-#                   Raises Defect. Use for invariant violations that are
-#                   *always* programming errors regardless of build mode
-#                   (null dereference, OOB access, infinite loops, etc.)
-template checkWarn(code: bool, msg: string) =
-  # Non-fatal warning emitted only in debug (un-optimised) builds.
-  when not defined(release) and not defined(danger):
-    if not (code):
-      debugEcho "[ECS WARN] " & msg
-
-template check(code: bool, msg: string) =
-  # Hard assertion active in debug + release, suppressed by -d:danger.
-  when not defined(danger):
-    doAssert code, "[ECS ERROR] " & msg
-
-template checkCritical(code: bool, msg: string) =
-  # Always-active guard — fires even under -d:danger.
-  # Use for invariants whose violation is always a programming error.
-  if unlikely(not (code)):
-    raise newException(Defect, "[ECS CRITICAL] " & msg)
-
-template onDanger(code: bool) =
-  # Code that executes only when NOT in -d:danger mode.
-  when not defined(danger):
-    code
-
 when IS_NIM3:
   include "unsafeSeqV3.nim"
 else:
   include "unsafeSeqV2.nim"
-include "sparseset.nim"
-include "hibitset.nim"
-
-type
-  QueryFilter* = ref object
-    ## Represent an independent filter that can be used to narrow queries.
-    # Dense Query
-    dLayer*:HibitsetType
-
-    # Sparse Query
-    sLayer*:HibitsetType
-
-include "fragment.nim"
-include "entity.nim"
-include "mask.nim"
 include "registry.nim"
 
 registerLayout(SoAFragment, newSoAFragArr, soaCastTo, toSoAFragmentTy)

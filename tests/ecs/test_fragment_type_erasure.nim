@@ -1,5 +1,5 @@
 import std/unittest
-import ../../src/ecs/table
+import ../../src/ecs/fragment
 
 type
   Position = object

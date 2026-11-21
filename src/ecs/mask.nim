@@ -2,8 +2,10 @@
 # ############################################################### ARCHETYPES MASK ################################################################## #
 # ################################################################################################################################################## #
 
-const
-  MAX_COMPONENTS = MAX_COMPONENT_LAYER * sizeof(uint) * 8
+import std/[bitops, hashes]
+import ./constants
+
+type ArchetypeMask* = array[MAX_COMPONENT_LAYER, uint]
 
 type
   ComponentId* = range[0..MAX_COMPONENTS-1]

@@ -1,6 +1,5 @@
 import unittest
-import bitops
-include "../../src/ecs/table.nim"
+import ../../src/ecs/[constants, mask]
 
 ############################################
 # TYPES & CONSTANTES
