@@ -145,7 +145,7 @@ proc setL0Block*(h: var HiBitSet, l0Idx: int, value: BitBlock) {.inline.} =
   else:
     h.layer2[l2Idx] = h.layer2[l2Idx] and not (BitBlock(1) shl l2Bit)
 
-template setBatch*(h: var HiBitSet, idxs: openArray[uint|int]) =
+template setBatch*(h: var HiBitSet, idxs: openArray[uint]) =
   ## Sets multiple bits at once, grouping layer1/layer2 updates.
   if idxs.len != 0:
     var lastL0Idx = -1
@@ -162,7 +162,7 @@ template setBatch*(h: var HiBitSet, idxs: openArray[uint|int]) =
         h.layer2[l2Idx] = h.layer2[l2Idx] or (BitBlock(1) shl (l1Idx and L0_MASK))
         lastL0Idx = l0Idx
 
-template unsetBatch*(h: var HiBitSet, idxs: openArray[uint|int]) =
+template unsetBatch*(h: var HiBitSet, idxs: openArray[uint]) =
   ## Unsets multiple bits at once.
   for idx in idxs:
     h.unset(idx.int)

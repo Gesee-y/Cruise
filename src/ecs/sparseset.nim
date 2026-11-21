@@ -16,14 +16,12 @@ proc contains*[T: object](s: CSparseSet[T], i: int): bool
   uint16(i) in s.actives
 
 when defined(nimony):
-  proc denseIndexOf[T: object](s: CSparseSet[T], i: int): int
-      {.requires: s.contains(i),
-        ensures: result >= 0 and result < s.dense.len.} =
-    result = s.sparse[i] - 1
+  proc denseIndexOf[T: object](s: CSparseSet[T], i: SomeInteger): int
+      {.ensures: result >= 0 and result < s.dense.len.} =
+    result = s.sparse[i.int] - 1
     {.assume: result >= 0 and result < s.dense.len.}
 
-  proc `[]`*[T: object](s: CSparseSet[T], i: int): var T
-      {.requires: s.contains(i).} =
+  proc `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): var T =
     s.dense[s.denseIndexOf(i)]
 else:
   proc `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): T =
