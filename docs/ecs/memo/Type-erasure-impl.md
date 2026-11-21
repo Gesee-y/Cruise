@@ -12,3 +12,62 @@ This way we can manipulate it (add/remove/move data without closures nor macro)
 
 So during operations we need an interface to manipulate it's data in a type-independent way.
 
+The real proble is abour SoA structure
+
+Since each field has his own array:
+
+```
+tuple[x: array[N, T1], y: array[N, T2], ...] 
+```
+
+So how can one make a representation of this efficiently ?
+Let's first look at the informations we have:
+
+1. the number of fields (easy take actually)
+2. A way to reconstruct the tuple type (through our function `toSoATupleTy`)
+3. Cast. Allowing us to switch from raw sequences of bytes to that type, with the correct format 
+4. The layout of the type. It allows us to reconstruct the SoA layout of the type
+
+Since the layour of the tuple is mostly:
+`array[N, T1] array[N, T2] ...` so it can easily be computed with stride and offset
+
+Now move operations should just operate on byte, then user facing ops should operate on the typed version.
+
+So we will have a dichtomy:
+
+```
+type
+  ESoAFragment = object
+    typeLayout*: ObjectTypeLayout
+    rawPointer*: pointer to the start of the tuple data
+```
+
+We can do the same with a new `EVecFragment`, except that raw pointer will now point to the start of seq (can even use `VSeq` for this one)
+Then we will need unsafe.
+
+The type layout is basically:
+
+```
+type
+  ObjectTypeLayout = object
+    nFields*: int
+    size*: int # size of the object
+    offsets:*: seq[int] # start offset of each of the fields in their positional order
+```
+
+Then we can have the almigthy:
+
+```
+type
+  EFragmentArray = object
+    kind: FragmentKind # To know which kind of array it is (SoA or Vec for now.)
+    # It's fields are mostly pointer to those of the real Fragment array
+```
+
+Now we can define ops operating on raw sequences of bytes instead of relying on an unholy amount of macros
+
+## Memory safety
+
+In order to keep all that safe, we need to see how VSeq does it.
+It make sure to zero the source on unsafe set to make it act as a move, an keeping internal counter right, it's parameters are sink so the object would have got destroyed anyways, and since we only accept `object` and `tuple`, it's pretty safe.
+
