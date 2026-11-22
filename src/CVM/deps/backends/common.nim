@@ -1,7 +1,7 @@
 # Shared source-emission helpers for the text backends.
 
 proc backendShortName(name: string): string =
-  let parts = name.split('.')
+  let parts = name.replace(".", "_")
   if parts.len == 0: name else: parts[0]
 
 proc backendIsNativeType(name: string, opencl: bool): bool =
