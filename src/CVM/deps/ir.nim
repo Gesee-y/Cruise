@@ -294,7 +294,7 @@ proc renderIR*(node: CIRNode, indent: int = 0): string =
       result = ""
   of cnkForStmt:
     if node.args.len >= 3:
-      let iterVar = renderIR(node.args[1], 0) # ou équivalent selon la structure exacte
+      let iterVar = renderIR(node.args[1], 0)
       let body = renderIR(node.args[^1], indent + 1)
       result = ind & "for ...:\n" & body
     else:
@@ -388,7 +388,7 @@ proc makeBranchIR(c: NifCursor): CIRNode =
     var n = firstChild(it)
 
     while n.hasMore:
-      result.add(toIR(it))
+      result.add(toIR(n))
       skip n
   else: assert false, "Unknown op"
 
