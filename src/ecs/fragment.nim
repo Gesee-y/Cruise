@@ -25,7 +25,7 @@ type
     ## - P: Enable/disable change tracking.
     ## - T: Tuple type holding the SoA arrays.
     ## - B: Original component (AoS) type.
-    data*: T
+    data: T
     ticks*: array[N, uint64]
 
   VecFragment*[N: static int, P: static bool, B: object] = object
@@ -85,15 +85,10 @@ type
     blockDataOffset: int
     blockSize*: int
 
+template data*[N: static int, P: static bool, T: tuple, B: object](b: SoAFragment[N, P, T, B]): T = b.data
+template data*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): array[N, B] = b.data
 proc rawAddress(p: pointer, byteOffset: int): pointer {.inline.} =
   cast[pointer](cast[uint](p) + byteOffset.uint)
-
-when defined(nimony):
-  proc checkedChangeFilter*[N: static int, P: static bool, T,
-      S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B]): QueryFilter =
-    result = f.changeFilter
-else:
-  template checkedChangeFilter(f: untyped): untyped = f.changeFilter
 
 proc makeObjectTypeLayout[T: tuple, B: object](columns: var T, value: var B,
     blockSize: int): ObjectTypeLayout =
@@ -425,7 +420,7 @@ template setChanged*[N: static int, P: static bool, T, S: AllFragment, B: object
   f.tick += 1
   f.blkTicks[bid] = f.tick
   f.blocks[bid].ticks[i] = f.tick
-  checkedChangeFilter(f).dSet(bid * N + i)
+  f.changeFilter.dSet(bid * N + i)
 
 template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], id: uint) =
   ## Mark a sparse entry as modified.
@@ -436,7 +431,7 @@ template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment, B: 
   f.tick += 1
   f.sparseTicks[physIdx] = f.tick
   f.sparse.getMut(physIdx).ticks[si] = f.tick
-  checkedChangeFilter(f).sSet(id.int)
+  f.changeFilter.sSet(id.int)
 
 template getDenseBlock*(f: FragmentArray, block_id: SomeInteger): untyped = f.blocks[block_id.uint]
 template getSparseBlock*(f: FragmentArray, block_id: SomeInteger): untyped = f.sparse[f.toSparse[block_id.uint]-1]
@@ -533,11 +528,11 @@ proc newBlockAt*[N: static int, P: static bool, T, S: AllFragment, B: object](f:
 when defined(nimony):
   {.pop.}
 
-proc getBlockId*(i: uint): uint =
+func getBlockId*(i: uint): uint =
   ## Compute the block index for a linear index.
   return (i.uint shr ID_SHIFT.uint)
 
-proc getIdInBlock*(i: uint): uint =
+func getIdInBlock*(i: uint): uint =
   return i.uint and ID_MASK.uint
 
 template getBlock*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B],
@@ -582,35 +577,35 @@ proc deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: o
 
 when defined(nimony):
   {.push: untyped.}
-proc `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: uint, v: B) =
+func `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: uint, v: B) =
   ## Write a value into a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
   when P:
-    setComponent(addr blk, i.uint, v)
+    setComponent(blk, i.uint, v)
   else:
     toObjectMod(B, blk.data, i.uint, v)
 
-proc `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B], i: uint): B =
+func `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B], i: uint): B =
   ## Read a value from a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
 
-  when P == true:
+  when P:
     toObjectParam(B, blk.data, i.uint)
   else:
     toObject(B, blk.data, i.uint)
 
-proc `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: uint, v: B) =
+func `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: uint, v: B) =
   ## Write a value into a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
   when P:
-    setComponent(addr blk, i.uint, v)
+    setComponent(blk, i.uint, v)
   else:
     blk.data[i] = v
 
-proc `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: uint): B =
+func `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: uint): B =
   ## Read a value from a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
@@ -620,7 +615,7 @@ proc `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i
   else:
     blk.data[i]
 
-proc `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B],
+func `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B],
     i: uint): B =
   ## Read a value using a packed (block,index) ID.
   let (blk, idx) = getFragmentMeta[N](i)
@@ -629,7 +624,7 @@ proc `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: Fragm
       "is out of bound. The component only has " & $(f.blocks.len) & "blocks")
   f.blocks[blk][idx.uint]
 
-proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: uint, v: B) =
+func `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: uint, v: B) =
   ## Write a value using a packed (block,index) ID.
   let (blk, idx) = getFragmentMeta[N](i)
 

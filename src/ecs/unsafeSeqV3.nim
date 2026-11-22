@@ -147,19 +147,20 @@ proc newVSeq*[T](len: int = 0): VSeq[T] =
   result.payload.cap = len
 
 template default*[T](x: typedesc[VSeq[T]]): VSeq[T] = newVSeq[T](0)
-proc len*[T](s: VSeq[T]): int = s.len
-proc high*[T](s: VSeq[T]): int = s.len - 1
+func len*[T](s: VSeq[T]): int = s.len
+func high*[T](s: VSeq[T]): int = s.len - 1
 
-proc `[]`*[T](s: VSeq[T], i: int): var T {.inline, requires: i >= 0 and i < s.len.} =
-  s.payload.data[i]
+func `[]`*[T](s: VSeq[T], i: int): var T {.inline, requires: i >= 0 and i < s.len.} =
+  {.cast(noSideEffect).}: 
+    return s.payload.data[i]
 
-proc `[]`*[T](s: VSeq[T], i: BackwardsIndex): T {.inline, requires: i.int > 0 and i.int <= s.len.} =
+func `[]`*[T](s: VSeq[T], i: BackwardsIndex): T {.inline, requires: i.int > 0 and i.int <= s.len.} =
   s[s.len - i.int]
 
-proc `[]=`*[T](s: var VSeq[T], i: int, v: sink T) {.inline, requires: i >= 0 and i < s.len.} =
-  s.payload.data[i] = v
+func `[]=`*[T](s: var VSeq[T], i: int, v: sink T) {.inline, requires: i >= 0 and i < s.len.} =
+  {.cast(noSideEffect).}: s.payload.data[i] = v
 
-proc `[]=`*[T](s: var VSeq[T], i: BackwardsIndex, v: sink T) {.inline, requires: i.int > 0 and i.int <= s.len.} =
+func `[]=`*[T](s: var VSeq[T], i: BackwardsIndex, v: sink T) {.inline, requires: i.int > 0 and i.int <= s.len.} =
   s[s.len - i.int] = v
 
 proc shrink*[T: HasDefault](s: var VSeq[T], newLen: int) {.requires: s.len >= newLen, ensures: s.len == newLen.} =

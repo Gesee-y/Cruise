@@ -20,32 +20,33 @@ proc initCSparseSet*[T: object](): CSparseSet[T] =
     denseIds: @[],
     actives: {})
 
-proc contains*[T: object](s: CSparseSet[T], i: int): bool
+func contains*[T: object](s: CSparseSet[T], i: int): bool
     {.ensures: not result or (i >= 0 and i <= high(uint16).int).} =
   if i < 0 or i > high(uint16).int:
     return false
   uint16(i) in s.actives
 
 when defined(nimony):
-  proc denseIndexOf[T: object](s: CSparseSet[T], i: int): int
+  func denseIndexOf[T: object](s: CSparseSet[T], i: int): int
       {.ensures: result >= 0 and result < s.dense.len.} =
     result = s.sparse[i] - 1
     {.assume: result >= 0 and result < s.dense.len.}
 
-  proc `[]`*[T: object](s: CSparseSet[T], i: int): var T =
+  func `[]`*[T: object](s: CSparseSet[T], i: int): var T =
     s.dense[s.denseIndexOf(i)]
 
 else:
-  proc `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): T =
+  func `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): T =
     s.dense[s.sparse[i.int] - 1]
 
-  proc `[]`*[T: object](s: var CSparseSet[T], i: SomeInteger): var T =
+  func `[]`*[T: object](s: var CSparseSet[T], i: SomeInteger): var T =
     s.dense[s.sparse[i.int] - 1]
 
 when defined(nimony):
-  proc getMut*[T: object](s: var CSparseSet[T], i: int): var T
+  func getMut*[T: object](s: var CSparseSet[T], i: int): var T
       {.requires: s.contains(i).} =
-    s.dense.payload.data[s.denseIndexOf(i)]
+    {.cast(noSideEffect).}:
+      return s.dense.payload.data[s.denseIndexOf(i)]
 else:
   template getMut*[T: object](s: CSparseSet[T], i: SomeInteger): T =
     s.dense[s.sparse[i.int] - 1]

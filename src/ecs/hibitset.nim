@@ -74,13 +74,13 @@ proc newHiBitSet*(capacity: int = 4096): HiBitSet =
     layer1: newSeq[BitBlock](l1Size),
     layer2: newSeq[BitBlock](l2Size))
 
-proc len*(h: HiBitSet): int {.inline.} =
+func len*(h: HiBitSet): int {.inline.} =
   ## Total capacity of the bitset in bits.
   h.layer0.len * L0_BITS
 
 # ---------- internal growth helper ----------
 
-proc ensureCapacity(h: var HiBitSet, i: int) =
+func ensureCapacity(h: var HiBitSet, i: int) =
   let idx = i.int
   let neededL0 = (idx shr L0_SHIFT) + 1
   if neededL0 > h.layer0.len:
@@ -94,7 +94,7 @@ proc ensureCapacity(h: var HiBitSet, i: int) =
 
 # ---------- bit manipulation ----------
 
-proc set*(h: var HiBitSet, i: int) =
+func set*(h: var HiBitSet, i: int) =
   ## Sets the bit at `idx` to 1. Grows automatically.
   let idx = i.int
   h.ensureCapacity(idx)
@@ -108,7 +108,7 @@ proc set*(h: var HiBitSet, i: int) =
   let l2Idx  = l1Idx shr L0_SHIFT
   h.layer2[l2Idx] = h.layer2[l2Idx] or (BitBlock(1) shl (l1Idx and L0_MASK))
 
-proc unset*(h: var HiBitSet, idx: int) =
+func unset*(h: var HiBitSet, idx: int) =
   ## Sets the bit at `idx` to 0.
   ## Propagates the clearing up through layer1 / layer2 when a block empties.
   if idx < h.len:
@@ -124,7 +124,7 @@ proc unset*(h: var HiBitSet, idx: int) =
         let l2Idx = l1Idx shr L0_SHIFT
         h.layer2[l2Idx] = h.layer2[l2Idx] and not (BitBlock(1) shl (l1Idx and L0_MASK))
 
-proc setL0Block*(h: var HiBitSet, l0Idx: int, value: BitBlock) {.inline.} =
+func setL0Block*(h: var HiBitSet, l0Idx: int, value: BitBlock) {.inline.} =
   ## Sets an entire layer0 block and updates layer1 / layer2 accordingly..
   if (l0Idx + 1) > h.layer0.len:
     h.ensureCapacity(l0Idx shl L0_SHIFT)
@@ -145,7 +145,7 @@ proc setL0Block*(h: var HiBitSet, l0Idx: int, value: BitBlock) {.inline.} =
   else:
     h.layer2[l2Idx] = h.layer2[l2Idx] and not (BitBlock(1) shl l2Bit)
 
-proc setBatch*(h: var HiBitSet, idxs: seq[uint]) =
+func setBatch*(h: var HiBitSet, idxs: seq[uint]) =
   ## Sets multiple bits at once, grouping layer1/layer2 updates.
   if idxs.len != 0:
     var lastL0Idx = -1
@@ -162,63 +162,36 @@ proc setBatch*(h: var HiBitSet, idxs: seq[uint]) =
         h.layer2[l2Idx] = h.layer2[l2Idx] or (BitBlock(1) shl (l1Idx and L0_MASK))
         lastL0Idx = l0Idx
 
-proc unsetBatch*(h: var HiBitSet, idxs: seq[uint]) =
+func unsetBatch*(h: var HiBitSet, idxs: seq[uint]) =
   ## Unsets multiple bits at once.
   for idx in idxs:
     h.unset(idx.int)
 
-proc get*(h: HiBitSet, idx: int): bool {.inline.} =
+func get*(h: HiBitSet, idx: int): bool {.inline.} =
   ## Returns true if the bit at `idx` is set. Time complexity: O(1)
   if idx >= h.len: return false
   let l0Idx  = idx shr L0_SHIFT
   let bitPos = idx and L0_MASK
   (h.layer0[l0Idx] and (BitBlock(1) shl bitPos)) != 0
 
-proc get*(h: ptr HiBitSet, idx: int): bool {.inline.} =
-  checkIsNil h: 
-    return false
-  get(h[], idx)
-
-proc getL0*(h: HiBitSet, idx: int): BitBlock {.inline.} =
+func getL0*(h: HiBitSet, idx: int): BitBlock {.inline.} =
   ## Returns the raw block at layer0 index `idx`.
   if idx >= h.layer0.len: return 0
   h.layer0[idx]
 
-proc getL0*(h: ptr HiBitSet, idx: int): BitBlock {.inline.} =
-  checkIsNil h: 
-    return 0
-  getL0(h[], idx)
-
-proc getL1*(h: HiBitSet, idx: int): BitBlock {.inline.} =
+func getL1*(h: HiBitSet, idx: int): BitBlock {.inline.} =
   ## Returns the raw block at layer0 index `idx`.
   if idx >= h.layer1.len: return 0
   h.layer1[idx]
 
-proc getL1*(h: ptr HiBitSet, idx: int): BitBlock {.inline.} =
-  checkIsNil h: 
-    return 0
-  getL1(h[], idx)
-
-proc hasL0*(h: HiBitSet, l0Idx: int): bool {.inline.} =
+func hasL0*(h: HiBitSet, l0Idx: int): bool {.inline.} =
   l0Idx < h.layer0.len
 
-proc hasL0*(h: ptr HiBitSet, l0Idx: int): bool {.inline.} =
-  checkIsNil h: 
-    return false
-  hasL0(h[], l0Idx)
-
-proc `[]`*(h: HiBitSet, idx: int): bool {.inline.} = h.get(idx)
-proc `[]`*(h: ptr HiBitSet, idx: int): bool {.inline.} = h.get(idx)
-
-proc `[]=`*(h: var HiBitSet, idx: int, value: bool) {.inline.} =
+func `[]`*(h: HiBitSet, idx: int): bool {.inline.} = h.get(idx)
+func `[]=`*(h: var HiBitSet, idx: int, value: bool) {.inline.} =
   if value: h.set(idx) else: h.unset(idx)
 
-proc `[]=`*(h: ptr HiBitSet, idx: int, value: bool) {.inline.} =
-  checkIsNil h:
-    return
-  if value: h[].set(idx) else: h[].unset(idx)
-
-proc clear*(h: var HiBitSet) =
+func clear*(h: var HiBitSet) =
   ## Resets all bits to 0. Time complexity: O(n)
   for i in 0..<h.layer0.len: h.layer0[i] = 0
   for i in 0..<h.layer1.len: h.layer1[i] = 0
