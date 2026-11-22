@@ -18,7 +18,7 @@ proc main() =
     echo "Copies a SoA slot without its component type"
 
     var fragments = newSoAFragArr(Position, 8)
-    fragments.blocks.setLen(1)    
+    fragments.blocks.setLen(1)
     fragments[0] = Position(x: 100, y: 200, z: 300)
 
     let raw = fragments.getRawInterface()

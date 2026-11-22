@@ -13,7 +13,12 @@ type
     denseIds: seq[uint16]
     actives: set[uint16]
 
-
+proc initCSparseSet*[T: object](): CSparseSet[T] =
+  result = CSparseSet[T](
+    sparse: newVSeq[int](),
+    dense: newVSeq[T](),
+    denseIds: @[],
+    actives: {})
 
 proc contains*[T: object](s: CSparseSet[T], i: int): bool
     {.ensures: not result or (i >= 0 and i <= high(uint16).int).} =
@@ -27,10 +32,14 @@ when defined(nimony):
     result = s.sparse[i] - 1
     {.assume: result >= 0 and result < s.dense.len.}
 
-  proc `[]`*[T: object](s: CSparseSet[T], i: int): T =
+  proc `[]`*[T: object](s: CSparseSet[T], i: int): var T =
     s.dense[s.denseIndexOf(i)]
+
 else:
   proc `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): T =
+    s.dense[s.sparse[i.int] - 1]
+
+  proc `[]`*[T: object](s: var CSparseSet[T], i: SomeInteger): var T =
     s.dense[s.sparse[i.int] - 1]
 
 when defined(nimony):
@@ -41,10 +50,10 @@ else:
   template getMut*[T: object](s: CSparseSet[T], i: SomeInteger): T =
     s.dense[s.sparse[i.int] - 1]
 
-proc rawDenseData*[T: object](s: CSparseSet[T]): pointer =
+proc rawDenseData*[T: object](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.dense)
 
-proc rawSparseMap*[T: object](s: CSparseSet[T]): pointer =
+proc rawSparseMap*[T: object](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.sparse)
 
 proc denseLen*[T: object](s: CSparseSet[T]): int = s.dense.len

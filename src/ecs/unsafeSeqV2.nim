@@ -150,6 +150,7 @@ proc newVSeq*[T](len: int = 0): VSeq[T] =
     ensureCap(result, len)
 
 proc len*[T](s: VSeq[T]): int = s.len
+proc high*[T](s: VSeq[T]): int = s.len - 1
 
 proc `[]`*[T](s: VSeq[T], i: int): lent T {.inline.} =
   when CHECKS_ENABLED: assert i >= 0 and i < s.len, "Access out of bound"

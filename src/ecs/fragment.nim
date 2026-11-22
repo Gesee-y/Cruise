@@ -35,7 +35,7 @@ type
 
   AllFragment* = (SoAFragment | VecFragment) 
 
-  FragmentArray*[N: static int, P: static bool, T, S: AllFragment, B: object] = object
+  FragmentArray*[N: static int, P: static bool, T: object, S: object, B: object] = object
     ## A dynamically-sized array of data fragments.
     ##
     ## This is the main container used to store a component in SoA layout.
@@ -97,7 +97,7 @@ else:
 
 proc makeObjectTypeLayout[T: tuple, B: object](columns: var T, value: var B,
     blockSize: int): ObjectTypeLayout =
-  result.size = sizeof(B)
+  result = ObjectTypeLayout(size: sizeof(B))
   let columnsBase = cast[uint](addr columns)
   for name, column in fieldPairs(columns):
     result.offsets.add((cast[uint](unsafeAddr column) - columnsBase).int)
@@ -107,31 +107,37 @@ proc makeObjectTypeLayout[T: tuple, B: object](columns: var T, value: var B,
     result.aosOffsets.add((cast[uint](unsafeAddr field) - valueBase).int)
   result.nFields = result.offsets.len
 
+proc configureRawLayout[N: static int, P: static bool, T: tuple, B: object](
+    raw: var RawFragmentInterface, blockValue: var SoAFragment[N, P, T, B],
+    component: var B) =
+  raw.layout = makeObjectTypeLayout(blockValue.data, component, N)
+  raw.blockStride = sizeof(SoAFragment[N, P, T, B])
+  raw.blockDataOffset = (cast[uint](addr blockValue.data) -
+    cast[uint](addr blockValue)).int
+
+proc configureRawLayout[N: static int, P: static bool, B: object](
+    raw: var RawFragmentInterface, blockValue: var VecFragment[N, P, B],
+    component: var B) =
+  raw.layout.nFields = 1
+  raw.layout.size = sizeof(B)
+  raw.layout.offsets = @[0]
+  raw.layout.strides = @[sizeof(B)]
+  raw.layout.aosOffsets = @[0]
+  raw.blockStride = sizeof(VecFragment[N, P, B])
+  raw.blockDataOffset = (cast[uint](addr blockValue.data) -
+    cast[uint](addr blockValue)).int
+
 when defined(nimony):
   {.push: untyped.}
 proc getRawInterface*[N: static[int], P: static[bool], T, S: AllFragment, B: object](
-    f: FragmentArray[N, P, T, S, B]): RawFragmentInterface =
+    f: var FragmentArray[N, P, T, S, B]): RawFragmentInterface =
   ## Build a short-lived raw view. Rebuild it after changing the block set.
   result = RawFragmentInterface(layout: ObjectTypeLayout(), denseData: f.blocks.rawDenseData, sparseMap: f.blocks.rawSparseMap)
   when not supportsCopyMem(B):
     {.error: "raw fragment operations require a bitwise-copyable component type".}
-  var component: B
-  when T is SoAFragment:
-    var blockValue: T
-    result.layout = makeObjectTypeLayout(blockValue.data, component, N)
-    result.blockStride = sizeof(T)
-    result.blockDataOffset = (cast[uint](addr blockValue.data) -
-      cast[uint](addr blockValue)).int
-  elif T is VecFragment:
-    result.layout.nFields = 1
-    result.layout.size = sizeof(B)
-    result.layout.offsets = @[0]
-    result.layout.strides = @[sizeof(B)]
-    result.layout.aosOffsets = @[0]
-    var blockValue: T
-    result.blockStride = sizeof(T)
-    result.blockDataOffset = (cast[uint](addr blockValue.data) -
-      cast[uint](addr blockValue)).int
+  var component = default(B)
+  var blockValue = default(T)
+  result.configureRawLayout(blockValue, component)
   result.sparseLength = f.blocks.sparseLen
   result.denseLength = f.blocks.denseLen
   result.blockSize = N
@@ -186,15 +192,22 @@ proc overrideValsBatch*(raw: RawFragmentInterface, ids: seq[uint32],
     raw.overrideVals(addIds[i], ids[i])
     raw.overrideVals(ids[i], swapIds[i])
 
-proc initFragArr*[N: static int,P: static bool,T, S: AllFragment, B: object](fr: out FragmentArray[N,P,T,S,B]) =
-  fr = FragmentArray[N,P,T,S,B]()
-  fr.toSparse = newSeqOfCap[int](INITIAL_SPARSE_SIZE*UINT_BITS)
-  fr.freeBlocks = newSeq[int]()
-  fr.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
-  fr.changeFilter = newQueryFilter()
+proc initFragArr*[N: static int, P: static bool, T, S: AllFragment, B: object]():
+    FragmentArray[N, P, T, S, B] =
+  result = FragmentArray[N, P, T, S, B](
+    blocks: initCSparseSet[T](),
+    blkTicks: @[],
+    sparse: initCSparseSet[S](),
+    sparseTicks: @[],
+    toSparse: newSeqOfCap[int](INITIAL_SPARSE_SIZE * UINT_BITS),
+    changeFilter: newQueryFilter(),
+    mask: @[],
+    sparseMask: newHiBitSet(INITIAL_SPARSE_SIZE),
+    freeBlocks: @[],
+    tick: 0)
 
 proc newVecFragArr*[N: static int, P: static bool, T: object](): FragmentArray[N, P, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T], T] =
-  initFragArr(result)
+  result = initFragArr[N, P, VecFragment[N, P, T], VecFragment[UINT_BITS, P, T], T]()
 
 when not IS_NIM3:
   proc toSoATuple(T: NimNode, N: int): NimNode =
@@ -291,8 +304,7 @@ when not IS_NIM3:
     let S = sizeof(uint)*8
     return quote("@") do:
       var f: FragmentArray[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`]
-      new(f)
-      f.initFragArr()
+      f = initFragArr[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`]()
       f
 else:
   template toSoATuple*(ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE): untyped {.requires: N > 0, plugin: "deps/fragment"}
@@ -311,7 +323,7 @@ else:
         P: static[bool] = false): untyped {.requires: N > 0, untyped.} =
 
     var f: FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty]
-    initFragArr(f)
+    f = initFragArr[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty]()
 
     f
 

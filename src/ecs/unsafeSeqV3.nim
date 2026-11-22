@@ -20,7 +20,6 @@
 # -----------------------------------------------------------------------------
 
 import std/[assertions]
-{.feature: "v2".}
 
 type
   VSeqPayload[T] = object
@@ -147,10 +146,11 @@ proc newVSeq*[T](len: int = 0): VSeq[T] =
   result = newVSeqOfCap[T](max(1, len), len=len)
   result.payload.cap = len
 
+template default*[T](x: typedesc[VSeq[T]]): VSeq[T] = newVSeq[T](0)
 proc len*[T](s: VSeq[T]): int = s.len
 proc high*[T](s: VSeq[T]): int = s.len - 1
 
-proc `[]`*[T](s: VSeq[T], i: int): T {.inline, requires: i >= 0 and i < s.len.} =
+proc `[]`*[T](s: VSeq[T], i: int): var T {.inline, requires: i >= 0 and i < s.len.} =
   s.payload.data[i]
 
 proc `[]`*[T](s: VSeq[T], i: BackwardsIndex): T {.inline, requires: i.int > 0 and i.int <= s.len.} =
