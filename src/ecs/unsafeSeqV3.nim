@@ -29,6 +29,7 @@ type
   VSeq*[T] = object
     len: int
     payload*: ptr VSeqPayload[T]
+    ownsPayload: bool
 
 const CHECKS_ENABLED = not defined(danger)
 
@@ -139,7 +140,10 @@ proc ensureCap[T](s: var VSeq[T], len: int) =
     s.payload.cap = newCap
 
 proc newVSeqOfCap*[T](cap: int = 1, len = 0): VSeq[T] {.requires: cap > 0 and len <= cap.} =
-  result = VSeq[T](len: len, payload: cast[ptr VSeqPayload[T]](alloc0(header + cap*sizeof(T))))
+  result = VSeq[T](
+    len: len,
+    payload: cast[ptr VSeqPayload[T]](alloc0(header + cap*sizeof(T))),
+    ownsPayload: true)
   result.payload.cap = cap
 
 proc newVSeq*[T](len: int = 0): VSeq[T] =
@@ -271,24 +275,27 @@ iterator mpairs*[T](s: var VSeq[T]): (int, T) =
     yield (i, s[i])
   
 template destroy[T: HasDefault](s: var VSeq[T]) =
-  for i in 0..<s.len:
-    s[i] = default(T)
-
-  s.payload.dealloc()
+  if s.ownsPayload:
+    for i in 0..<s.len:
+      s[i] = default(T)
+    s.payload.dealloc()
+    s.ownsPayload = false
   s.len = 0
 
 proc `=wasMoved`*[T](s: var VSeq[T]) =
   s.len = 0
+  s.ownsPayload = false
 
 proc `=destroy`*[T: HasDefault](s: var VSeq[T]) =
   destroy(s)
 
 proc `=sink`*[T: HasDefault](dest: var VSeq[T]; src: VSeq[T]) =
-  if dest.payload != src.payload:
+  if dest.ownsPayload and dest.payload != src.payload:
     destroy(dest)
   
   dest.payload = src.payload
   dest.len = src.len
+  dest.ownsPayload = src.ownsPayload
 
 proc `=copy`*[T: HasDefault](dest: var VSeq[T]; src: VSeq[T]) =
   if src.payload == dest.payload:
