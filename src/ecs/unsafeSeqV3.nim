@@ -20,6 +20,7 @@
 # -----------------------------------------------------------------------------
 
 import std/[assertions]
+{.feature: "v2".}
 
 type
   VSeqPayload[T] = object
@@ -138,12 +139,12 @@ proc ensureCap[T](s: var VSeq[T], len: int) =
     s.payload = cast[ptr VSeqPayload[T]](newData)
     s.payload.cap = newCap
 
-proc newVSeqOfCap*[T](cap: int = 1): VSeq[T] {.requires: cap > 0.} =
-  result = VSeq[T](len: 0, payload: cast[ptr VSeqPayload[T]](alloc0(header + cap*sizeof(T))))
+proc newVSeqOfCap*[T](cap: int = 1, len = 0): VSeq[T] {.requires: cap > 0 and len <= cap.} =
+  result = VSeq[T](len: len, payload: cast[ptr VSeqPayload[T]](alloc0(header + cap*sizeof(T))))
   result.payload.cap = cap
 
 proc newVSeq*[T](len: int = 0): VSeq[T] =
-  result = VSeq[T](len: len, payload: cast[ptr VSeqPayload[T]](alloc0(header + len*sizeof(T))))
+  result = newVSeqOfCap[T](max(1, len), len=len)
   result.payload.cap = len
 
 proc len*[T](s: VSeq[T]): int = s.len
@@ -195,7 +196,7 @@ proc add*[T: HasDefault](s: var VSeq[T], v: T) =
   s.grow(s.len+1)
   s[s.len-1] = v
 
-proc add*[T: HasDefault](s: var VSeq[T], v: openArray[T]) =
+proc add*[T: HasDefault](s: var VSeq[T], v: seq[T]) =
   let oldLen = s.len
   s.grow(oldLen + v.len)
 
@@ -243,6 +244,11 @@ proc toVSeq*[T: HasDefault](s: seq[T]): VSeq[T] {.ensures: s.len == result.len.}
   result = newVSeq[T](s.len)
   for i in 0..<s.len:
     result[i] = s[i]
+
+converter toOpenArray*[T](s {.byref.}: VSeq[T]): openArray[T] {.inline, establishesBorrow.} =
+  result = openArray[T]()
+  let data = [cast[int](addr s), s.len]
+  copyMem(addr result, addr data, sizeof(addr s) + sizeof(int))
 
 proc clear*[T: HasDefault](s: var VSeq[T]) = 
   s.setLen(0)

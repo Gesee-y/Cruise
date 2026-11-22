@@ -35,7 +35,7 @@ type
 
   AllFragment* = (SoAFragment | VecFragment) 
 
-  FragmentArray*[N: static int, P: static bool, T: object, S: object, B: object] = ref object
+  FragmentArray*[N: static int, P: static bool, T, S: AllFragment, B: object] = object
     ## A dynamically-sized array of data fragments.
     ##
     ## This is the main container used to store a component in SoA layout.
@@ -89,8 +89,8 @@ proc rawAddress(p: pointer, byteOffset: int): pointer {.inline.} =
   cast[pointer](cast[uint](p) + byteOffset.uint)
 
 when defined(nimony):
-  proc checkedChangeFilter*[N: static int, P: static bool, T: object,
-      S: object, B: object](f: FragmentArray[N, P, T, S, B]): QueryFilter =
+  proc checkedChangeFilter*[N: static int, P: static bool, T,
+      S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B]): QueryFilter =
     result = f.changeFilter
 else:
   template checkedChangeFilter(f: untyped): untyped = f.changeFilter
@@ -179,33 +179,22 @@ proc overrideVals*(raw: RawFragmentInterface, dst, src: uint32) =
   raw.layout.copySlotDenseDense(raw.getBlock(dstBlock.int),
     raw.getBlock(srcBlock.int), dstIndex.int, srcIndex.int)
 
-proc overrideValsBatch*(raw: RawFragmentInterface, ids: openArray[uint32],
-    swapIds, addIds: openArray[uint32]) =
+proc overrideValsBatch*(raw: RawFragmentInterface, ids: seq[uint32],
+    swapIds, addIds: seq[uint32]) =
   assert ids.len == swapIds.len and ids.len == addIds.len
   for i in 0 ..< ids.len:
     raw.overrideVals(addIds[i], ids[i])
     raw.overrideVals(ids[i], swapIds[i])
 
-when defined(nimony):
-  {.push: untyped.}
-
-proc initFragArr*[N: static int,P: static bool,T, S: AllFragment, B: object](fr: var FragmentArray[N,P,T,S,B]) =
+proc initFragArr*[N: static int,P: static bool,T, S: AllFragment, B: object](fr: out FragmentArray[N,P,T,S,B]) =
+  fr = FragmentArray[N,P,T,S,B]()
   fr.toSparse = newSeqOfCap[int](INITIAL_SPARSE_SIZE*UINT_BITS)
   fr.freeBlocks = newSeq[int]()
   fr.sparseMask = newHiBitSet(INITIAL_SPARSE_SIZE)
-  if fr.changeFilter == nil: 
-    fr.changeFilter = newQueryFilter()
+  fr.changeFilter = newQueryFilter()
 
-proc newVecFragArr*[N: static int, P: static bool, T: object](ty: typedesc[T]): FragmentArray[N, P, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T], T] =
-  new(result)
+proc newVecFragArr*[N: static int, P: static bool, T: object](): FragmentArray[N, P, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T], T] =
   initFragArr(result)
-
-template newVecFragArr*[T: object](ty: typedesc[T], N: static int,
-    P: static bool = false): untyped =
-  newVecFragArr[N, P, T](ty)
-
-when defined(nimony):
-  {.pop.}
 
 when not IS_NIM3:
   proc toSoATuple(T: NimNode, N: int): NimNode =
@@ -321,9 +310,9 @@ else:
   template newSoAFragArr*(ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
         P: static[bool] = false): untyped {.requires: N > 0, untyped.} =
 
-    var f: FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty] = 
-      FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty](changeFilter: newQueryFilter())
+    var f: FragmentArray[N, P, toSoAFragmentTy(ty, N, P), toSoAFragmentTy(ty, SPARSE_BLOCK_SIZE, P), ty]
     initFragArr(f)
+
     f
 
 # ################################################################################################################################################## #
@@ -399,7 +388,7 @@ template overrideVals[N: static int, P: static bool, T: tuple, B: object](b: var
   b[i.uint] = value
 
 proc overrideValsBatch*[N: static[int], P: static[bool], T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B],
-    ids, swapIds, addIds: openArray[uint32]) =
+    ids, swapIds, addIds: seq[uint32]) =
   assert ids.len == swapIds.len and ids.len == addIds.len
   when supportsCopyMem(B):
     f.getRawInterface().overrideValsBatch(ids, swapIds, addIds)
@@ -482,7 +471,7 @@ proc newSparseBlock*[N: static int, P: static bool, T, S: AllFragment, B: object
   f.sparseMask.setL0Block(i.int, m.BitBlock)
 
 proc newSparseBlocks*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B],
-    offset: int, masks: openArray[uint]) =
+    offset: int, masks: seq[uint]) =
   ## Allocate multiple sparse blocks at once.
   let base = offset shr BIT_DIVIDER
 
@@ -552,14 +541,14 @@ template activateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B:
   f.sparseMask.set(i.int)
 
 template activateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B],
-    idxs: openArray[uint]) =
+    idxs: seq[uint]) =
   ## Mark multiple sparse indices as active.
   ## Optimized to allocate blocks first then set bits in batch.
   for i in idxs:
     let bid = i shr BIT_DIVIDER
     if bid.int >= f.toSparse.len or f.toSparse[bid] == 0:
       f.newSparseBlock(i.int, 0'u)
-  f.sparseMask.setBatch(idxs)
+  f.sparseMask.setBatch(@idxs)
 
 template deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: uint) =
   ## Deactivate a sparse index.
@@ -570,9 +559,9 @@ template deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, 
 
 
 proc deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B],
-    idxs: openArray[uint]) =
+    idxs: seq[uint]) =
   ## Deactivate multiple sparse indices.
-  f.sparseMask.unsetBatch(idxs)
+  f.sparseMask.unsetBatch(@idxs)
   # Check and free blocks that became empty
   for i in idxs:
     let bid = i.int shr BIT_DIVIDER
@@ -680,11 +669,11 @@ proc resize*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var
 
 proc clearDenseChanges*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B]) =
   ## Clear all dense change tracking state.
-  checkedChangeFilter(f).dLayer.clear()
+  f.changeFilter.dLayer.clear()
 
 proc clearSparseChanges*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B]) =
   ## Clear all sparse change tracking state.
-  checkedChangeFilter(f).sLayer.clear()
+  f.changeFilter.sLayer.clear()
 
 when defined(nimony):
   {.push: untyped.}

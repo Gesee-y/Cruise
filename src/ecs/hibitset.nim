@@ -80,7 +80,7 @@ proc len*(h: HiBitSet): int {.inline.} =
 
 # ---------- internal growth helper ----------
 
-template ensureCapacity(h: var HiBitSet, i: untyped) =
+proc ensureCapacity(h: var HiBitSet, i: int) =
   let idx = i.int
   let neededL0 = (idx shr L0_SHIFT) + 1
   if neededL0 > h.layer0.len:
@@ -94,7 +94,7 @@ template ensureCapacity(h: var HiBitSet, i: untyped) =
 
 # ---------- bit manipulation ----------
 
-template set*(h: var HiBitSet, i: untyped) =
+proc set*(h: var HiBitSet, i: int) =
   ## Sets the bit at `idx` to 1. Grows automatically.
   let idx = i.int
   h.ensureCapacity(idx)
@@ -108,7 +108,7 @@ template set*(h: var HiBitSet, i: untyped) =
   let l2Idx  = l1Idx shr L0_SHIFT
   h.layer2[l2Idx] = h.layer2[l2Idx] or (BitBlock(1) shl (l1Idx and L0_MASK))
 
-template unset*(h: var HiBitSet, idx: int) =
+proc unset*(h: var HiBitSet, idx: int) =
   ## Sets the bit at `idx` to 0.
   ## Propagates the clearing up through layer1 / layer2 when a block empties.
   if idx < h.len:
@@ -145,7 +145,7 @@ proc setL0Block*(h: var HiBitSet, l0Idx: int, value: BitBlock) {.inline.} =
   else:
     h.layer2[l2Idx] = h.layer2[l2Idx] and not (BitBlock(1) shl l2Bit)
 
-template setBatch*(h: var HiBitSet, idxs: openArray[uint]) =
+proc setBatch*(h: var HiBitSet, idxs: seq[uint]) =
   ## Sets multiple bits at once, grouping layer1/layer2 updates.
   if idxs.len != 0:
     var lastL0Idx = -1
@@ -162,7 +162,7 @@ template setBatch*(h: var HiBitSet, idxs: openArray[uint]) =
         h.layer2[l2Idx] = h.layer2[l2Idx] or (BitBlock(1) shl (l1Idx and L0_MASK))
         lastL0Idx = l0Idx
 
-template unsetBatch*(h: var HiBitSet, idxs: openArray[uint]) =
+proc unsetBatch*(h: var HiBitSet, idxs: seq[uint]) =
   ## Unsets multiple bits at once.
   for idx in idxs:
     h.unset(idx.int)
@@ -610,7 +610,7 @@ proc set*(h: var SparseHiBitSet, idx: int) {.inline.} =
   let l2Bit = l1Idx and L0_MASK
   h.setL2(l2Idx, h.getL2(l2Idx) or (BitBlock(1) shl l2Bit))
 
-proc setBatch*(h: var SparseHiBitSet, idxs: openArray[uint]) =
+proc setBatch*(h: var SparseHiBitSet, idxs: seq[uint]) =
   ## Sets multiple bits. Optimised for sequential / grouped indices.
   if idxs.len == 0: return
   var lastL0Idx = -1
@@ -649,7 +649,7 @@ proc unset*(h: var SparseHiBitSet, idx: int) {.inline.} =
     if l1New == 0:
       h.setL2(l2Idx, h.getL2(l2Idx) and not (BitBlock(1) shl l2Bit))
 
-proc unsetBatch*(h: var SparseHiBitSet, idxs: openArray[uint]) =
+proc unsetBatch*(h: var SparseHiBitSet, idxs: seq[uint]) =
   for idx in idxs: h.unset(idx.int)
 
 proc get*(h: SparseHiBitSet, idx: int): bool {.inline.} =

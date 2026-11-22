@@ -13,6 +13,8 @@ type
     denseIds: seq[uint16]
     actives: set[uint16]
 
+
+
 proc contains*[T: object](s: CSparseSet[T], i: int): bool
     {.ensures: not result or (i >= 0 and i <= high(uint16).int).} =
   if i < 0 or i > high(uint16).int:

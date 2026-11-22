@@ -12,18 +12,20 @@ const TestBlockSize = (sizeof(uint) * 8) * (sizeof(uint) * 8)
 const TestIdShift = 12
 
 proc main() =
+  echo "start"
   # New Test
   block:
     echo "Copies a SoA slot without its component type"
 
     var fragments = newSoAFragArr(Position, 8)
-    fragments.blocks.setLen(1)
+    fragments.blocks.setLen(1)    
     fragments[0] = Position(x: 100, y: 200, z: 300)
 
     let raw = fragments.getRawInterface()
     raw.layout.copySlotDenseDense(raw.getBlock(0), raw.getBlock(0), 3, 0)
 
     assert fragments[3] == Position(x: 100, y: 200, z: 300)
+
 
   # New Test
   block:
@@ -72,7 +74,7 @@ proc main() =
     fragments[swaps[1]] = Position(x: 200)
 
     let raw = fragments.getRawInterface()
-    raw.overrideValsBatch(entities, swaps, additions)
+    raw.overrideValsBatch(@entities, @swaps, @additions)
 
     assert fragments[additions[0]].x == 10
     assert fragments[additions[1]].x == 20
