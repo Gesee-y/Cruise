@@ -2,6 +2,8 @@
 # ############################################################ COMPONENT REGISTRY ################################################################## #
 # ################################################################################################################################################## #
 
+# Under nimony those will be in a plugin and saved under a json file
+# Then loaded at each invocation of the plugin
 var NEXT_COMPONENT_ID {.compileTime.} = 0
 var NEXT_ARCHETYPE_ID {.compileTime.} = 0
 var COMPONENT_ID_REGISTRY {.compileTime.} = initTable[int, int]()

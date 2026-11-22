@@ -10,32 +10,32 @@ type ArchetypeMask* = array[MAX_COMPONENT_LAYER, uint]
 type
   ComponentId* = range[0..MAX_COMPONENTS-1]
 
-template `and`*(a,b:ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+template `and`*(a,b:ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] and b[i])
 
   res
 
-template `or`*(a,b:ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+template `or`*(a,b:ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] or b[i])
 
   res
 
-template `xor`*(a,b:ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+template `xor`*(a,b:ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] xor b[i])
 
   res
 
-template `not`*(a: ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+template `not`*(a: ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = not a[i]
@@ -92,7 +92,7 @@ proc isEmpty*(mask: ArchetypeMask): bool =
       return false
   return true
 
-proc `==`*(a, b: ArchetypeMask | ptr ArchetypeMask): bool =
+proc `==`*(a, b: ArchetypeMask): bool =
   for i in 0..<MAX_COMPONENT_LAYER:
     if a[i] != b[i]:
       return false
@@ -103,7 +103,7 @@ proc withComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
   let bit = comp and 63   # mod 64
   mask[layer] = mask[layer] or (1'u shl bit)
 
-proc withComponent*(mask: ArchetypeMask | ptr ArchetypeMask, comp: ComponentId): ArchetypeMask =
+proc withComponent*(mask: ArchetypeMask, comp: ComponentId): ArchetypeMask =
   result = mask
   let layer = comp shr 6  # div 64
   let bit = comp and 63   # mod 64
@@ -114,28 +114,28 @@ proc withoutComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
   let bit = comp and 63   # mod 64
   mask[layer] = mask[layer] and not (1'u shl bit)
 
-proc withoutComponent*(mask: ArchetypeMask | ptr ArchetypeMask, comp: ComponentId): ArchetypeMask =
+proc withoutComponent*(mask: ArchetypeMask, comp: ComponentId): ArchetypeMask =
   result = mask
   let layer = comp shr 6
   let bit = comp and 63
   result[layer] = result[layer] and not (1'u shl bit)
 
-proc hasComponent*(mask: ArchetypeMask | ptr ArchetypeMask, comp: ComponentId | int): bool =
+proc hasComponent*(mask: ArchetypeMask, comp: ComponentId | int): bool =
   let layer = comp shr 6
   let bit = comp and 63
   return (mask[layer] and (1'u shl bit)) != 0
 
-proc componentCount*(mask: ArchetypeMask | ptr ArchetypeMask): int =
+proc componentCount*(mask: ArchetypeMask): int =
   result = 0
   for layer in mask:
     result += popcount(layer.uint)
 
 {.pop.}
 
-proc hash*(mask: ArchetypeMask | ptr ArchetypeMask): Hash =
+proc hash*(mask: ArchetypeMask): Hash =
   result = !$(hash(mask[0]) !& hash(mask[1]) !& hash(mask[2]) !& hash(mask[3]))
 
-proc getComponents*(mask: ArchetypeMask | ptr ArchetypeMask): seq[int] =
+proc getComponents*(mask: ArchetypeMask): seq[int] =
   let count = mask.componentCount()
   result = newSeqOfCap[int](count)
 
