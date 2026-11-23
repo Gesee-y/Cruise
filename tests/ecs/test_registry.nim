@@ -1,4 +1,4 @@
-include "../../src/ecs/table.nim"
+import ../../src/ecs/registry
 import unittest
 
 ############################################

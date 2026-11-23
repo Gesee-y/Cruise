@@ -26,11 +26,7 @@ include "backends/opencl.nim"
 
 proc writeBackendSource(path, source: string) =
   var f = open(path, fmWrite)
-  var sourceBuffer = newSeq[char](source.len)
-  for i, ch in source:
-    sourceBuffer[i] = ch
-  if sourceBuffer.len > 0:
-    discard writeBuffer(f, addr sourceBuffer[0], sourceBuffer.len)
+  f.write(source)
   close(f)
 
 proc getShaderName(n: NifCursor): string =
