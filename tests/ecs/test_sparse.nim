@@ -87,6 +87,18 @@ suite "Sparse ECS logic":
     check posMask[][0] == true
     check velMask[][0] == false
 
+  test "tuple component values migrate and store directly":
+    var w = newECSWorld()
+    var e = w.createSparseEntity((Pos(x: 7),))
+    w.addComponent(e, (Vel(x: 11),))
+
+    check w.get(Pos, e).x == 7
+    check w.get(Vel, e).x == 11
+
+    w.removeComponent(e, (Vel,))
+    check w.sparse_arch[e.id] == w.archGraph.findArchetype(
+      [w.registry.toComponentId(Pos)])
+
   test "batch allocate activates all bits":
     var w = newECSWorld()
     let pid = w.registerComponent(Pos)

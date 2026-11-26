@@ -19,7 +19,7 @@ proc initTestWorld(): ECSWorld =
   discard w.registerComponent(Health)
   discard w.registerComponent(Dead)
 
-  #discard w.createEntity(Position)
+  #discard w.createDenseEntity((Position(x: 0, y: 0),))
   #discard w.createEntity(Position,1)
   #discard w.createEntity(Position,2)
   #discard w.createEntity(1,2)
@@ -27,7 +27,7 @@ proc initTestWorld(): ECSWorld =
   #discard w.createEntity(1,2,3)
   #discard w.createEntity(Position,3)
 
-  #discard w.createSparseEntity(Position)
+  #discard w.createSparseEntity((Position(x: 0, y: 0),))
   #discard w.createSparseEntity(Position,1)
   #discard w.createSparseEntity(Position,2)
   #discard w.createSparseEntity(Velocity,2)
@@ -108,16 +108,16 @@ suite "matchesArchetype":
 suite "Dense query basic":
 
   test "dense include":
-    let e1 = w.createEntity(Position, Velocity)
-    let e2 = w.createEntity(Position)
-    let e3 = w.createEntity(Velocity)
+    let e1 = w.createDenseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
+    let e2 = w.createDenseEntity((Position(x: 0, y: 0),))
+    let e3 = w.createDenseEntity((Velocity(x: 0, y: 0),))
 
     let sig = query(w, Position)
     check denseQueryCount(w, sig) == 2
 
   test "dense filter":
     var q = newQueryFilter()
-    let e = w.createEntity(Position)
+    let e = w.createDenseEntity((Position(x: 0, y: 0),))
     q.set(e)
 
     var sig = query(w, Position)
@@ -141,8 +141,8 @@ suite "Dense query basic":
 suite "Dense query change tracking":
 
   test "modified component only":
-    let e1 = w.createEntity(Position)
-    let e2 = w.createEntity(Position)
+    let e1 = w.createDenseEntity((Position(x: 0, y: 0),))
+    let e2 = w.createDenseEntity((Position(x: 0, y: 0),))
     var pos = w.get(Position, true)
     var c = 0
 
@@ -170,9 +170,9 @@ suite "Dense query change tracking":
 suite "Sparse query basic":
 
   test "sparse include":
-    let s1 = w.createSparseEntity(Position)
-    let s2 = w.createSparseEntity(Position, Velocity)
-    let s3 = w.createSparseEntity(Velocity)
+    let s1 = w.createSparseEntity((Position(x: 0, y: 0),))
+    let s2 = w.createSparseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
+    let s3 = w.createSparseEntity((Velocity(x: 0, y: 0),))
 
     let sig = query(w, Position)
     check sparseQueryCount(w, sig) == 2
@@ -194,8 +194,8 @@ suite "Sparse query basic":
 suite "Sparse query change tracking":
 
   test "modified sparse":
-    let s1 = w.createSparseEntity(Position)
-    let s2 = w.createSparseEntity(Position)
+    let s1 = w.createSparseEntity((Position(x: 0, y: 0),))
+    let s2 = w.createSparseEntity((Position(x: 0, y: 0),))
     var pos = w.get(Position, true)
     var c = 0
 
@@ -208,7 +208,7 @@ suite "Sparse query change tracking":
 suite "Dense / Sparse equivalence":
 
   test "same semantic result":
-    var d = w.createEntity(Position, Velocity)
+    var d = w.createDenseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
     var s = w.makeSparse(d)
     var c = 0
 
@@ -239,10 +239,10 @@ suite "Typed QueryExpr API":
     let vid = w2.registerComponent(Velocity)
     let hid = w2.registerComponent(Health)
 
-    discard w2.createEntity(Position)
-    discard w2.createEntity(Velocity)
-    discard w2.createEntity(Position, Velocity)
-    discard w2.createEntity(Position, Health)
+    discard w2.createDenseEntity((Position(x: 0, y: 0),))
+    discard w2.createDenseEntity((Velocity(x: 0, y: 0),))
+    discard w2.createDenseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
+    discard w2.createDenseEntity((Position(x: 0, y: 0), Health(hp: 0)))
 
     let sigAnd = w2.buildQuerySignature(andq(pid, vid))
     check denseQueryCount(w2, sigAnd) == 1

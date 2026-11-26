@@ -39,6 +39,15 @@ proc createDenseEntity*(w: ECSWorld, comps: openArray[int]): DenseHandle =
   let arch = w.archGraph.findArchetype(comps)
   result = w.createDenseEntity(arch)
 
+proc createDenseEntity*[C: tuple](w: var ECSWorld,
+    components: C): DenseHandle =
+  var componentIds: seq[int]
+  for _, component in fieldPairs(components):
+    componentIds.add(w.registerComponent(typeof(component)))
+  result = w.createDenseEntity(w.archGraph.findArchetype(componentIds))
+  for _, component in fieldPairs(components):
+    w.set(result, component)
+
 proc createDenseEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
   var world = w
   result = newSeq[DenseHandle](n)
@@ -62,6 +71,12 @@ proc createDenseEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
 proc createDenseEntities*(w: ECSWorld, n: int, comps: openArray[int]): seq[DenseHandle] =
   let arch = w.archGraph.findArchetype(comps)
   result = w.createDenseEntities(n, arch)
+
+proc createDenseEntities*[C: tuple](w: var ECSWorld, n: int,
+    components: C): seq[DenseHandle] =
+  result = newSeqOfCap[DenseHandle](n)
+  for _ in 0..<n:
+    result.add(w.createDenseEntity(components))
 
 template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   ## Immediately deletes an entity from the dense storage.
@@ -272,6 +287,22 @@ proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: openArray
   var ev = world.events
   ev.emitDenseComponentRemoved(d, components)
 
+proc addComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
+    components: C) =
+  var componentIds: seq[int]
+  for _, component in fieldPairs(components):
+    componentIds.add(world.registerComponent(typeof(component)))
+  world.addComponent(d, componentIds)
+  for _, component in fieldPairs(components):
+    world.set(d, component)
+
+proc removeComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
+    components: typedesc[C]) =
+  var componentIds: seq[int]
+  for _, component in fieldPairs(default(C)):
+    componentIds.add(world.registry.toComponentId(typeof(component)))
+  world.removeComponent(d, componentIds)
+
 # ################################################################################################################################################# #
 # ######################################################### SPARSE OPERATIONS ##################################################################### #
 # ################################################################################################################################################# #
@@ -288,14 +319,19 @@ proc createSparseEntity*(world: var ECSWorld, arch: uint16): SparseHandle =
   ev.emitSparseEntityCreated(s)
   s
 
-proc createSparseEntity(world: var ECSWorld,
+proc createSparseEntity*(world: var ECSWorld,
     comps: openArray[int]): SparseHandle =
   let archID = world.archGraph.findArchetype(comps)
   world.createSparseEntity(archID)
 
-proc createSparseEntity*(world: var ECSWorld,
-    comps: openArray[int]): SparseHandle =
-  world.createSparseEntity(comps)
+proc createSparseEntity*[C: tuple](world: var ECSWorld,
+    components: C): SparseHandle =
+  var componentIds: seq[int]
+  for _, component in fieldPairs(components):
+    componentIds.add(world.registerComponent(typeof(component)))
+  result = world.createSparseEntity(componentIds)
+  for _, component in fieldPairs(components):
+    world.set(result, component)
 
 proc createSparseEntities*(world: ECSWorld, n: int, archID: uint16): seq[SparseHandle] =
   let ranges = allocateSparseEntities(world, n, world.archGraph.nodes[archID].componentIds)
@@ -309,18 +345,20 @@ proc createSparseEntities*(world: ECSWorld, n: int, archID: uint16): seq[SparseH
       result[current] = SparseHandle(id: i.uint32, gen: gen)
       current += 1
 
-proc createSparseEntities(world: ECSWorld, n: int,
+proc createSparseEntities*(world: ECSWorld, n: int,
     comps: openArray[int]): seq[SparseHandle] =
   let archID = world.archGraph.findArchetype(comps)
   world.createSparseEntities(n, archID)
 
-proc createSparseEntities*(world: ECSWorld, n: int,
-    comps: openArray[int]): seq[SparseHandle] =
-  world.createSparseEntities(n, comps)
+proc createSparseEntities*[C: tuple](world: var ECSWorld, n: int,
+    components: C): seq[SparseHandle] =
+  result = newSeqOfCap[SparseHandle](n)
+  for _ in 0..<n:
+    result.add(world.createSparseEntity(components))
 
 proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: uint16)
 
-proc addComponent(world: var ECSWorld, s: SparseHandle,
+proc addComponent*(world: var ECSWorld, s: SparseHandle,
     addedComps: openArray[int]) =
   ## Adds sparse components by migrating the entity to the resulting archetype.
   let currentArch = world.sparse_arch[s.id]
@@ -334,22 +372,14 @@ proc addComponent(world: var ECSWorld, s: SparseHandle,
     var ev = world.events
     ev.emitSparseComponentAdded(s, addedComps)
 
-proc addComponent*(world: var ECSWorld, s: SparseHandle,
-    addedComps: openArray[int]) =
-  world.addComponent(s, addedComps)
-
-proc addComponent(
+proc addComponent*(
   world: var ECSWorld,
   entities: openArray[SparseHandle],
   addedComps: openArray[int]) =
   for entity in entities:
     world.addComponent(entity, addedComps)
 
-proc addComponent*(world: var ECSWorld, entities: openArray[SparseHandle],
-    addedComps: openArray[int]) =
-  world.addComponent(entities, addedComps)
-
-proc removeComponents(world: var ECSWorld, s: SparseHandle,
+proc removeComponent*(world: var ECSWorld, s: SparseHandle,
     removedComps: openArray[int]) =
   ## Removes sparse components by migrating the entity to the resulting archetype.
   check(removedComps.len > 0, "removeComponent: component list is empty.")
@@ -364,19 +394,36 @@ proc removeComponents(world: var ECSWorld, s: SparseHandle,
     var ev = world.events
     ev.emitSparseComponentRemoved(s, removedComps)
 
-proc removeComponent*(world: var ECSWorld, s: SparseHandle,
-    removedComps: openArray[int]) =
-  world.removeComponents(s, removedComps)
+proc addComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
+    components: C) =
+  var componentIds: seq[int]
+  for _, component in fieldPairs(components):
+    componentIds.add(world.registerComponent(typeof(component)))
+  world.addComponent(s, componentIds)
+  for _, component in fieldPairs(components):
+    world.set(s, component)
 
-proc removeComponents*(world: var ECSWorld,
-  entities: openArray[SparseHandle],
-  removedComps: openArray[int]) =
-  for entity in entities:
-    world.removeComponents(entity, removedComps)
+proc removeComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
+    components: typedesc[C]) =
+  var componentIds: seq[int]
+  for _, component in fieldPairs(default(C)):
+    componentIds.add(world.registry.toComponentId(typeof(component)))
+  world.removeComponent(s, componentIds)
 
 proc removeComponent*(world: var ECSWorld, entities: openArray[SparseHandle],
     removedComps: openArray[int]) =
-  world.removeComponents(entities, removedComps)
+  for entity in entities:
+    world.removeComponent(entity, removedComps)
+
+proc addComponent*[C: tuple](world: var ECSWorld,
+    entities: openArray[SparseHandle], components: C) =
+  for entity in entities:
+    world.addComponent(entity, components)
+
+proc removeComponent*[C: tuple](world: var ECSWorld,
+    entities: openArray[SparseHandle], components: typedesc[C]) =
+  for entity in entities:
+    world.removeComponent(entity, components)
 
 proc deleteEntity*(w: var ECSWorld, s: SparseHandle) =
   ## Deletes an entity from the sparse storage.
