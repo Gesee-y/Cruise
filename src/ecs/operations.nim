@@ -14,7 +14,7 @@ type
 # ########################################################### DENSE OPERATIONS #################################################################### #
 # ################################################################################################################################################# #
 
-proc createEntity*(w: ECSWorld, arch: uint16): DenseHandle =
+proc createDenseEntity*(w: ECSWorld, arch: uint16): DenseHandle =
   var world = w
   let pid = world.getStableEntity()
   let (bid, id) = allocateEntity(world, arch)
@@ -35,11 +35,11 @@ proc createEntity*(w: ECSWorld, arch: uint16): DenseHandle =
 
   d
 
-proc createEntityFromIds*(w: ECSWorld, comps: openArray[int]): DenseHandle =
+proc createDenseEntity*(w: ECSWorld, comps: openArray[int]): DenseHandle =
   let arch = w.archGraph.findArchetype(comps)
   result = w.createEntity(arch)
 
-macro createEntity*(world: ECSWorld, components: varargs[typed]): DenseHandle =
+macro createDenseEntity*(world: ECSWorld, components: varargs[typed]): DenseHandle =
   ## Create a new dense entity with the given components (that you enter as types)
   ## Example:
   ## ```nim
@@ -64,9 +64,9 @@ macro createEntity*(world: ECSWorld, components: varargs[typed]): DenseHandle =
 
   return quote("@") do:
     let compIdsArr = `@compIdsNode`
-    createEntityFromIds(`@world`, compIdsArr)
+    createDenseEntity(`@world`, compIdsArr)
 
-proc createEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
+proc createDenseEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
   var world = w
   result = newSeq[DenseHandle](n)
   let pids = getStableEntities(world, n)
@@ -86,11 +86,11 @@ proc createEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
       result[current] = DenseHandle(world: world, widx: pid, gen: world.generations[pid])
       current += 1
 
-proc createEntities*(w: ECSWorld, n: int, comps: openArray[int]): seq[DenseHandle] =
+proc createDenseEntities*(w: ECSWorld, n: int, comps: openArray[int]): seq[DenseHandle] =
   let arch = w.archGraph.findArchetype(comps)
   result = w.createEntities(n, arch)
 
-macro createEntities*(world: ECSWorld, n: untyped, components: varargs[typed]): seq[DenseHandle] =
+macro createDenseEntities*(world: ECSWorld, n: untyped, components: varargs[typed]): seq[DenseHandle] =
   ## Same as `createEntity` but create `n` entities in bulk.
   var compIds = newNimNode(nnkBracket)
   for c in components:
@@ -357,6 +357,22 @@ macro removeComponent*(
 # ######################################################### SPARSE OPERATIONS ##################################################################### #
 # ################################################################################################################################################# #
 
+proc createSparseEntity*(world: var ECSWorld, arch: uint16): SparseHandle =
+  let id = allocateSparseEntity(world, world.archGraph.nodes[arch].componentIds)
+  let gen = world.sparse_gens[id]
+
+  var s = SparseHandle()
+  s.id = id
+  s.gen = gen
+  world.sparse_arch[id] = arch
+  var ev = world.events
+  ev.emitSparseEntityCreated(s)
+  s
+
+proc createSparseEntity*(world: var ECSWorld, comps: openArray[int]): SparseHandle =
+  let archID = world.archGraph.findArchetype(comps)
+  world.createSparseEntity(archID)
+
 macro createSparseEntity*(world: ECSWorld, comps: varargs[
     typed]): SparseHandle =
   var compIds = newNimNode(nnkBracket)
@@ -366,25 +382,26 @@ macro createSparseEntity*(world: ECSWorld, comps: varargs[
   let compIdsNode = if nComps == 0: quote("@") do: newSeq[int](0) else: compIds
 
   return quote("@") do:
-    block:
-      let compIdsArr = `@compIdsNode`
-      let archID = `@world`.archGraph.findArchetype(compIdsArr)
-      let id = allocateSparseEntity(`@world`, compIdsArr)
-      let gen = `@world`.sparse_gens[id]
+    let compIdsArr = `@compIdsNode`
+    `@world`.createSparseEntity(compIdsArr)
 
-      var s = SparseHandle()
-      s.id = id
-      s.gen = gen
-      `@world`.sparse_arch[id] = archID
-      var ev = `@world`.events
-      ev.emitSparseEntityCreated(s)
-      s
+proc createSparseEntities*(world: ECSWorld, n: int, archID: uint16): seq[SparseHandle] =
+  let ranges = allocateSparseEntities(world, n, world.archGraph.nodes[archID].componentIds)
 
-macro createSparseEntities*(
-  world: ECSWorld,
-  n: typed,
-  comps: varargs[typed]
-): seq[SparseHandle] =
+  result = newSeq[SparseHandle](n)
+  var current = 0
+  for r in ranges:
+    for i in r.s..<r.e:
+      let gen = world.sparse_gens[i]
+      world.sparse_arch[i] = archID
+      result[current] = SparseHandle(id: i.uint32, gen: gen)
+      current += 1
+
+proc createSparseEntities*(world: ECSWorld, n: int, comps: openArray[int]): seq[SparseHandle] =
+  let archID = world.archGraph.findArchetype(comps)
+  world.createSparseEntities(n, archID)
+
+macro createSparseEntities*(world: ECSWorld, n: int, comps: varargs[typed]): seq[SparseHandle] =
   var compIds = newNimNode(nnkBracket)
   for c in comps:
     compIds.add quote("@") do: `@world`.registerComponent(`@c`)
@@ -392,21 +409,21 @@ macro createSparseEntities*(
   let compIdsNode = if nComps == 0: quote("@") do: newSeq[int](0) else: compIds
 
   return quote("@") do:
-    block:
-      let compIdsArr = `@compIdsNode`
-      let archID = `@world`.archGraph.findArchetype(compIdsArr)
-      let ranges = allocateSparseEntities(`@world`, `@n`, compIdsArr)
+    let compIdsArr = `@compIdsNode`
+    `@world`.createSparseEntities(`@n`, compIdsArr)
 
-      var res = newSeq[SparseHandle](`@n`)
-      var current = 0
-      for r in ranges:
-        for i in r.s..<r.e:
-          let gen = `@world`.sparse_gens[i]
-          `@world`.sparse_arch[i] = archID
-          res[current] = SparseHandle(id: i.uint32, gen: gen)
-          current += 1
+proc addComponent*(world: var ECSWorld, s: SparseHandle, addedComps: varargs[typed]) =
+  let addedIdsArr = `@idsNode`
+  var archID = `@world`.archGraph.nodes[`@world`.sparse_arch[`@s`.id]].id
+  for cid in addedIdsArr:
+    archID = `@world`.archGraph.addComponent(archID, cid)
 
-      res
+  if archID == `@world`.sparse_arch[`@s`.id]: break addComp
+  `@world`.sparse_arch[`@s`.id] = archID
+
+  for cid in addedIdsArr:
+    `@world`.registry.entries[cid].raw.activateSparseBit(`@s`.id.uint)
+
 
 macro addComponent*(
   world: var ECSWorld,
