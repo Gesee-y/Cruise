@@ -16,22 +16,21 @@ const
 proc nextComponentId(r: RegistryConfig): int = r.idToComponent.len
 proc nextArchetypeId(r: RegistryConfig): int = r.idToArchetype.len
 
-proc loadConfig(): RegistryConfig =
-  result = RegistryConfig()
-  if not fileExist(CONFIG_FILE): return
+proc getComponentId(r: var RegistryConfig, ty: string): int =
+  result = r.componentToId.getOrDefault(-1)
+  if result < 0:
+    result = r.nextComponentId
+    r.componentToId[ty] = result
 
-  let data = json.parseFile(CONFIG_FILE)
-  result = parseJson(data.root, RegistryConfig)
+proc isComponentType(r: RegistryConfig, ty: string): bool =
+  ty in r.componentToId
 
-proc dumpConfig(r: RegistryConfig) =
-  var tree = createJsonTree()
-  tree.toJson(r)
-
-  var f = open(CONFIG_FILE, fmWrite)
-  f.write($tree)
-  close(f)
+proc toComponentId(r: var RegistryConfig, buf: var NifBuilder, ty: string) =
+  var id = r.getComponentId(ty)
+  buf.addIntLit(id)
 
 proc transform(c: var NifCursor): NifBuilder = 
   result = createTree()
   var config = loadConfig()
+  var n = c
 

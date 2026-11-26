@@ -136,8 +136,11 @@ type
     rawPointer: pointer
 
     ## Resize the number of dense blocks.
+    # Same for resize
     resizeOp: proc (p:pointer, n:int) {.noSideEffect, nimcall, inline.}
 
+    # Same with those ones
+    # new blocks can unsafely be created using an unsafe API for CSparseSet
     ## Allocate a dense block at a specific index.
     newBlockAtOp: proc (p:pointer, i:int) {.noSideEffect, nimcall, inline.}
 
@@ -164,6 +167,8 @@ type
       ad:seq[uint32]
     )
 
+    # All these are not necessary and can be removed
+    # The raw interface of the fragment can already allows to do those
     ## Get the per-slot change mask for a dense block.
     getChangeMaskop: proc (p:pointer):ptr QueryFilter {.noSideEffect, nimcall, inline.}
 
