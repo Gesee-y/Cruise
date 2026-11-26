@@ -739,7 +739,7 @@ proc deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: o
 
 when defined(nimony):
   {.push: untyped.}
-func `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: uint, v: B) =
+template `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: uint, v: B) =
   ## Write a value into a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
@@ -748,7 +748,7 @@ func `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFrag
   else:
     toObjectMod(B, blk.data, i.uint, v)
 
-func `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B], i: uint): B =
+template `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B], i: uint): B =
   ## Read a value from a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
@@ -758,7 +758,7 @@ func `[]`*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[
   else:
     toObject(B, blk.data, i.uint)
 
-func `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: uint, v: B) =
+template `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: uint, v: B) =
   ## Write a value into a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)
@@ -767,7 +767,7 @@ func `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P,
   else:
     blk.data[i] = v
 
-func `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: uint): B =
+template `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: uint): B =
   ## Read a value from a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
       "is out of bound for block of size " & $N)

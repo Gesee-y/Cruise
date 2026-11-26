@@ -185,20 +185,23 @@ suite "Query integration":
 
   test "Query reflects add/remove":
     var world = initWorld()
+    let pid = world.registry.toComponentId(Pos)
+    let vid = world.registry.toComponentId(Vel)
+    let aid = world.registry.toComponentId(Acc)
     let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
 
-    var q1 = query(world, Pos)
+    var q1 = query(world, pid)
     check denseQueryCount(world, q1) == 1
 
-    var q2 = query(world, Pos and Acc)
+    var q2 = query(world, pid.andq(aid))
     check denseQueryCount(world, q2) == 0
 
     addComponent(world, e, (Vel(vx: 0, vy: 0),))
-    var q3 = query(world, Pos and Vel)
+    var q3 = query(world, pid.andq(vid))
     check denseQueryCount(world, q3) == 1
 
     addComponent(world, e, (Acc(ax: 6, ay: 0),))
-    var q4 = query(world, Pos and Acc)
+    var q4 = query(world, pid.andq(aid))
     check denseQueryCount(world, q4) == 1
 
     removeComponent(world, e, (Acc,))
