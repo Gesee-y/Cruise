@@ -22,14 +22,14 @@ proc activateComponentsSparse(table: var ECSWorld, i:int|uint, components:Archet
 
 # Batch version of sparse activation.
 # Efficiently activates the same set of components for multiple entity indices.
-proc activateComponentsSparse(table: var ECSWorld, idxs:openArray, components:untyped) =
+proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], components:openArray[int]) =
   for id in components:
     let entry = table.registry.entries[id]
     entry.raw.activateSparseBit(idxs)
 
 # Deactivates a set of components for a single sparse entity index.
 # This does NOT reclaim entity IDs, only clears component ownership.
-proc deactivateComponentsSparse(table: var ECSWorld, i:int|uint, components:untyped) =
+proc deactivateComponentsSparse(table: var ECSWorld, i:int|uint, components:openArray[int]) =
   for id in components:
     let entry = table.registry.entries[id]
     entry.raw.deactivateSparseBit(i.uint)
@@ -142,7 +142,7 @@ proc overrideComponents(table: var ECSWorld, i,j:int|uint, components:ArchetypeM
       mask = mask and (mask - 1)
 
 # Batch deactivation of sparse components for multiple entity indices.
-proc deactivateComponentsSparse(table: var ECSWorld, idxs:openArray, components:untyped) =
+proc deactivateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], components:openArray[int]) =
   for id in components:
     let entry = table.registry.entries[id]
     entry.raw.deactivateSparseBit(idxs)
@@ -150,8 +150,8 @@ proc deactivateComponentsSparse(table: var ECSWorld, idxs:openArray, components:
 
 # Deletes a sparse entity row.
 # The entity ID is recycled and all components are deactivated.
-proc deleteSparseRow(table: var ECSWorld, i:uint, components:untyped) =
-  table.free_list.add(i)
+proc deleteSparseRow(table: var ECSWorld, i:uint, components:openArray[int]) =
+  table.free_list.add(i.uint32)
   deactivateComponentsSparse(table, i, components)
 
 
