@@ -42,15 +42,6 @@ else:
   func `[]`*[T: object](s: var CSparseSet[T], i: SomeInteger): var T =
     s.dense[s.sparse[i.int] - 1]
 
-when defined(nimony):
-  func getMut*[T: object](s: var CSparseSet[T], i: int): var T
-      {.requires: s.contains(i).} =
-    {.cast(noSideEffect).}:
-      return s.dense.payload.data[s.denseIndexOf(i)]
-else:
-  template getMut*[T: object](s: CSparseSet[T], i: SomeInteger): T =
-    s.dense[s.sparse[i.int] - 1]
-
 proc rawDenseData*[T: object](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.dense)
 
@@ -142,20 +133,22 @@ proc clear*[T: object](s: var CSparseSet[T]) =
 type
   RawSparseSet* = object
     ## Type-erased view over a `CSparseSet[T]`, sharing identical field layout.
-    sparse*: VSeq[int]
-    dense*: VSeq[byte]
+    sparse*: VSeq[int] 
+    dense*: VSeq[byte] # Just a placeholder to match the memory layout of the typed sparse set
     denseIds*: seq[uint16]
     actives*: set[uint16]
 
+# Pointer refes to the start of a buffer
 proc rawByteOffset(p: pointer, offset: int): pointer {.inline.} =
   cast[pointer](cast[uint](p) + uint(offset))
 
+# Zero should only happens on move
 proc ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) =
   check(index >= 0 and index <= high(uint16).int, "RawSparseSet index is out of range")
   if index >= s.sparse.len:
     s.sparse.setLen(index + 1)
   if s.sparse[index] == 0:
-    let densePtr = addr s.dense
+    let densePtr = s.dense
     let denseIdx = seqLenPtr(densePtr)[]
     let cap = unsafeSeqCap(densePtr)
     if denseIdx >= cap:

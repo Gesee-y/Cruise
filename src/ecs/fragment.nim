@@ -592,7 +592,7 @@ template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment, B: 
 
   f.tick += 1
   f.sparseTicks[physIdx] = f.tick
-  f.sparse.getMut(physIdx).ticks[si] = f.tick
+  f.sparse[physIdx].ticks[si] = f.tick
   f.changeFilter.sSet(id.int)
 
 template getDenseBlock*(f: FragmentArray, block_id: SomeInteger): untyped = f.blocks[block_id.uint]
@@ -793,7 +793,7 @@ func `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var 
   check(f.blocks.contains(blk), "Invalid access. Trying to access missing block at " & $blk)
 
   when P: setChanged(f, i.uint)
-  f.blocks.getMut(blk)[idx.uint] = v
+  f.blocks[blk][idx.uint] = v
 
 template len[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B]): int =
   ## Return the capacity of a fragment.

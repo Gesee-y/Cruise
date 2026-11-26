@@ -531,7 +531,7 @@ macro executeDQuery*(w: ECSWorld, q: QuerySignature): untyped =
         var `sym` = `wsymb`.get(`comp`)
       )
       blks.add(quote do:
-        var `bsym` = addr `sym`.blocks.getMut(`bid`)
+        var `bsym` = addr `sym`.blocks[`bid`]
       )
       returnData.add(bsym)
       cnt += 1

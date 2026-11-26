@@ -86,6 +86,10 @@ template toComponentId*[T: object](registry: var ComponentRegistry, t: typedesc[
   ## Return the component ID for `T`, registering it automatically if not yet registered.
   registerComponent(registry, t)
 
+proc toComponentId*(r: ComponentRegistry, t: string): int =
+  result = r.cmap.getOrDefault(t, -1)
+  assert result >= 0, "Unknown component type `" & t & "`."
+
 template getValue*[B: object](entry: ComponentEntry, P: static bool = false): untyped =
   ## Cast `entry.raw.rawPointer` to `ptr FragmentArray[..., B]`.
   ## Note: `entry.isVec` tells whether the storage is VecFragment or SoAFragment.
