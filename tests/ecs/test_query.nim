@@ -11,9 +11,6 @@ type
   Dead = object
 
 proc newPosition(x,y:float32):Position = Position()
-proc setComponent[T](blk: ptr T, i:uint, v:Position) =
-  blk.data.x[i] = v.x*2
-  blk.data.y[i] = v.y/2
 
 proc initTestWorld(): ECSWorld =
   var w = newECSWorld()
@@ -71,8 +68,8 @@ suite "QuerySignature building":
 
   test "include only":
     let sig = buildQuerySignature[(Position, Velocity)](w, @[
-      includeComp(Position.toComponentID),
-      includeComp(Velocity.toComponentID)
+      includeComp(w.registry.toComponentId(Position)),
+      includeComp(w.registry.toComponentId(Velocity))
     ])
 
     check sig.modified.len == 0
@@ -82,13 +79,13 @@ suite "QuerySignature building":
 
   test "exclude only":
     let sig = buildQuerySignature[()](w, @[
-      excludeComp(toComponentID(Dead))
+      excludeComp(w.registry.toComponentId(Dead))
     ])
 
     check sig.excludeMask[0] != 0
 
   test "modified implies include":
-    let pid = toComponentID(Position)
+    let pid = w.registry.toComponentId(Position)
     let sig = buildQuerySignature[(Position,)](w, @[
       modifiedComp(pid)
     ])
@@ -100,12 +97,12 @@ suite "matchesArchetype":
 
   test "matches include":
     let arch = maskOf(0, 1)
-    let sig = buildQuerySignature[(Position,)](w, @[ includeComp(toComponentID(Position)) ])
+    let sig = buildQuerySignature[(Position,)](w, @[ includeComp(w.registry.toComponentId(Position)) ])
     check matchesArchetype(sig, arch)
 
   test "fails exclude":
     let arch = maskOf(0, 3)
-    let sig = buildQuerySignature[()](w, @[ excludeComp(toComponentID(Dead)) ])
+    let sig = buildQuerySignature[()](w, @[ excludeComp(w.registry.toComponentId(Dead)) ])
     check not matchesArchetype(sig, arch)
 
 suite "Dense query basic":
@@ -233,3 +230,28 @@ suite "Query DSL":
     )
 
     check sig.components.len == 3
+
+suite "Typed QueryExpr API":
+
+  test "andq, orq, xorq, notq, modified":
+    var w2 = newECSWorld()
+    let pid = w2.registerComponent(Position)
+    let vid = w2.registerComponent(Velocity)
+    let hid = w2.registerComponent(Health)
+
+    discard w2.createEntity(Position)
+    discard w2.createEntity(Velocity)
+    discard w2.createEntity(Position, Velocity)
+    discard w2.createEntity(Position, Health)
+
+    let sigAnd = w2.buildQuerySignature(andq(pid, vid))
+    check denseQueryCount(w2, sigAnd) == 1
+
+    let sigAndNot = w2.buildQuerySignature(andq(pid, notq(vid)))
+    check denseQueryCount(w2, sigAndNot) == 2
+
+    let sigOr = w2.buildQuerySignature(orq(vid, hid))
+    check denseQueryCount(w2, sigOr) == 3
+
+    let sigXor = w2.buildQuerySignature(xorq(pid, vid))
+    check denseQueryCount(w2, sigXor) == 3

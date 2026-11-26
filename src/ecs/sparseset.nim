@@ -148,7 +148,7 @@ proc ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) =
   if index >= s.sparse.len:
     s.sparse.setLen(index + 1)
   if s.sparse[index] == 0:
-    let densePtr = s.dense
+    let densePtr = addr s.dense
     let denseIdx = seqLenPtr(densePtr)[]
     let cap = unsafeSeqCap(densePtr)
     if denseIdx >= cap:

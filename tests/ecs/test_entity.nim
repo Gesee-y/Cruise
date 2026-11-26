@@ -40,13 +40,13 @@ suite "ECS Entity creation":
 
     let idx = int(e.obj.id and ((1'u shl 32)-1))
     check world.handles[idx] == e.widx
-    check e.obj.archetypeID == 2'u
+    check e.obj.archetypeID == world.archGraph.findArchetype([world.registry.toComponentId(Pos), world.registry.toComponentId(Vel)])
 
   test "Create entity with Dynamic component":
     var world = initWorld()
     let e = createEntity(world, Pos, 3)
 
-    check e.obj.archetypeID == 3'u
+    check e.obj.archetypeID == world.archGraph.findArchetype([world.registry.toComponentId(Pos), 3])
 
 # ==========================================================
 # COMPONENT ACCESS
@@ -57,7 +57,7 @@ suite "Component access":
     var world = initWorld()
     let e = createEntity(world, Pos)
 
-    var pos = castTo(world.registry.entries[0].rawPointer, Pos, DEFAULT_BLK_SIZE)
+    var pos = world.get(Pos)
 
     pos[e] = Pos(x:42, y:20)
     check pos[e].x == 42
@@ -123,7 +123,7 @@ suite "Remove component":
 
     removeComponent(world, e, Vel)
     check e.obj.id != oldId
-    check e.obj.archetypeID == world.archGraph.findArchetype([Pos.toComponentID])
+    check e.obj.archetypeID == world.archGraph.findArchetype([world.registry.toComponentId(Pos)])
 
   test "Remove absent component does nothing":
     var world = initWorld()

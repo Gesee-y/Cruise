@@ -15,10 +15,8 @@ when IS_NIM3:
   include "unsafeSeqV3.nim"
 else:
   include "unsafeSeqV2.nim"
-include "registry.nim"
-
-registerLayout(SoAFragment, newSoAFragArr, soaCastTo, toSoAFragmentTy)
-registerLayout(VecFragment, newVecFragArr, vecCastTo, toVecTy)
+import ./registry
+export registry
 
 type
   TableRange* = object
@@ -84,6 +82,7 @@ template newECSWorld*(max_entities:int=1000000):ECSWorld =
     "newECSWorld: max_entities=" & $max_entities &
     " exceeds 1 billion. Initial capacities may cause OOM at startup.")
 
+  w.registry = initComponentRegistry()
   w.archGraph = initArchetypeGraph()
   w.entities = newSeqofCap[Entity](max_entities)
   w.handles = newSeqofCap[uint32](max_entities)
@@ -105,7 +104,7 @@ proc clearEntities*(w: var ECSWorld, max_entities:int=1000000) =
 
   for entry in w.registry.entries:
     if not entry.isNil:
-      entry.clearEntityOp(entry.rawPointer)
+      entry.raw.clear()
 
   w.entities = newSeqofCap[Entity](max_entities)
   w.free_list = newSeqofCap[uint32](max_entities div 2)
@@ -227,59 +226,47 @@ template registerComponent*(world:var ECSWorld, t:typed, P:static bool=false, la
   ## But you can do it to have deterministic component ID (that you can get with `toComponentID(componentType)`)
   registerComponent(world.registry, t, P, layout)
 
-macro requireComponent*(w: var ECSWorld, base: typedesc, comps:typedesc, layout: untyped=SoAFragment) =
+template requireComponent*(w: var ECSWorld, base: typedesc, comps: typedesc, layout: untyped = SoAFragment) =
   ## Allows you to bind to component so `base` require `comps`
   ## This means that if `base` is added then `comps` will be added
-  if base.repr == comps.repr: return
-  else:
-    let bid = getComponentIdFromRegistry(base)
-    let cid = getComponentIdFromRegistry(comps)
+  when base isnot comps:
+    let bid = w.registerComponent(base, layout = layout)
+    let cid = w.registerComponent(comps, layout = layout)
+    w.archGraph.requiredComps[bid].add(cid)
 
-    if bid notin REQUIRED_COMPS:
-      REQUIRED_COMPS[bid] = newSeq[int]()
-
-    REQUIRED_COMPS[bid].add(cid)
-
-  return quote("@") do:
-    discard `@w`.registerComponent(`@comps`, layout=`@layout`)
-    `@w`.archGraph.requiredComps[toComponentId(`@base`)].add(toComponentId(`@comps`))
-
-template get*[T](world:ECSWorld,t:typedesc[T], P:static bool= false):untyped =
+template get*[T](world: ECSWorld, t: typedesc[T], P: static bool = false): untyped =
   ## Let you get the components pool for the component `T`
   ## `P` is to enable change tracking on that specific instance.
-  let id = toComponentId(T)
+  let id = toComponentId(world.registry, T)
   getValue[T](world.registry.entries[id], P)
 
-template get*[T](world:ECSWorld, t:typedesc[T], i:untyped):untyped =
+template get*[T](world: ECSWorld, t: typedesc[T], i: untyped): untyped =
   ## Let you get the components an index `i` for the component `T`
   ## `i` is whethever that can index a `FragmentArray`
-  let id = toComponentId(T)
+  let id = toComponentId(world.registry, T)
   let f = getValue[T](world.registry.entries[id], false)
   f[i]
 
-template get*[T](ent:DWEntity | SWEntity, t:typedesc[T]):untyped =
+template get*[T](ent: DWEntity | SWEntity, t: typedesc[T]): untyped =
   ## For handles that possess a reference to the world
   ## You can use this to get one of ther components
   get[T](ent.w, t, ent.handle, false)
 
-template set*[T](world:var ECSWorld, i:untyped, v: T, P:static bool= false):untyped =
+template set*[T](world: var ECSWorld, i: untyped, v: T, P: static bool = false): untyped =
   ## For handles that possess a reference to the world
   ## You can use this to set one of ther components
   ## `P` enable change tracking if true
-  let id = toComponentId(T)
+  let id = toComponentId(world.registry, T)
   var f = getValue[T](world.registry.entries[id], P)
   f[i] = v
 
-template set*[T](ent:var DWEntity | var SWEntity, v: T, P:static bool= false):untyped =
+template set*[T](ent: var DWEntity | var SWEntity, v: T, P: static bool = false): untyped =
   set(ent.w, ent.handle, v, P)
 
 include "dense.nim"
 include "sparse.nim"
 include "query.nim"
-include "typed_handles.nim"
 include "operations.nim"
-include "typed_dense.nim"
-include "typed_operations.nim"
 
 proc process(world: var ECSWorld, cb: var ECommandBuffer) =
   for cmd in cb.denseEntityRemoved:
@@ -297,11 +284,13 @@ proc process(world: var ECSWorld, cb: var ECommandBuffer) =
 
 proc clearDenseChanges*(w: var ECSWorld) =
   for entry in w.registry.entries:
-    entry.clearDenseChangeOp(entry.rawPointer)
+    if not entry.isNil:
+      entry.raw.clearDenseChanges()
 
 proc clearSparseChanges*(w: var ECSWorld) =
   for entry in w.registry.entries:
-    entry.clearSparseChangeOp(entry.rawPointer)
+    if not entry.isNil:
+      entry.raw.clearSparseChanges()
 
 proc clearChanges*(w: var ECSWorld) =
   w.clearDenseChanges()

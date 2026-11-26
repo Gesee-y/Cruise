@@ -18,8 +18,7 @@ suite "Sparse ECS logic":
     let e = w.createSparseEntity(Pos)
     check e.id == 0
 
-    let mask = w.registry.entries[pid].getSparseMaskOp(
-      w.registry.entries[pid].rawPointer)
+    let mask = w.registry.entries[pid].raw.getSparseMask()
 
     check mask[][0] == true
 
@@ -33,8 +32,7 @@ suite "Sparse ECS logic":
     for i,e in ents:
       check e.id == uint(i)
 
-    let mask = w.registry.entries[pid].getSparseMaskOp(
-      w.registry.entries[pid].rawPointer)
+    let mask = w.registry.entries[pid].raw.getSparseMask()
 
     for i in 0..<10:
       check ((mask[].getL0(0) shr i) and 1'u) == 1'u
@@ -59,10 +57,8 @@ suite "Sparse ECS logic":
     var e = w.createSparseEntity(Pos)
     w.addComponent(e, Vel)
 
-    var pmask = w.registry.entries[pid].getSparseMaskOp(
-      w.registry.entries[pid].rawPointer)
-    var vmask = w.registry.entries[vid].getSparseMaskOp(
-      w.registry.entries[vid].rawPointer)
+    var pmask = w.registry.entries[pid].raw.getSparseMask()
+    var vmask = w.registry.entries[vid].raw.getSparseMask()
 
     check pmask[][0] == true
     check vmask[][0] == true
@@ -75,8 +71,7 @@ suite "Sparse ECS logic":
     let pid = w.registerComponent(Pos)
 
     let ents = w.createSparseEntities(64, Pos)
-    let mask = w.registry.entries[pid].getSparseMaskOp(
-      w.registry.entries[pid].rawPointer)
+    let mask = w.registry.entries[pid].raw.getSparseMask()
 
     check mask[].getL0(0) == (not 0'u)
 
@@ -91,8 +86,7 @@ suite "Sparse ECS logic":
 
     w.activateComponentsSparse(ids, [vid])
 
-    let vmask = w.registry.entries[vid].getSparseMaskOp(
-      w.registry.entries[vid].rawPointer)
+    let vmask = w.registry.entries[vid].raw.getSparseMask()
 
     for i in 0..<32:
       check ((vmask[].getL0(0) shr i) and 1'u) == 1'u
@@ -107,8 +101,7 @@ suite "Sparse ECS logic":
 
     w.deactivateComponentsSparse(ids, [pid])
 
-    let mask = w.registry.entries[pid].getSparseMaskOp(
-      w.registry.entries[pid].rawPointer)
+    let mask = w.registry.entries[pid].raw.getSparseMask()
 
     check mask[][0] == false
     check mask[].getL0(0) == 0'u
@@ -134,7 +127,6 @@ suite "Sparse ECS logic":
     var e = w.createSparseEntity(Pos)
     w.deleteEntity(e)
 
-    let mask = w.registry.entries[pid].getSparseMaskOp(
-      w.registry.entries[pid].rawPointer)
+    let mask = w.registry.entries[pid].raw.getSparseMask()
 
     check mask[][0] == false
