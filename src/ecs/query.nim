@@ -40,7 +40,7 @@ type
     modified: seq[int]
     notModified: seq[int]
     filters:seq[QueryFilter]
-    expr*: QueryExpr
+    expr*: nil QueryExpr
 
   DenseQueryResult* = object
     ## A cached result object for Dense queries.
@@ -83,7 +83,7 @@ iterator maskIter(it: uint): int =
     yield countTrailingZeroBits(m)
     m = m and (m-1)
 
-iterator maskIter(it: (HSlice[int,int],seq[uint|BitBlock])): int =
+iterator maskIter(it: (HSlice[int,int],seq[uint])): int =
   var current = 0
   var i = 0
   let S = sizeof(uint)*8
@@ -99,12 +99,20 @@ iterator maskIter(it: (HSlice[int,int],seq[uint|BitBlock])): int =
 
     i += 1
 
-proc count*(it:DenseIterator|SparseIterator):int =
+proc count*(it: DenseIterator):int =
   var res = 0
   for i in it:
     res += 1
 
   return res
+
+proc count*(it: SparseIterator):int =
+  var res = 0
+  for i in it:
+    res += 1
+
+  return res
+
 
 iterator items*(it: DenseIterator): int =
   ## Iterate a `DenseIterator` obtained from a query
@@ -115,7 +123,7 @@ iterator items*(it: DenseIterator): int =
     for i in (it.r, it.m).maskIter:
       yield i
   else:
-    for i in it.r:
+    for i in it.r.a..it.r.b:
       yield i
 
 iterator items*(it: SparseIterator): int =
@@ -167,7 +175,7 @@ proc buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryCompone
         # If you need the entity to exist to be checked for modification:
         result.includeMask[layer] = result.includeMask[layer] or (1.uint shl bitPos)
 
-template addFilter*(qs: var QuerySignature, qf:QueryFilter) =
+template addFilter*[T: tuple](qs: var QuerySignature[T], qf:QueryFilter) =
   ## Adds a new filter to the query
   qs.filters.add(qf)
 
@@ -191,8 +199,8 @@ proc evalArchetype(e: QueryExpr, arch: ArchetypeMask): bool =
   of qeXor:
     evalArchetype(e.left, arch) != evalArchetype(e.right, arch)
 
-proc matchesArchetype[T](sig: QuerySignature[T], arch: ArchetypeMask): bool {.inline.} =
-  if sig.expr.isNil:
+proc matchesArchetype[T: tuple](sig: QuerySignature[T], arch: ArchetypeMask): bool {.inline.} =
+  if sig.expr != nil:
     arch.matches(sig.includeMask, sig.excludeMask)
   else:
     evalArchetype(sig.expr, arch)
@@ -201,7 +209,7 @@ proc matchesArchetype[T](sig: QuerySignature[T], arch: ArchetypeMask): bool {.in
 # ################################################################## DENSE QUERIES ################################################################# #
 # ################################################################################################################################################## #
 
-iterator denseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, DenseIterator) =
+iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, DenseIterator) =
   ## Iterate through all partitions that match the query signature
   ## Returns block index and range for each matching zone
 
@@ -211,7 +219,7 @@ iterator denseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, DenseIte
   var res = newSeq[BitBlock](maskCount)
 
   var matchedArchs: seq[uint16]
-  if sig.expr.isNil:
+  if sig.expr == nil:
     let key: QueryKey = (sig.includeMask, sig.excludeMask)
     if not world.queryCache.hasKey(key):
       world.queryCache[key] = QueryCacheEntry(version: 0)
@@ -232,7 +240,7 @@ iterator denseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, DenseIte
         matchedArchs.add(archNode.id)
 
   for archID in matchedArchs:
-    if not world.archGraph.nodes[archID].partition.isNil:
+    if world.archGraph.nodes[archID].partition != nil:
       for zone in world.archGraph.nodes[archID].partition.zones:
         block inner:
           var masked = false
@@ -269,7 +277,7 @@ iterator denseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, DenseIte
             yield (zone.block_idx, DenseIterator(masked:false, r:zone.r.s..<zone.r.e))
 
 
-proc denseQueryCache*[T](world: ECSWorld, sig: QuerySignature[T]): DenseQueryResult =
+proc denseQueryCache*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): DenseQueryResult =
   ## Computes and caches the result of a Dense query.
   ##
   ## Useful if you need to iterate over the results multiple times, as it avoids
@@ -293,7 +301,7 @@ proc denseQueryCache*[T](world: ECSWorld, sig: QuerySignature[T]): DenseQueryRes
     cacheEntry.version = world.archGraph.nodes.len
 
   for id in cacheEntry.archs:
-    if not world.archGraph.nodes[id].partition.isNil:
+    if world.archGraph.nodes[id].partition != nil:
       result.part.add(world.archGraph.nodes[id].partition)
 
 iterator items*(qr:DenseQueryResult):(int, HSlice[int, int]) =
@@ -308,14 +316,14 @@ iterator items*(qr:DenseQueryResult):(int, HSlice[int, int]) =
     for zone in partition.zones:
       yield (zone.block_idx, zone.r.s..<zone.r.e)
 
-proc denseQueryCount*[T](world: ECSWorld, sig: QuerySignature[T]): int =
+proc denseQueryCount*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): int =
   ## Count total entities matching the dense query
   result = 0
 
   for bid, r in world.denseQuery(sig):
     result += r.count
 
-template fastExecute*(world: ECSWorld, sig: QuerySignature, bid, startIdx, endIdx, body: untyped) =
+template fastExecute*[T: tuple](world: ECSWorld, sig: QuerySignature[T], bid, startIdx, endIdx, body: untyped) =
   ## Template for raw, SIMD-friendly SoA iteration.
   ## Exposes `bid` (block index), `startIdx`, and `endIdx`.
   ## Use this to iterate directly over native arrays like:
@@ -339,12 +347,12 @@ template fastExecute*(world: ECSWorld, sig: QuerySignature, bid, startIdx, endId
 proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
   case e.kind
   of qeLeaf:
-    if e.compId < world.registry.entries.len and not world.registry.entries[e.compId].isNil:
+    if e.compId < world.registry.entries.len:
       result = world.registry.entries[e.compId].raw.getSparseMask()[]
     else:
       result = newHiBitSet()
   of qeModified:
-    if e.compId < world.registry.entries.len and not world.registry.entries[e.compId].isNil:
+    if e.compId < world.registry.entries.len:
       let raw = world.registry.entries[e.compId].raw
       result = raw.getSparseMask()[]
       var sLayer = raw.getChangeMask().sLayer
@@ -375,7 +383,7 @@ proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
   of qeNot:
     if e.child.kind == qeModified:
       let cid = e.child.compId
-      if cid < world.registry.entries.len and not world.registry.entries[cid].isNil:
+      if cid < world.registry.entries.len:
         let raw = world.registry.entries[cid].raw
         result = raw.getSparseMask()[]
         var sLayer = raw.getChangeMask().sLayer
@@ -385,10 +393,10 @@ proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
     else:
       result = newHiBitSet()
 
-iterator sparseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, SparseIterator) =
+iterator sparseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, SparseIterator) =
   ## Iterate through sparse entities matching the query
   ## Returns chunk index and mask iterator for each matching chunk
-  if not sig.expr.isNil:
+  if sig.expr != nil:
     var res = evalSparseMask(world, sig.expr)
     for qf in sig.filters:
       var qfLayer = qf.sLayer
@@ -455,7 +463,7 @@ iterator items*(sr:sparseQueryResult):(int, uint) =
       yield (chunkIdx, chunkMask)
       c += 1
 
-proc sparseQueryCount*[T](world: ECSWorld, sig: QuerySignature[T]): int =
+proc sparseQueryCount*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): int =
   ## Count total entities matching the sparse query
   result = 0
 
@@ -509,21 +517,22 @@ proc flattenSimpleExpr(e: QueryExpr, comps: var seq[QueryComponent]) =
   of qeOr, qeXor:
     discard
 
-proc buildQuerySignature*(world: ECSWorld, expr: QueryExpr): QuerySignature[()] =
+proc buildQuerySignature*(world: ECSWorld, expr: QueryExpr): QuerySignature[tuple[]] =
+  result = default(QuerySignature[tuple[]])
   if not hasBranchingOp(expr):
     var comps: seq[QueryComponent]
     flattenSimpleExpr(expr, comps)
-    result = buildQuerySignature[()](world, comps)
+    result = buildQuerySignature[tuple[]](world, comps)
   else:
     result.expr = expr
 
 proc queryExpr*(id: int): QueryExpr =
   QueryExpr(kind: qeLeaf, compId: id)
 
-proc query*(world: ECSWorld, expr: QueryExpr): QuerySignature[()] =
+proc query*(world: ECSWorld, expr: QueryExpr): QuerySignature[tuple[]] =
   buildQuerySignature(world, expr)
 
-proc query*(world: ECSWorld, compId: int): QuerySignature[()] =
+proc query*(world: ECSWorld, compId: int): QuerySignature[tuple[]] =
   buildQuerySignature(world, queryExpr(compId))
 
 # ################################################################################################################################### #
