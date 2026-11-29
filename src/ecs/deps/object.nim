@@ -1,6 +1,7 @@
 ## Nimony plugin for translating between an AoS object and SoA columns.
 
 import plugins
+import std/[syncio]
 
 proc unwrapType(n: NifCursor): NifCursor =
   result = n

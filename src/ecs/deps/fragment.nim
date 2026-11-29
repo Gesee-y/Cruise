@@ -5,21 +5,20 @@ proc toSoATupleTy(def, c: NifCursor, n: NifCursor): NifBuilder =
   result = createTree()
   var ty = firstChild(c)
   skip ty # Skip calling template name
-  var obj: NifCursor = ty
+  var obj = ty
 
   # If it's an object type that was passed to the proc
   # Else it's a tuple
+  if obj.kind == TagLit and obj.typeKind == TypedescT:
+    obj = firstChild(obj)
   if obj.kind == Symbol:
-    var decl = findDecl(def, ty.symId)
+    let decl = findDecl(def, obj.symId)
     if not decl.hasMore:
-      return needTypes(@[ty.symId])
+      return needTypes(@[obj.symId])
+    if decl.isTypevarDecl:
+      return deferExpansion()
+    obj = decl.asTypeDecl.body
 
-    obj = firstChild(def).firstChild
-    skip obj
-    skip obj
-    skip obj
-    skip obj
-  
   result.withTree TupleT, obj.info:
     if obj.typeKind == TupleT:
       obj.loopInto:
@@ -64,6 +63,7 @@ proc toSoATupleTy(def, c: NifCursor, n: NifCursor): NifBuilder =
                 result.addIntLit(1)
     else:
       result.addTree errorTree("Needs an `object` type or a `tuple` to create an SoA layout.", def)
+
 
 var inp = loadPluginInput()
 var def = loadTypeDefinitions()

@@ -14,21 +14,15 @@ type
     id*:uint32
     archetypeId* {.align: 4.}:uint16
 
-  ## A type class (concept-like alias) encompassing various raw Entity forms.
-  ##
-  ## This allows generic procedures to accept either a pointer to an Entity,
-  ## a value Entity, or a mutable reference to an Entity.
-  SomeEntity* = ptr Entity | Entity | var Entity
-
 # ################################################################################################################################################## #
 # ################################################################## ACCESSORS ##################################################################### #
 # ################################################################################################################################################## #
 
 # Retrieves component data from a `FragmentArray` using a raw `Entity`.
-template `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N,P,T,S,B], e:SomeEntity):untyped = f[e.id]
+template `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N,P,T,S,B], e: Entity):untyped = f[e.id]
 
 # Sets component data in a `FragmentArray` for a raw `Entity`.
-proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f:var FragmentArray[N,P,T,S,B], e:SomeEntity, v:B) =
+proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f:var FragmentArray[N,P,T,S,B], e: Entity, v:B) =
   f[e.id] = v
 
 # ################################################################################################################################################## #

@@ -1,4 +1,4 @@
-include "../../src/ecs/table.nim"
+import ../../src/ecs/table
 import unittest
 
 test "archetype graph initializes with root only":
