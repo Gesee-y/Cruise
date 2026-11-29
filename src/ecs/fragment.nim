@@ -35,10 +35,14 @@ type
     func `[]`(s: Self, i: int): var T
     func `[]=`(s: var Self, i: int, v: T)
 
+  HasIter[T] = concept
+    iterator items(s: Self): T
+    iterator pairs(s: Self): (int, T)
+
   HasTick = concept
     func setFragmentTick(v: var Self, i: int, tick: uint64)
 
-  AllFragment*[T] = (VecFragment | SoAFragment) and HasDefault and HasTick and HasAccessor[T]
+  AllFragment*[T] = (VecFragment | SoAFragment) and HasDefault and HasTick and HasAccessor[T] and HasIter[T]
 
 type
   FragmentArray*[N: static int, P: static bool, B: object, T, S: AllFragment[B]] = object
@@ -405,9 +409,6 @@ proc initFragArr*[N: static int, P: static bool, B: object, T, S: AllFragment[B]
     freeBlocks: @[],
     tick: 0)
 
-proc newVecFragArr*[N: static int, P: static bool, T: object](): FragmentArray[N, P, T, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T]] =
-  result = initFragArr[N, P, T, VecFragment[N, P, T], VecFragment[UINT_BITS, P, T]]()
-
 # ################################################################################################################################################## #
 # ############################################################## OPERATIONS ######################################################################## #
 # ################################################################################################################################################## #
@@ -690,7 +691,12 @@ func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: v
 template len[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B]): int =
   ## Return the capacity of a fragment.
   N
-iterator iter*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B]): B =
+iterator items*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B]): B =
+  ## Iterate over all values in a fragment.
+  for i in 0..<N:
+    yield blk[i]
+
+iterator items*[N: static int, P: static bool, B: object](blk: VecFragment[N, P, B]): B =
   ## Iterate over all values in a fragment.
   for i in 0..<N:
     yield blk[i]
@@ -700,10 +706,15 @@ iterator pairs*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P,
   for i in 0..<N:
     yield (i, blk[i])
 
-iterator iter*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S]): B =
+iterator pairs*[N: static int, P: static bool, B: object](blk: VecFragment[N, P, B]): (int, B) =
+  ## Iterate over (index, value) pairs in a fragment.
+  for i in 0..<N:
+    yield (i, blk[i])
+
+iterator items*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S]): B =
   ## Iterate over all values in the fragment array.
   for blk in f.blocks:
-    for d in iter(blk):
+    for d in blk:
       yield d
 
 iterator pairs*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S]): (int, B) =
@@ -740,3 +751,5 @@ proc clear*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: v
   f.sparseMask.clear()
   f.tick = 0
 
+proc newVecFragArr*[N: static int, P: static bool, T: object](): FragmentArray[N, P, T, VecFragment[N,P,T], VecFragment[UINT_BITS,P,T]] =
+  result = initFragArr[N, P, T, VecFragment[N, P, T], VecFragment[UINT_BITS, P, T]]()
