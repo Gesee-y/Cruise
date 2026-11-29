@@ -74,7 +74,7 @@ template getBit*(a:var ArchetypeMask, i:int):uint =
 
 {.push inline.}
 
-proc maskOf*(ids: varargs[int]): ArchetypeMask =
+func maskOf*(ids: varargs[int]): ArchetypeMask =
   var m: ArchetypeMask = default(ArchetypeMask)
   let S = sizeof(uint)*8
   for id in ids:
@@ -83,46 +83,46 @@ proc maskOf*(ids: varargs[int]): ArchetypeMask =
     m[layer] = m[layer] or (1.uint shl bit)
   return m
 
-proc isEmpty*(mask: ArchetypeMask): bool =
+func isEmpty*(mask: ArchetypeMask): bool =
   for layer in mask:
     if layer != 0:
       return false
   return true
 
-proc `==`*(a, b: ArchetypeMask): bool =
+func `==`*(a, b: ArchetypeMask): bool =
   for i in 0..<MAX_COMPONENT_LAYER:
     if a[i] != b[i]:
       return false
   return true
 
-proc withComponentInPlace*(mask: var ArchetypeMask, comp: int) =
+func withComponentInPlace*(mask: var ArchetypeMask, comp: int) =
   let layer = comp shr 6  # div 64
   let bit = comp and 63   # mod 64
   mask[layer] = mask[layer] or (1'u shl bit)
 
-proc withComponent*(mask: ArchetypeMask, comp: int): ArchetypeMask =
+func withComponent*(mask: ArchetypeMask, comp: int): ArchetypeMask =
   result = mask
   let layer = comp shr 6  # div 64
   let bit = comp and 63   # mod 64
   result[layer] = result[layer] or (1'u shl bit)
 
-proc withoutComponentInPlace*(mask: var ArchetypeMask, comp: int) =
+func withoutComponentInPlace*(mask: var ArchetypeMask, comp: int) =
   let layer = comp shr 6  # div 64
   let bit = comp and 63   # mod 64
   mask[layer] = mask[layer] and not (1'u shl bit)
 
-proc withoutComponent*(mask: ArchetypeMask, comp: int): ArchetypeMask =
+func withoutComponent*(mask: ArchetypeMask, comp: int): ArchetypeMask =
   result = mask
   let layer = comp shr 6
   let bit = comp and 63
   result[layer] = result[layer] and not (1'u shl bit)
 
-proc hasComponent*(mask: ArchetypeMask, comp: int): bool =
+func hasComponent*(mask: ArchetypeMask, comp: int): bool =
   let layer = comp shr 6
   let bit = comp and 63
   return (mask[layer] and (1'u shl bit)) != 0
 
-proc componentCount*(mask: ArchetypeMask): int =
+func componentCount*(mask: ArchetypeMask): int =
   result = 0
   for layer in mask:
     result += popcount(layer.uint)
@@ -134,7 +134,7 @@ func hash*(mask: ArchetypeMask): Hash =
   for i in 1..<mask.len:
     result = result !& hash(mask[i])
 
-proc getComponents*(mask: ArchetypeMask): seq[int] =
+func getComponents*(mask: ArchetypeMask): seq[int] =
   let count = mask.componentCount()
   result = newSeqOfCap[int](count)
 
@@ -151,7 +151,7 @@ proc getComponents*(mask: ArchetypeMask): seq[int] =
 
 
 
-proc matches*(arch, incl, excl: ArchetypeMask): bool {.inline.} =
+func matches*(arch, incl, excl: ArchetypeMask): bool {.inline.} =
   ## Aggressive, single-pass archetype matching.
   ## Checks if (arch and incl) == incl AND (arch and excl) == 0.
   for i in 0..<MAX_COMPONENT_LAYER:

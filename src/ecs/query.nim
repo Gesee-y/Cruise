@@ -80,7 +80,7 @@ iterator maskIter(it: uint): int =
 
   var m = it
   while m != 0:
-    yield countTrailingZeroBits(m)
+    yield trailingZeroBits(m)
     m = m and (m-1)
 
 iterator maskIter(it: (HSlice[int,int],seq[uint])): int =
@@ -92,7 +92,7 @@ iterator maskIter(it: (HSlice[int,int],seq[uint])): int =
     var m = it[1][i]
 
     while m != 0:
-      current = i*S + countTrailingZeroBits(m)
+      current = i*S + trailingZeroBits(m)
       m = m and (m-1)
       if current > it[0].b: break
       yield current
@@ -138,7 +138,7 @@ iterator items*(it: SparseIterator): int =
 # ################################################################## QUERY BUILDER ################################################################# #
 # ################################################################################################################################################## #
 
-proc buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryComponent]): QuerySignature[T] =
+func buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryComponent]): QuerySignature[T] =
   ## Constructs a `QuerySignature` from a list of component constraints.
   ##
   ## This function calculates the aggregate `includeMask` and `excludeMask` from the
@@ -184,7 +184,7 @@ template clear*(qf: QueryFilter) =
   qf.dLayer.clear()
   qf.sLayer.clear()
 
-proc evalArchetype(e: QueryExpr, arch: ArchetypeMask): bool =
+func evalArchetype(e: QueryExpr, arch: ArchetypeMask): bool =
   case e.kind
   of qeLeaf, qeModified:
     arch.hasComponent(e.compId)
@@ -200,7 +200,7 @@ proc evalArchetype(e: QueryExpr, arch: ArchetypeMask): bool =
   of qeXor:
     evalArchetype(e.left, arch) != evalArchetype(e.right, arch)
 
-proc matchesArchetype[T: tuple](sig: QuerySignature[T], arch: ArchetypeMask): bool {.inline.} =
+func matchesArchetype[T: tuple](sig: QuerySignature[T], arch: ArchetypeMask): bool {.inline.} =
   let expr = sig.expr
   if expr == nil:
     arch.matches(sig.includeMask, sig.excludeMask)
@@ -215,70 +215,73 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
   ## Iterate through all partitions that match the query signature
   ## Returns block index and range for each matching zone
 
-  let mlen = sig.modified.len
-  let nmlen = sig.notModified.len
-  let maskCount = ((DEFAULT_BLK_SIZE-1) shr L0_SHIFT) + 1
-  var res = newSeq[BitBlock](maskCount)
+  {.cast(noSideEffect).}:
+    let mlen = sig.modified.len
+    let nmlen = sig.notModified.len
+    let maskCount = ((DEFAULT_BLK_SIZE-1) shr L0_SHIFT) + 1
+    var res = newSeq[BitBlock](maskCount)
 
-  var matchedArchs: seq[uint16] = @[]
-  if sig.expr == nil:
-    let key: QueryKey = (sig.includeMask, sig.excludeMask)
-    if not world.queryCache.hasKey(key):
-      world.queryCache[key] = QueryCacheEntry(version: 0)
+    var matchedArchs: seq[uint16] = @[]
+    if sig.expr == nil:
+      let key: QueryKey = (sig.includeMask, sig.excludeMask)
+      if not world.queryCache.hasKey(key):
+        world.queryCache[key] = QueryCacheEntry(version: 0)
 
-    var cacheEntry = addr world.queryCache[key]
+      try:
+        var cacheEntry = addr world.queryCache[key]
 
-    if cacheEntry.version < world.archGraph.version:
+        if cacheEntry.version < world.archGraph.version:
+          for archNode in world.archGraph.archetypes:
+            let i = archNode.id
+            if matchesArchetype(sig, archNode.mask) and not (i in cacheEntry.archs):
+              cacheEntry.archs.add(i)
+          cacheEntry.version = world.archGraph.version
+
+        matchedArchs = cacheEntry.archs
+      except: discard
+    else:
       for archNode in world.archGraph.archetypes:
-        let i = archNode.id
-        if matchesArchetype(sig, archNode.mask) and not (i in cacheEntry.archs):
-          cacheEntry.archs.add(i)
-      cacheEntry.version = world.archGraph.version
+        if matchesArchetype(sig, archNode.mask):
+          matchedArchs.add(archNode.id)
 
-    matchedArchs = cacheEntry.archs
-  else:
-    for archNode in world.archGraph.archetypes:
-      if matchesArchetype(sig, archNode.mask):
-        matchedArchs.add(archNode.id)
+    for archID in matchedArchs:
+      let part = world.archGraph.nodes[archID].partition
+      if part != nil:
+        for zi in 0 ..< part.zones.len:
+          let zone = part.zones[zi]
+          block inner:
+            var masked = false
 
-  for archID in matchedArchs:
-    let part = world.archGraph.nodes[archID].partition
-    if part != nil:
-      for zi in 0 ..< part.zones.len:
-        let zone = part.zones[zi]
-        block inner:
-          var masked = false
+            # Reset mask to all-1s for each zone
+            for k in 0..<maskCount:
+              res[k] = 0'u - 1
 
-          # Reset mask to all-1s for each zone
-          for k in 0..<maskCount:
-            res[k] = 0'u - 1
+            for i in 0..<max(mlen, nmlen):
+              masked = true
+              if i < mlen:
+                let entry = world.registry.entries[sig.modified[i]]
+                let incl = entry.raw.getChangeMask().dLayer
+                if incl.getL1(zone.block_idx) == 0: break inner
+                for j in 0..<maskCount:
+                  res[j] = res[j] and incl.getL0(zone.block_idx*sizeof(uint)*8 + j)
 
-          for i in 0..<max(mlen, nmlen):
-            masked = true
-            if i < mlen:
-              let entry = world.registry.entries[sig.modified[i]]
-              let incl = entry.raw.getChangeMask().dLayer
-              if incl.getL1(zone.block_idx) == 0: break inner
-              for j in 0..<maskCount:
-                res[j] = res[j] and incl.getL0(zone.block_idx*sizeof(uint)*8 + j)
+              if i < nmlen:
+                let entry = world.registry.entries[sig.notModified[i]]
+                let excl = entry.raw.getChangeMask().dLayer
+                if not excl.getL1(zone.block_idx) == 0: break inner
+                for j in 0..<maskCount:
+                  res[j] = res[j] and not excl.getL0(zone.block_idx*sizeof(uint)*8 + j)
 
-            if i < nmlen:
-              let entry = world.registry.entries[sig.notModified[i]]
-              let excl = entry.raw.getChangeMask().dLayer
-              if not excl.getL1(zone.block_idx) == 0: break inner
-              for j in 0..<maskCount:
-                res[j] = res[j] and not excl.getL0(zone.block_idx*sizeof(uint)*8 + j)
+            for qf in sig.filters:
+              masked = true
+              if qf.dLayer.getL1(zone.block_idx) == 0: break inner
+              for i in 0..<maskCount:
+                res[i] = res[i] and qf.dLayer.getL0(zone.block_idx*sizeof(uint)*8 + i)
 
-          for qf in sig.filters:
-            masked = true
-            if qf.dLayer.getL1(zone.block_idx) == 0: break inner
-            for i in 0..<maskCount:
-              res[i] = res[i] and qf.dLayer.getL0(zone.block_idx*sizeof(uint)*8 + i)
-
-          if masked:
-            yield (zone.block_idx, DenseIterator(masked:true, r:zone.r.s..<zone.r.e, m: res))
-          else:
-            yield (zone.block_idx, DenseIterator(masked:false, r:zone.r.s..<zone.r.e))
+            if masked:
+              yield (zone.block_idx, DenseIterator(masked:true, r:zone.r.s..<zone.r.e, m: res))
+            else:
+              yield (zone.block_idx, DenseIterator(masked:false, r:zone.r.s..<zone.r.e))
 
 
 proc denseQueryCache*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): DenseQueryResult =
@@ -402,51 +405,53 @@ proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
 iterator sparseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, SparseIterator) =
   ## Iterate through sparse entities matching the query
   ## Returns chunk index and mask iterator for each matching chunk
-  if sig.expr != nil:
-    var res = evalSparseMask(world, sig.expr)
-    for qf in sig.filters:
-      var qfLayer = qf.sLayer
-      res.andi qfLayer
-    for chunkIdx in res.blkIter:
-      yield (chunkIdx, SparseIterator(m: res.getL0(chunkIdx)))
-  else:
-    var includeIds: seq[int] = @[]
-    var excludeIds: seq[int] = @[]
-
-    for comp in sig.components:
-      case comp.op
-      of qInclude, qModified, qNotModified: includeIds.add(comp.id)
-      of qExclude: excludeIds.add(comp.id)
-
-    if includeIds.len > 0:
-      # Iterate through chunks with entities
-      let entry = world.registry.entries[includeIds[0]]
-      var res = entry.raw.getSparseMask()[]
-
-      for compId in includeIds[1..^1]:
-        let entry = world.registry.entries[compId]
-        res.andi entry.raw.getSparseMask()[]
-
-      for compId in excludeIds:
-        let entry = world.registry.entries[compId]
-        res.andNoti(entry.raw.getSparseMask()[])
-
-      for compId in sig.modified:
-        let entry = world.registry.entries[compId]
-        var sLayer = entry.raw.getChangeMask().sLayer
-        res.andi sLayer
-
-      for compId in sig.notModified:
-        let entry = world.registry.entries[compId]
-        var sLayer = entry.raw.getChangeMask().sLayer
-        res.andNoti(sLayer)
-
+  {.cast(noSideEffect).}:
+    let expr = sig.expr
+    if expr != nil:
+      var res = evalSparseMask(world, expr)
       for qf in sig.filters:
         var qfLayer = qf.sLayer
         res.andi qfLayer
-
       for chunkIdx in res.blkIter:
-        yield (chunkIdx, SparseIterator(m:res.getL0(chunkIdx)))
+        yield (chunkIdx, SparseIterator(m: res.getL0(chunkIdx)))
+    else:
+      var includeIds: seq[int] = @[]
+      var excludeIds: seq[int] = @[]
+
+      for comp in sig.components:
+        case comp.op
+        of qInclude, qModified, qNotModified: includeIds.add(comp.id)
+        of qExclude: excludeIds.add(comp.id)
+
+      if includeIds.len > 0:
+        # Iterate through chunks with entities
+        let entry = world.registry.entries[includeIds[0]]
+        var res = entry.raw.getSparseMask()[]
+
+        for compId in includeIds[1..^1]:
+          let entry = world.registry.entries[compId]
+          res.andi entry.raw.getSparseMask()[]
+
+        for compId in excludeIds:
+          let entry = world.registry.entries[compId]
+          res.andNoti(entry.raw.getSparseMask()[])
+
+        for compId in sig.modified:
+          let entry = world.registry.entries[compId]
+          var sLayer = entry.raw.getChangeMask().sLayer
+          res.andi sLayer
+
+        for compId in sig.notModified:
+          let entry = world.registry.entries[compId]
+          var sLayer = entry.raw.getChangeMask().sLayer
+          res.andNoti(sLayer)
+
+        for qf in sig.filters:
+          var qfLayer = qf.sLayer
+          res.andi qfLayer
+
+        for chunkIdx in res.blkIter:
+          yield (chunkIdx, SparseIterator(m:res.getL0(chunkIdx)))
 
 iterator items*(sr:sparseQueryResult):(int, uint) =
   ## Iterator for the cached `sparseQueryResult`.
@@ -462,7 +467,7 @@ iterator items*(sr:sparseQueryResult):(int, uint) =
     var m = sr.rmask[i]
 
     while m != 0:
-      let chunkIdx = i*S + countTrailingZeroBits(m)
+      let chunkIdx = i*S + trailingZeroBits(m)
       var chunkMask = sr.chunks[c]
       m = m and (m-1)
 
@@ -499,31 +504,32 @@ proc notModifiedComp*(componentId: int): QueryComponent =
   ## Creates a `QueryComponent` that requires a component to be not modified.
   QueryComponent(id: componentId, op: qNotModified)
 
-proc hasBranchingOp(e: QueryExpr): bool =
+func hasBranchingOp(e: QueryExpr): bool =
   case e.kind
   of qeOr, qeXor: true
   of qeNot: hasBranchingOp(e.child)
   of qeAnd: hasBranchingOp(e.left) or hasBranchingOp(e.right)
   of qeLeaf, qeModified: false
 
-proc flattenSimpleExpr(e: QueryExpr, comps: var seq[QueryComponent]) =
-  case e.kind
-  of qeLeaf:
-    comps.add(includeComp(e.compId))
-  of qeModified:
-    comps.add(modifiedComp(e.compId))
-  of qeNot:
-    if e.child.kind == qeLeaf:
-      comps.add(excludeComp(e.child.compId))
-    elif e.child.kind == qeModified:
-      comps.add(notModifiedComp(e.child.compId))
-  of qeAnd:
-    flattenSimpleExpr(e.left, comps)
-    flattenSimpleExpr(e.right, comps)
-  of qeOr, qeXor:
-    discard
+func flattenSimpleExpr(e: QueryExpr, comps: var seq[QueryComponent]) =
+  {.cast(noSideEffect).}:
+    case e.kind
+    of qeLeaf:
+      comps.add(includeComp(e.compId))
+    of qeModified:
+      comps.add(modifiedComp(e.compId))
+    of qeNot:
+      if e.child.kind == qeLeaf:
+        comps.add(excludeComp(e.child.compId))
+      elif e.child.kind == qeModified:
+        comps.add(notModifiedComp(e.child.compId))
+    of qeAnd:
+      flattenSimpleExpr(e.left, comps)
+      flattenSimpleExpr(e.right, comps)
+    of qeOr, qeXor:
+      discard
 
-proc buildQuerySignature*(world: ECSWorld, expr: QueryExpr): QuerySignature[tuple[]] =
+func buildQuerySignature*(world: ECSWorld, expr: QueryExpr): QuerySignature[tuple[]] =
   result = default(QuerySignature[tuple[]])
   if not hasBranchingOp(expr):
     var comps: seq[QueryComponent] = @[]
