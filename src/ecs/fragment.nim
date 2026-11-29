@@ -26,12 +26,12 @@ type
     ## - T: Tuple type holding the SoA arrays.
     ## - B: Original component (AoS) type.
     data: T
-    ticks*: array[N, uint64]
+    ticks: array[N, uint64]
 
   VecFragment*[N: static int, P: static bool, B: object] = object
     ## Vector Storage
-    data*: array[N, B]
-    ticks*: array[N, uint64]
+    data: array[N, B]
+    ticks: array[N, uint64]
 
   AllFragment* = (SoAFragment | VecFragment) 
 
@@ -97,6 +97,8 @@ type
 
 template data*[N: static int, P: static bool, T: tuple, B: object](b: SoAFragment[N, P, T, B]): T = b.data
 template data*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): array[N, B] = b.data
+template ticks*[N: static int, P: static bool, T: tuple, B: object](b: SoAFragment[N, P, T, B]): T = b.ticks
+template ticks*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): array[N, B] = b.ticks
 proc rawAddress(p: pointer, byteOffset: int): pointer {.inline.} =
   cast[pointer](cast[uint](p) + byteOffset.uint)
 
@@ -590,8 +592,8 @@ template setChanged*[N: static int, P: static bool, T, S: AllFragment, B: object
 
 template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], id: uint) =
   ## Mark a sparse entry as modified.
-  let sbid = id shr BIT_DIVIDER
-  let si = id and BIT_REMAINDER
+  let sbid = id shr BIT_DIVIDER.uint
+  let si = id and BIT_REMAINDER.uint
   let physIdx = f.toSparse[sbid] - 1
 
   f.tick += 1

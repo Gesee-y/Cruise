@@ -4,14 +4,14 @@
 
 # Activates a set of components for a single sparse entity index.
 # This marks the entity as owning those components without allocating dense storage.
-proc activateComponentsSparse(table: var ECSWorld, i:int|uint, components:openArray) =
+proc activateComponentsSparse(table: var ECSWorld, i:int|uint32, components:openArray) =
   for id in components:
     let entry = table.registry.entries[id]
     entry.raw.activateSparseBit(i.uint)
 
 # Activates components described by an archetype mask.
 # Uses bit iteration for fast traversal of active component IDs.
-proc activateComponentsSparse(table: var ECSWorld, i:int|uint, components:ArchetypeMask) =
+proc activateComponentsSparse(table: var ECSWorld, i:int|uint32, components:ArchetypeMask) =
   for m in components:
     var mask = m
     while mask != 0:

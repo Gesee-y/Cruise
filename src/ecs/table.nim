@@ -31,7 +31,7 @@ type
     fill_index:int
 
 proc clear(t: var TableRange) =
-  t.r.reset
+  t.r = default(Range)
 
 proc clear(t: var TablePartition) =
   for z in t.zones.mitems:
@@ -284,13 +284,11 @@ proc process(world: var ECSWorld, cb: var ECommandBuffer) =
 
 proc clearDenseChanges*(w: var ECSWorld) =
   for entry in w.registry.entries:
-    if not entry.isNil:
-      entry.raw.clearDenseChanges()
+    entry.raw.clearDenseChanges()
 
 proc clearSparseChanges*(w: var ECSWorld) =
   for entry in w.registry.entries:
-    if not entry.isNil:
-      entry.raw.clearSparseChanges()
+    entry.raw.clearSparseChanges()
 
 proc clearChanges*(w: var ECSWorld) =
   w.clearDenseChanges()

@@ -129,8 +129,10 @@ proc componentCount*(mask: ArchetypeMask): int =
 
 {.pop.}
 
-proc hash*(mask: ArchetypeMask): Hash =
-  result = !$(hash(mask[0]) !& hash(mask[1]) !& hash(mask[2]) !& hash(mask[3]))
+func hash*(mask: ArchetypeMask): Hash =
+  result = !$(hash(mask[0]))
+  for i in 1..<mask.len:
+    result = result !& hash(mask[i])
 
 proc getComponents*(mask: ArchetypeMask): seq[int] =
   let count = mask.componentCount()

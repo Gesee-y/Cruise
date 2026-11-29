@@ -207,8 +207,7 @@ proc migrateEntity*(world: var ECSWorld, ents: openArray[DenseHandle],
     when not defined(release) and not defined(danger):
       for batchCheckIdx in 1..<ents.len:
         let batchEnt = ents[batchCheckIdx].obj
-        if not batchEnt.isNil and batchEnt.archetypeId != oldArchId:
-          debugEcho "[ECS WARN] migrateEntity batch: entity[" & $batchCheckIdx &
+        checkWarn batchEnt.archetypeId != oldArchId, "migrateEntity batch: entity[" & $batchCheckIdx &
             "] has archetype " & $batchEnt.archetypeId &
             " but entity[0] has archetype " & $oldArchId &
             ". Mixed-archetype batches produce undefined behaviour."

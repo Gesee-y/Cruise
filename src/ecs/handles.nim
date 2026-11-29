@@ -38,12 +38,12 @@ template `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: F
   ## Sparse storage maps an Entity ID to a component value.  
   # Calculate the bucket index via toSparse indirection.
   # Calculate the offset: `id and (S-1)` gets the index within that page (modulo 64).
-  f.sparse[f.toSparse[d.id shr BIT_DIVIDER.uint]-1][d.id and BIT_REMAINDER.uint]
+  f.sparse[d.id shr BIT_DIVIDER.uint][d.id and BIT_REMAINDER.uint]
 
 proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N,P,T,S,B], d:SparseHandle, v:B) = 
   ## Sets component data in a `FragmentArray` for a `SparseHandle`.
   when P: setChangedSparse(f, d.id)
-  f.sparse[f.toSparse[d.id shr BIT_DIVIDER.uint]-1][d.id and BIT_REMAINDER.uint] = v
+  f.sparse[d.id shr BIT_DIVIDER.uint][d.id and BIT_REMAINDER.uint] = v
 
 template `==`*(d1,d2:DenseHandle):bool = 
   ## Equality operator for `DenseHandle`.

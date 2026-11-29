@@ -2,7 +2,10 @@
 # ################################################## ECS ARCHETYPE GRAPH ############################################################# #
 # #################################################################################################################################### #
 
-import std/[assertions]
+import std/[assertions, tables]
+
+when defined(nimony):
+  {.feature: "lenientnils".}
 
 type
   ArchetypeNode = object
@@ -27,7 +30,7 @@ type
     lastNode: uint16
     version: int
 
-proc addRequired(m: var ArchetypeMask, comps: seq[int], registry: ptr array[MAX_COMPONENTS, seq[int]]) =
+proc addRequired(m: var ArchetypeMask, comps: seq[int], registry {.byref.}: array[MAX_COMPONENTS, seq[int]]) =
   for c in comps:
     if not m.hasComponent(c):
       m.withComponentInPlace(c)
@@ -63,14 +66,16 @@ proc isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
 
   return true
 
-proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, id:uint16=graph.nodes.len.uint16): uint16 {.inline.} =
+proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, id:int = -1): uint16 {.inline.} =
   check(graph.nodes.len < int(high(uint16)),
     "createNode: archetype count has reached the uint16 maximum (" & $high(uint16) &
     "). Cannot create more archetypes. The ECS supports at most 65 535 distinct " &
     "component combinations.")
+  if id < 0:
+    id = graph.nodes.len
 
   var res = ArchetypeNode(
-    id: id,
+    id: id.uint16,
     mask: mask,
     partition: nil,
     componentIds: mask.getComponents(),
@@ -78,20 +83,19 @@ proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, id:uint16=graph.
     lastRemEdge: -1,
   )
 
-  if not graph.isValidMask(mask): 
-      raise newException(ValueError, "Cannot create node because of all components requirement aren't fullfiled.")
+  assert graph.isValidMask(mask), "Cannot create node because of all components requirement aren't fullfiled."
 
   for i in 0..<MAX_COMPONENTS:
     res.edges[i] = -1
     res.removeEdges[i] = -1
   
-  if id.int >= graph.nodes.len:
+  if id >= graph.nodes.len:
     graph.nodes.setLen(id+1)
 
   graph.nodes[id] = res
-  graph.maskToId[mask] = id
+  graph.maskToId[mask] = id.uint16
   graph.version += 1
-  id
+  id.uint16
 
 proc initArchetypeGraph*(): ArchetypeGraph =
   var emptyMask: ArchetypeMask
@@ -105,8 +109,7 @@ proc addComponent*(graph: var ArchetypeGraph,
     return getEdge(graph.nodes[node], comp).uint16
   
   var newMask = graph.nodes[node].mask.withComponent(comp)
-  var registry = addr graph.requiredComps
-  newMask.addRequired(graph.requiredComps[comp], registry)
+  newMask.addRequired(graph.requiredComps[comp], graph.requiredComps)
   
   if newMask in graph.maskToId:
     result = graph.maskToId[newMask]
@@ -179,9 +182,8 @@ proc findArchetype*(graph: var ArchetypeGraph,
     return graph.maskToId[mask]
 
   var m = mask
-  var registry = addr graph.requiredComps
   for c in mask.getComponents():
-    m.addRequired(graph.requiredComps[c], registry)
+    m.addRequired(graph.requiredComps[c], graph.requiredComps)
   if m in graph.maskToId:
     return graph.maskToId[m]
 

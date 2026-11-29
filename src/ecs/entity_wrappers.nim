@@ -25,19 +25,19 @@ proc link*(w: ECSWorld, d:SparseHandle): SWEntity =
 # ################################################################### ACCESSORS #################################################################### #
 # ################################################################################################################################################## #
 
-template `[]`*[N,P,T,S,B](f: FragmentArray[N,P,T,S,B], dw:DWEntity):untyped = 
+template `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N,P,T,S,B], dw:DWEntity):untyped = 
   ## Retrieves component data from a `FragmentArray` using a `DWEntity`.
   f[dw.handle]
 
-template `[]`*[N,P,T,S,B](f: FragmentArray[N,P,T,S,B], sw:SWEntity):untyped = 
+template `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N,P,T,S,B], sw:SWEntity):untyped = 
   ## Retrieves component data from a `FragmentArray` using a `SWEntity`.
   f[sw.handle]
 
-template `[]=`*[N,P,T,S,B](f:var FragmentArray[N,P,T,S,B], dw:DWEntity, v:B) = 
+template `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f:var FragmentArray[N,P,T,S,B], dw:DWEntity, v:B) = 
   ## Sets component data in a `FragmentArray` for a `DWEntity`.
   f[dw.handle] = v
 
-template `[]=`*[N,P,T,S,B](f: var FragmentArray[N,P,T,S,B], sw:SWEntity, v:B) = 
+template `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N,P,T,S,B], sw:SWEntity, v:B) = 
   ## Sets component data in a `FragmentArray` for a `SWEntity`.
   f[sw.handle] = v
 
@@ -63,10 +63,10 @@ proc `$`*(sw:SWEntity):string = "sw:" & $sw.handle.id & " g:" & $sw.handle.gen
 # ################################################################ UTILITIES ####################################################################### #
 # ################################################################################################################################################## #
 
-proc hasComponent*(dw: DWEntity, comp: ComponentId | int): bool =
+proc hasComponent*(dw: DWEntity, comp: int): bool =
   return dw.w.archGraph.nodes[dw.handle.obj.archetypeId].mask.hasComponent(comp)
 
-proc hasComponent*(sw: SWEntity, comp: ComponentId | int): bool =
+proc hasComponent*(sw: SWEntity, comp: int): bool =
   return sw.w.archGraph.nodes[sw.handle.archID].mask.hasComponent(comp)
 
 proc hasComponent*[T](dw: DWEntity): bool =
@@ -75,7 +75,7 @@ proc hasComponent*[T](dw: DWEntity): bool =
 proc hasComponent*[T](sw: SWEntity): bool =
   return sw.hasComponent(sw.w.getComponentId(T))
 
-proc hasComponent*[T](hw: DWEntity | SWEntity, t:typedesc[T]): bool =
+template hasComponent*[T](hw: DWEntity | SWEntity, t:typedesc[T]): bool =
   return hw.hasComponent(hw.w.getComponentId(T))
 
 proc wid*(d:DWEntity): uint32 = d.handle.wid
