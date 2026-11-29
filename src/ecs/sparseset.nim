@@ -10,7 +10,7 @@ type
     denseIds: seq[uint16]
     actives: set[uint16]
 
-proc initCSparseSet*[T: object](): CSparseSet[T] =
+func initCSparseSet*[T: object](): CSparseSet[T] =
   result = CSparseSet[T](
     sparse: newVSeq[int](),
     dense: newVSeq[T](),
@@ -40,7 +40,7 @@ proc rawSparseMap*[T: object](s: var CSparseSet[T]): pointer =
 func denseLen*[T: object](s: CSparseSet[T]): int = s.dense.len
 func sparseLen*[T: object](s: CSparseSet[T]): int = s.sparse.len
 
-func `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
+proc `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
     {.requires: index >= 0 and index <= high(uint16).int.} =
   if index >= s.sparse.len:
     s.sparse.setLen(index + 1)

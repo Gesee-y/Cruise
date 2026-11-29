@@ -59,9 +59,12 @@ proc transform(input: NifCursor; defs: NifCursor): NifBuilder =
   args.skip()
 
   let ty = unwrapType(tyArg)
-  let decl = findTypeDecl(defs, ty.symId)
+  let decl = findDecl(defs, ty.symId)
+  
   if not decl.hasMore:
     return needTypes(@[ty.symId])
+  if decl.isTypevarDecl:
+    return deferExpansion()
   let body = asTypeDecl(decl).body
   
   if not body.hasMore or body.typeKind != ObjectT:
