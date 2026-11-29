@@ -1,4 +1,4 @@
-import ../../src/ecs/table
+include ../../src/ecs/table
 import ./test_support
 
 test "archetype graph initializes with root only":
@@ -65,7 +65,7 @@ test "edges and removeEdges are consistent":
 
 test "findArchetypeFast cache works":
   var g = initArchetypeGraph()
-  let m = maskOf([1, 2, 3])
+  let m = maskOf(1, 2, 3)
 
   let a = g.findArchetypeFast(m)
   let b = g.findArchetypeFast(m)
