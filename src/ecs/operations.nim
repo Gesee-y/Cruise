@@ -18,7 +18,7 @@ proc createDenseEntity*(w: ECSWorld, arch: uint16): DenseHandle =
   var world = w
   let pid = world.getStableEntity()
   let (bid, id) = allocateEntity(world, arch)
-  let idx = id.uint mod DEFAULT_BLK_SIZE + bid * DEFAULT_BLK_SIZE
+  let idx = id.uint mod DEFAULT_BLK_SIZE.uint + bid.uint * DEFAULT_BLK_SIZE.uint
   var e = addr world.entities[pid]
 
   world.handles[idx] = pid
@@ -58,11 +58,11 @@ proc createDenseEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
   for (bid, r) in res:
     for id in r.s..<r.e:
       let pid = pids[current]
-      let idx = id.uint mod DEFAULT_BLK_SIZE + bid * DEFAULT_BLK_SIZE
+      let idx = id.uint mod DEFAULT_BLK_SIZE.uint + bid * DEFAULT_BLK_SIZE.uint
       var e = addr world.entities[pid]
 
       world.handles[idx] = pid
-      e.id = makeID(bid, id)
+      e.id = makeId(bid, id)
       e.archetypeId = arch
 
       result[current] = DenseHandle(world: world, widx: pid, gen: world.generations[pid])
@@ -107,7 +107,7 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   # Update the handle lookup table.
   # The handle at the deleted entity's position now points to the entity that was moved.
   let (bid, id) = e.id.getDenseMeta
-  world.handles[id + bid*DEFAULT_BLK_SIZE] = world.handles[l]
+  world.handles[id + bid*DEFAULT_BLK_SIZE.uint] = world.handles[l]
 
   # Update the ID of the moved entity so it matches its new memory location.
   world.entities[world.handles[l]].id = e.id
@@ -154,10 +154,10 @@ proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: uint16) =
 
     # Fix the handle pointers.
     # The handle at the *new* location must point to our entity.
-    world.handles[id+bid*DEFAULT_BLK_SIZE] = world.handles[e.id.toIdx]
+    world.handles[id+bid*DEFAULT_BLK_SIZE.uint] = world.handles[e.id.toIdx]
 
     # The handle at the *old* location (now occupied by the swapped entity) must point to that entity.
-    world.handles[eid+beid*DEFAULT_BLK_SIZE] = world.handles[lst]
+    world.handles[eid+beid*DEFAULT_BLK_SIZE.uint] = world.handles[lst]
 
     # Update the ID of the swapped entity to reflect its new physical position (the old spot).
     world.entities[world.handles[lst]].id = e.id
@@ -409,9 +409,9 @@ proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: uint16) =
   let toActivate = newMask and not oldMask
   let toDeactivate = oldMask and not newMask
 
-  w.deactivateComponentsSparse(s.id, toDeactivate)
+  w.deactivateComponentsSparse(s.id.int, toDeactivate)
   w.sparse_arch[s.id] = newArch
-  w.activateComponentsSparse(s.id, toActivate)
+  w.activateComponentsSparse(s.id.int, toActivate)
 
 proc migrateEntity*(w: var ECSWorld, entities: openArray[SparseHandle],
     newArch: uint16) =
