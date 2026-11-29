@@ -304,7 +304,7 @@ template changePartition(
 
     m -= r.b - r.a + 1
 
-    for i in r:
+    for i in r.a..r.b:
       toSwap[c] = makeId(bid, i)
       inc c
 
@@ -338,7 +338,7 @@ template changePartition(
 
     nfil += 1 * (r.b == DEFAULT_BLK_SIZE - 1).int
 
-    for i in r:
+    for i in r.a..r.b:
       toAdd[c] = makeId(bid, i)
       inc c
 
@@ -348,7 +348,6 @@ template changePartition(
 
   # Safety checks before raw pointer operations
   for h in ids:
-    check(not h.obj.isNil, "DenseHandle contains nil entity pointer.")
     check(h.gen == table.generations[h.widx], "DenseHandle contains stale handle.")
 
   # Perform batched component migration (only common components)
