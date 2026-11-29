@@ -105,7 +105,7 @@ type
     sparseDataOffset*: int
     sparseBlockSize*: int
 
-  HasLayoutConfig[B] = concept
+  HasLayoutConfig*[B] = concept
     proc configureRawLayout(raw: var RawFragmentInterface, blockValue: var Self, component: var B)
     proc configureSparseRawLayout(raw: var RawFragmentInterface, blockValue: var Self, component: var B)
 
@@ -171,7 +171,7 @@ proc makeAoSTypeLayout[B: object](blockSize: int): ObjectTypeLayout =
   result.strides = @[sizeof(B)]
   result.aosOffsets = @[0]
 
-proc configureRawLayout[N: static int, P: static bool, B: object](
+proc configureRawLayout*[N: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, blockValue: var SoAFragment[N, P, B],
     component: var B) =
   raw.layout = makeObjectTypeLayout(blockValue.data, component, N)
@@ -179,7 +179,7 @@ proc configureRawLayout[N: static int, P: static bool, B: object](
   raw.blockDataOffset = (cast[uint](addr blockValue.data) -
     cast[uint](addr blockValue)).int
 
-proc configureRawLayout[N: static int, P: static bool, B: object](
+proc configureRawLayout*[N: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, blockValue: var VecFragment[N, P, B],
     component: var B) =
   raw.layout = makeAoSTypeLayout[B](N)
@@ -187,7 +187,7 @@ proc configureRawLayout[N: static int, P: static bool, B: object](
   raw.blockDataOffset = (cast[uint](addr blockValue.data) -
     cast[uint](addr blockValue)).int
 
-proc configureSparseRawLayout[Slen: static int, P: static bool, B: object](
+proc configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, sparseValue: var SoAFragment[Slen, P, B],
     component: var B) =
   raw.sparseLayout = makeObjectTypeLayout(sparseValue.data, component, Slen)
@@ -195,7 +195,7 @@ proc configureSparseRawLayout[Slen: static int, P: static bool, B: object](
   raw.sparseDataOffset = (cast[uint](addr sparseValue.data) -
     cast[uint](addr sparseValue)).int
 
-proc configureSparseRawLayout[Slen: static int, P: static bool, B: object](
+proc configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, sparseValue: var VecFragment[Slen, P, B],
     component: var B) =
   raw.sparseLayout = makeAoSTypeLayout[B](Slen)

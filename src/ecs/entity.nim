@@ -19,10 +19,10 @@ type
 # ################################################################################################################################################## #
 
 # Retrieves component data from a `FragmentArray` using a raw `Entity`.
-template `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N,P,T,S,B], e: Entity):untyped = f[e.id]
+template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], e: Entity):untyped = f[e.id]
 
 # Sets component data in a `FragmentArray` for a raw `Entity`.
-proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f:var FragmentArray[N,P,T,S,B], e: Entity, v:B) =
+proc `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f:var FragmentArray[N,P,B,T,S], e: Entity, v:B) =
   f[e.id] = v
 
 # ################################################################################################################################################## #
