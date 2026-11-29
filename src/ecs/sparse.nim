@@ -4,14 +4,14 @@
 
 # Activates a set of components for a single sparse entity index.
 # This marks the entity as owning those components without allocating dense storage.
-proc activateComponentsSparse(table: var ECSWorld, i:int|uint32, components:openArray) =
+template activateComponentsSparse(table: var ECSWorld, i:int, components:openArray[int]) =
   for id in components:
     let entry = table.registry.entries[id]
     entry.raw.activateSparseBit(i.uint)
 
 # Activates components described by an archetype mask.
 # Uses bit iteration for fast traversal of active component IDs.
-proc activateComponentsSparse(table: var ECSWorld, i:int|uint32, components:ArchetypeMask) =
+template activateComponentsSparse(table: var ECSWorld, i:int, components:ArchetypeMask) =
   for m in components:
     var mask = m
     while mask != 0:
@@ -29,14 +29,14 @@ proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], compone
 
 # Deactivates a set of components for a single sparse entity index.
 # This does NOT reclaim entity IDs, only clears component ownership.
-proc deactivateComponentsSparse(table: var ECSWorld, i:int|uint, components:openArray[int]) =
+template deactivateComponentsSparse(table: var ECSWorld, i:int, components:openArray[int]) =
   for id in components:
     let entry = table.registry.entries[id]
     entry.raw.deactivateSparseBit(i.uint)
 
 # Deactivates components described by an archetype mask.
 # Uses bit iteration for fast traversal of active component IDs.
-proc deactivateComponentsSparse(table: var ECSWorld, i:int|uint, components:ArchetypeMask) =
+template deactivateComponentsSparse(table: var ECSWorld, i:int, components:ArchetypeMask) =
   for m in components:
     var mask = m
     while mask != 0:
@@ -132,13 +132,13 @@ proc allocateSparseEntities*(
 # Overrides component values from entity j into entity i
 # for all components present in the archetype mask.
 # Used during entity migration or structural transformations.
-proc overrideComponents(table: var ECSWorld, i,j:int|uint, components:ArchetypeMask) =
+proc overrideComponents(table: var ECSWorld, i,j:int, components:ArchetypeMask) =
   for m in components:
     var mask = m
     while mask != 0:
       let id = countTrailingZeroBits(mask)
       let entry = table.registry.entries[id]
-      entry.raw.overrideVals(i.uint32, j.makeID)
+      entry.raw.overrideVals(i.uint32, j.uint32)
       mask = mask and (mask - 1)
 
 # Batch deactivation of sparse components for multiple entity indices.
@@ -152,6 +152,6 @@ proc deactivateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], compo
 # The entity ID is recycled and all components are deactivated.
 proc deleteSparseRow(table: var ECSWorld, i:uint, components:openArray[int]) =
   table.free_list.add(i.uint32)
-  deactivateComponentsSparse(table, i, components)
+  deactivateComponentsSparse(table, i.int, components)
 
 
