@@ -1,5 +1,6 @@
-include "../../src/ecs/table.nim"
-import unittest
+import ../../src/ecs/registry
+import std/tables
+import ./test_support
 
 ############################################
 # TEST COMPONENT TYPE
@@ -46,14 +47,14 @@ suite "ComponentRegistry – core behavior":
     discard reg.registerComponent(Position)
 
     let entry = reg.getEntry(0)
-    check entry.rawPointer != nil
+    check entry.raw.rawPointer != nil
 
   test "Resize operation affects fragment array":
     var reg = newRegistry()
     discard reg.registerComponent(Position)
 
     let entry = reg.getEntry(0)
-    entry.resizeOp(entry.rawPointer, 2)
+    entry.raw.resize(2)
 
     let frag = getvalue[Position](entry)
     check frag.blocks.len == 2
@@ -63,18 +64,18 @@ suite "ComponentRegistry – core behavior":
     discard reg.registerComponent(Position)
 
     let entry = reg.getEntry(0)
-    entry.resizeOp(entry.rawPointer, 1)
-    entry.newBlockAtOp(entry.rawPointer, 0)
+    entry.raw.resize(1)
+    entry.raw.newBlockAt(0)
 
     let frag = getvalue[Position](entry)
-    check frag.blocks[0] != nil
+    check frag.blocks.contains(0)
 
   test "New block with offset":
     var reg = newRegistry()
     discard reg.registerComponent(Position)
 
     let entry = reg.getEntry(0)
-    entry.newBlockAtOp(entry.rawPointer, 0)
+    entry.raw.newBlockAt(0)
     
     let frag = getvalue[Position](entry)
     check frag.blocks.len == 1
@@ -84,13 +85,13 @@ suite "ComponentRegistry – core behavior":
     discard reg.registerComponent(Position)
 
     let entry = reg.getEntry(0)
-    entry.newBlockAtOp(entry.rawPointer, 0)
+    entry.raw.newBlockAt(0)
 
     var frag = getvalue[Position](entry)
     frag[0] = Position(x: 1, y: 1)
     frag[1] = Position(x: 9, y: 9)
 
-    entry.overrideValsOp(entry.rawPointer, 0, 1)
+    entry.raw.overrideVals(0, 1)
 
     let p = frag[0]
     check p.x == 9
@@ -109,8 +110,8 @@ suite "ComponentRegistry – core behavior":
     let posEntry = reg.getEntry(0)
     let velEntry = reg.getEntry(1)
 
-    posEntry.newBlockAtOp(posEntry.rawPointer, 0)
-    velEntry.newBlockAtOp(velEntry.rawPointer, 0)
+    posEntry.raw.newBlockAt(0)
+    velEntry.raw.newBlockAt(0)
 
     var posFrag = getvalue[Position](posEntry)
     var velFrag = getvalue[Velocity](velEntry)

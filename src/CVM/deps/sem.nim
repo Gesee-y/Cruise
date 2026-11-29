@@ -441,6 +441,11 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
       cache.resolveNode(n.args[1].args[1], inFunc = inFunc)
       cache.resolveNode(n.args[1].args[2], inFunc = inFunc)
     cache.resolveNode(n.args[2], inFunc = inFunc)
+    
+    # Can't fail since the structure is already valide, just there to satisfy nimony
+    try:
+      cache.liveness[n.args[0].args[0].args[0].name].dead = LineInfo(line: n.args[2][^1].info.line+1, col: 0)
+    except: discard
   of cnkTypeEqv:
     cache.equivalences[n.args[0].name] = n.args[1].name
   of cnkObjConstr:

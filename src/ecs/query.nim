@@ -2,6 +2,8 @@
 # ################################################################ QUERIES ######################################################################### #
 # ################################################################################################################################################## #
 
+import ./query_filter
+
 type
   QueryOp = enum
     qInclude
@@ -15,6 +17,18 @@ type
     id: int
     op: QueryOp
 
+  QueryExprKind* = enum
+    qeLeaf, qeModified, qeNot, qeAnd, qeOr, qeXor
+
+  QueryExpr* = ref object
+    case kind*: QueryExprKind
+    of qeLeaf, qeModified:
+      compId*: int
+    of qeNot:
+      child*: QueryExpr
+    of qeAnd, qeOr, qeXor:
+      left*, right*: QueryExpr
+
   QuerySignature*[T: tuple] = object
     ## The compiled representation of a query.
     ## It translates a list of component constraints into efficient bitmasks
@@ -26,6 +40,7 @@ type
     modified: seq[int]
     notModified: seq[int]
     filters:seq[QueryFilter]
+    expr*: nil QueryExpr
 
   DenseQueryResult* = object
     ## A cached result object for Dense queries.
@@ -54,61 +69,6 @@ type
 # ################################################################## MASK ITERATOR ################################################################# #
 # ################################################################################################################################################## #
 
-proc newQueryFilter*(size=4096): QueryFilter =
-  ## Build a new query filter, useful to add constraints to a query
-  var q: QueryFilter
-  new(q)
-  when HibitsetType is HiBitSet:
-    q.dLayer = newHiBitSet(size)
-    q.sLayer = newHiBitSet(size)
-  else:
-    q.dLayer = newSparseHiBitSet(size)
-    q.sLayer = newSparseHiBitSet(size)
-  return q
-
-proc `and`*(a, b: var QueryFilter): QueryFilter =
-  result = newQueryFilter()
-  result.dLayer = a.dLayer and b.dLayer
-  result.sLayer = a.sLayer and b.sLayer
-
-proc `or`*(a, b: var QueryFilter): QueryFilter =
-  result = newQueryFilter()
-  result.dLayer = a.dLayer or b.dLayer
-  result.sLayer = a.sLayer or b.sLayer
-
-proc `xor`*(a, b: var QueryFilter): QueryFilter =
-  result = newQueryFilter()
-  result.dLayer = a.dLayer xor b.dLayer
-  result.sLayer = a.sLayer xor b.sLayer
-
-proc `not`*(a: var QueryFilter): QueryFilter =
-  result.dLayer = not a.dLayer
-  result.sLayer = not a.sLayer
-
-proc dGet*(qf: QueryFilter, id: uint|int): bool =
-  ## Returns 1 if the ID is present in the dense filter, 0 otherwise
-  qf.dLayer.get(id.int)
-
-proc dSet*(qf: var QueryFilter, id: uint|int) =
-  ## Sets an ID in the dense filter
-  qf.dLayer.set(id.int)
-
-proc dUnset*(qf: var QueryFilter, id: uint) =
-  ## Unsets an ID from the dense filter
-  qf.dLayer.unset(id.int)
-
-proc sGet*(qf: QueryFilter, id: int | uint): bool =
-  ## Sparse membership check
-  qf.sLayer.get(id.int)
-
-proc sSet*(qf: var QueryFilter, id: int | uint) =
-  ## Insert into sparse filter
-  qf.sLayer.set(id.int)
-
-proc sUnset*(qf: var QueryFilter, id: int | uint) =
-  ## Remove from sparse filter
-  qf.sLayer.unset(id.int)
-
 iterator maskIter(it: uint): int =
   ## Low-level iterator to traverse set bits in an unsigned integer bitmask.
   ##
@@ -120,10 +80,10 @@ iterator maskIter(it: uint): int =
 
   var m = it
   while m != 0:
-    yield countTrailingZeroBits(m)
+    yield trailingZeroBits(m)
     m = m and (m-1)
 
-iterator maskIter(it: (HSlice[int,int],seq[uint|BitBlock])): int =
+iterator maskIter(it: (HSlice[int,int],seq[uint])): int =
   var current = 0
   var i = 0
   let S = sizeof(uint)*8
@@ -132,19 +92,27 @@ iterator maskIter(it: (HSlice[int,int],seq[uint|BitBlock])): int =
     var m = it[1][i]
 
     while m != 0:
-      current = i*S + countTrailingZeroBits(m)
+      current = i*S + trailingZeroBits(m)
       m = m and (m-1)
       if current > it[0].b: break
       yield current
 
     i += 1
 
-proc count*(it:DenseIterator|SparseIterator):int =
+proc count*(it: DenseIterator):int =
   var res = 0
   for i in it:
     res += 1
 
   return res
+
+proc count*(it: SparseIterator):int =
+  var res = 0
+  for i in it:
+    res += 1
+
+  return res
+
 
 iterator items*(it: DenseIterator): int =
   ## Iterate a `DenseIterator` obtained from a query
@@ -155,7 +123,7 @@ iterator items*(it: DenseIterator): int =
     for i in (it.r, it.m).maskIter:
       yield i
   else:
-    for i in it.r:
+    for i in it.r.a..it.r.b:
       yield i
 
 iterator items*(it: SparseIterator): int =
@@ -170,7 +138,7 @@ iterator items*(it: SparseIterator): int =
 # ################################################################## QUERY BUILDER ################################################################# #
 # ################################################################################################################################################## #
 
-proc buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryComponent]): QuerySignature[T] =
+func buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryComponent]): QuerySignature[T] =
   ## Constructs a `QuerySignature` from a list of component constraints.
   ##
   ## This function calculates the aggregate `includeMask` and `excludeMask` from the
@@ -182,6 +150,7 @@ proc buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryCompone
   ## param: components: A sequence of `QueryComponent` objects defining the filter.
   ## return: A fully constructed `QuerySignature`.
 
+  result = default(QuerySignature[T])
   result.components = components
 
   for comp in components:
@@ -207,7 +176,7 @@ proc buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryCompone
         # If you need the entity to exist to be checked for modification:
         result.includeMask[layer] = result.includeMask[layer] or (1.uint shl bitPos)
 
-template addFilter*(qs: var QuerySignature, qf:QueryFilter) =
+template addFilter*[T: tuple](qs: var QuerySignature[T], qf:QueryFilter) =
   ## Adds a new filter to the query
   qs.filters.add(qf)
 
@@ -215,74 +184,107 @@ template clear*(qf: QueryFilter) =
   qf.dLayer.clear()
   qf.sLayer.clear()
 
-proc matchesArchetype[T](sig: QuerySignature[T], arch: ArchetypeMask): bool {.inline.} =
-  arch.matches(sig.includeMask, sig.excludeMask)
+func evalArchetype(e: QueryExpr, arch: ArchetypeMask): bool =
+  case e.kind
+  of qeLeaf, qeModified:
+    arch.hasComponent(e.compId)
+  of qeNot:
+    if e.child.kind == qeModified:
+      arch.hasComponent(e.child.compId)
+    else:
+      not evalArchetype(e.child, arch)
+  of qeAnd:
+    evalArchetype(e.left, arch) and evalArchetype(e.right, arch)
+  of qeOr:
+    evalArchetype(e.left, arch) or evalArchetype(e.right, arch)
+  of qeXor:
+    evalArchetype(e.left, arch) != evalArchetype(e.right, arch)
+
+func matchesArchetype[T: tuple](sig: QuerySignature[T], arch: ArchetypeMask): bool {.inline.} =
+  let expr = sig.expr
+  if expr == nil:
+    arch.matches(sig.includeMask, sig.excludeMask)
+  else:
+    evalArchetype(expr, arch)
 
 # ################################################################################################################################################## #
 # ################################################################## DENSE QUERIES ################################################################# #
 # ################################################################################################################################################## #
 
-iterator denseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, DenseIterator) =
+iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, DenseIterator) =
   ## Iterate through all partitions that match the query signature
   ## Returns block index and range for each matching zone
 
-  let mlen = sig.modified.len
-  let nmlen = sig.notModified.len
-  let maskCount = ((DEFAULT_BLK_SIZE-1) shr L0_SHIFT) + 1
-  var res = newSeq[BitBlock](maskCount)
+  {.cast(noSideEffect).}:
+    let mlen = sig.modified.len
+    let nmlen = sig.notModified.len
+    let maskCount = ((DEFAULT_BLK_SIZE-1) shr L0_SHIFT) + 1
+    var res = newSeq[BitBlock](maskCount)
 
-  let key: QueryKey = (sig.includeMask, sig.excludeMask)
-  if not world.queryCache.hasKey(key):
-    world.queryCache[key] = QueryCacheEntry(version: 0)
+    var matchedArchs: seq[uint16] = @[]
+    if sig.expr == nil:
+      let key: QueryKey = (sig.includeMask, sig.excludeMask)
+      if not world.queryCache.hasKey(key):
+        world.queryCache[key] = QueryCacheEntry(version: 0)
 
-  var cacheEntry = addr world.queryCache[key]
+      try:
+        var cacheEntry = addr world.queryCache[key]
 
-  if cacheEntry.version < world.archGraph.version:
-    for archNode in world.archGraph.archetypes:
-      let i = archNode.id
-      if matchesArchetype(sig, archNode.mask) and not (i in cacheEntry.archs):
-        cacheEntry.archs.add(i)
-    cacheEntry.version = world.archGraph.nodes.len
+        if cacheEntry.version < world.archGraph.version:
+          for archNode in world.archGraph.archetypes:
+            let i = archNode.id
+            if matchesArchetype(sig, archNode.mask) and not (i in cacheEntry.archs):
+              cacheEntry.archs.add(i)
+          cacheEntry.version = world.archGraph.version
 
-  for archID in cacheEntry.archs:
-    if not world.archGraph.nodes[archID].partition.isNil:
-      for zone in world.archGraph.nodes[archID].partition.zones:
-        block inner:
-          var masked = false
+        matchedArchs = cacheEntry.archs
+      except: discard
+    else:
+      for archNode in world.archGraph.archetypes:
+        if matchesArchetype(sig, archNode.mask):
+          matchedArchs.add(archNode.id)
 
-          # Reset mask to all-1s for each zone
-          for k in 0..<maskCount:
-            res[k] = 0'u - 1
+    for archID in matchedArchs:
+      let part = world.archGraph.nodes[archID].partition
+      if part != nil:
+        for zi in 0 ..< part.zones.len:
+          let zone = part.zones[zi]
+          block inner:
+            var masked = false
 
-          for i in 0..<max(mlen, nmlen):
-            masked = true
-            if i < mlen:
-              let entry = world.registry.entries[sig.modified[i]]
-              let incl = entry.getChangeMaskOp(entry.rawPointer).dLayer
-              if incl.getL1(zone.block_idx) == 0: break inner
-              for j in 0..<maskCount:
-                res[j] = res[j] and incl.getL0(zone.block_idx*sizeof(uint)*8 + j)
+            # Reset mask to all-1s for each zone
+            for k in 0..<maskCount:
+              res[k] = 0'u - 1
 
-            if i < nmlen:
-              let entry = world.registry.entries[sig.notModified[i]]
-              let excl = entry.getChangeMaskOp(entry.rawPointer).dLayer
-              if not excl.getL1(zone.block_idx) == 0: break inner
-              for j in 0..<maskCount:
-                res[j] = res[j] and not excl.getL0(zone.block_idx*sizeof(uint)*8 + j)
+            for i in 0..<max(mlen, nmlen):
+              masked = true
+              if i < mlen:
+                let entry = world.registry.entries[sig.modified[i]]
+                let incl = entry.raw.getChangeMask().dLayer
+                if incl.getL1(zone.block_idx) == 0: break inner
+                for j in 0..<maskCount:
+                  res[j] = res[j] and incl.getL0(zone.block_idx*sizeof(uint)*8 + j)
 
-          for qf in sig.filters:
-            masked = true
-            if qf.dLayer.getL1(zone.block_idx) == 0: break inner
-            for i in 0..<maskCount:
-              res[i] = res[i] and qf.dLayer.getL0(zone.block_idx*sizeof(uint)*8 + i)
+              if i < nmlen:
+                let entry = world.registry.entries[sig.notModified[i]]
+                let excl = entry.raw.getChangeMask().dLayer
+                if not excl.getL1(zone.block_idx) == 0: break inner
+                for j in 0..<maskCount:
+                  res[j] = res[j] and not excl.getL0(zone.block_idx*sizeof(uint)*8 + j)
 
-          if masked:
-            yield (zone.block_idx, DenseIterator(masked:true, r:zone.r.s..<zone.r.e, m: res))
-          else:
-            yield (zone.block_idx, DenseIterator(masked:false, r:zone.r.s..<zone.r.e))
+            for qf in sig.filters:
+              masked = true
+              if qf.dLayer.getL1(zone.block_idx) == 0: break inner
+              for i in 0..<maskCount:
+                res[i] = res[i] and qf.dLayer.getL0(zone.block_idx*sizeof(uint)*8 + i)
+
+            if masked:
+              yield (zone.block_idx, DenseIterator(masked:true, r:zone.r.s..<zone.r.e, m: res))
+            else:
+              yield (zone.block_idx, DenseIterator(masked:false, r:zone.r.s..<zone.r.e))
 
 
-proc denseQueryCache*[T](world: ECSWorld, sig: QuerySignature[T]): DenseQueryResult =
+proc denseQueryCache*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): DenseQueryResult =
   ## Computes and caches the result of a Dense query.
   ##
   ## Useful if you need to iterate over the results multiple times, as it avoids
@@ -306,7 +308,7 @@ proc denseQueryCache*[T](world: ECSWorld, sig: QuerySignature[T]): DenseQueryRes
     cacheEntry.version = world.archGraph.nodes.len
 
   for id in cacheEntry.archs:
-    if not world.archGraph.nodes[id].partition.isNil:
+    if world.archGraph.nodes[id].partition != nil:
       result.part.add(world.archGraph.nodes[id].partition)
 
 iterator items*(qr:DenseQueryResult):(int, HSlice[int, int]) =
@@ -317,18 +319,20 @@ iterator items*(qr:DenseQueryResult):(int, HSlice[int, int]) =
   ##         - `int`: The Block Index.
   ##         - `HSlice[int, int]`: The range of entity indices.
 
-  for partition in qr.part:
-    for zone in partition.zones:
+  for pi in 0 ..< qr.part.len:
+    let partition = qr.part[pi]
+    for zi in 0 ..< partition.zones.len:
+      let zone = partition.zones[zi]
       yield (zone.block_idx, zone.r.s..<zone.r.e)
 
-proc denseQueryCount*[T](world: ECSWorld, sig: QuerySignature[T]): int =
+proc denseQueryCount*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): int =
   ## Count total entities matching the dense query
   result = 0
 
   for bid, r in world.denseQuery(sig):
     result += r.count
 
-template fastExecute*(world: ECSWorld, sig: QuerySignature, bid, startIdx, endIdx, body: untyped) =
+template fastExecute*[T: tuple](world: ECSWorld, sig: QuerySignature[T], bid, startIdx, endIdx, body: untyped) =
   ## Template for raw, SIMD-friendly SoA iteration.
   ## Exposes `bid` (block index), `startIdx`, and `endIdx`.
   ## Use this to iterate directly over native arrays like:
@@ -349,45 +353,105 @@ template fastExecute*(world: ECSWorld, sig: QuerySignature, bid, startIdx, endId
 # ################################################################## SPARSE QUERIES ################################################################ #
 # ################################################################################################################################################## #
 
-iterator sparseQuery*[T](world: ECSWorld, sig: QuerySignature[T]): (int, SparseIterator) =
+proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
+  case e.kind
+  of qeLeaf:
+    if e.compId < world.registry.entries.len:
+      result = world.registry.entries[e.compId].raw.getSparseMask()[]
+    else:
+      result = newHiBitSet()
+  of qeModified:
+    if e.compId < world.registry.entries.len:
+      let raw = world.registry.entries[e.compId].raw
+      result = raw.getSparseMask()[]
+      var sLayer = raw.getChangeMask().sLayer
+      result.andi sLayer
+    else:
+      result = newHiBitSet()
+  of qeAnd:
+    if e.right.kind == qeNot:
+      result = evalSparseMask(world, e.left)
+      var r = evalSparseMask(world, e.right.child)
+      result.andNoti(r)
+    elif e.left.kind == qeNot:
+      result = evalSparseMask(world, e.right)
+      var l = evalSparseMask(world, e.left.child)
+      result.andNoti(l)
+    else:
+      result = evalSparseMask(world, e.left)
+      var r = evalSparseMask(world, e.right)
+      result.andi(r)
+  of qeOr:
+    result = evalSparseMask(world, e.left)
+    var r = evalSparseMask(world, e.right)
+    result.ori(r)
+  of qeXor:
+    var l = evalSparseMask(world, e.left)
+    var r = evalSparseMask(world, e.right)
+    result = l xor r
+  of qeNot:
+    if e.child.kind == qeModified:
+      let cid = e.child.compId
+      if cid < world.registry.entries.len:
+        let raw = world.registry.entries[cid].raw
+        result = raw.getSparseMask()[]
+        var sLayer = raw.getChangeMask().sLayer
+        result.andNoti(sLayer)
+      else:
+        result = newHiBitSet()
+    else:
+      result = newHiBitSet()
+
+iterator sparseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, SparseIterator) =
   ## Iterate through sparse entities matching the query
   ## Returns chunk index and mask iterator for each matching chunk
+  {.cast(noSideEffect).}:
+    let expr = sig.expr
+    if expr != nil:
+      var res = evalSparseMask(world, expr)
+      for qf in sig.filters:
+        var qfLayer = qf.sLayer
+        res.andi qfLayer
+      for chunkIdx in res.blkIter:
+        yield (chunkIdx, SparseIterator(m: res.getL0(chunkIdx)))
+    else:
+      var includeIds: seq[int] = @[]
+      var excludeIds: seq[int] = @[]
 
-  var includeIds: seq[int]
-  var excludeIds: seq[int]
+      for comp in sig.components:
+        case comp.op
+        of qInclude, qModified, qNotModified: includeIds.add(comp.id)
+        of qExclude: excludeIds.add(comp.id)
 
-  for comp in sig.components:
-    case comp.op
-    of qInclude, qModified, qNotModified: includeIds.add(comp.id)
-    of qExclude: excludeIds.add(comp.id)
+      if includeIds.len > 0:
+        # Iterate through chunks with entities
+        let entry = world.registry.entries[includeIds[0]]
+        var res = entry.raw.getSparseMask()[]
 
-  if includeIds.len > 0:
-    # Iterate through chunks with entities
-    let S = sizeof(uint)*8
-    let entry = world.registry.entries[includeIds[0]]
-    var res = entry.getSparseMaskOp(entry.rawPointer)
+        for compId in includeIds[1..^1]:
+          let entry = world.registry.entries[compId]
+          res.andi entry.raw.getSparseMask()[]
 
-    for compId in includeIds[1..^1]:
-      let entry = world.registry.entries[compId]
-      res.andi entry.getSparseMaskOp(entry.rawPointer)
+        for compId in excludeIds:
+          let entry = world.registry.entries[compId]
+          res.andNoti(entry.raw.getSparseMask()[])
 
-    for compId in excludeIds:
-      let entry = world.registry.entries[compId]
-      res.andNoti(entry.getSparseMaskOp(entry.rawPointer))
+        for compId in sig.modified:
+          let entry = world.registry.entries[compId]
+          var sLayer = entry.raw.getChangeMask().sLayer
+          res.andi sLayer
 
-    for compId in sig.modified:
-      let entry = world.registry.entries[compId]
-      res.andi entry.getChangeMaskop(entry.rawPointer).sLayer
+        for compId in sig.notModified:
+          let entry = world.registry.entries[compId]
+          var sLayer = entry.raw.getChangeMask().sLayer
+          res.andNoti(sLayer)
 
-    for compId in sig.notModified:
-      let entry = world.registry.entries[compId]
-      res.andNoti(entry.getChangeMaskOp(entry.rawPointer).sLayer)
+        for qf in sig.filters:
+          var qfLayer = qf.sLayer
+          res.andi qfLayer
 
-    for qf in sig.filters:
-      res.andi qf.sLayer
-
-    for chunkIdx in res.blkIter:
-      yield (chunkIdx, SparseIterator(m:res.getL0(chunkIdx)))
+        for chunkIdx in res.blkIter:
+          yield (chunkIdx, SparseIterator(m:res.getL0(chunkIdx)))
 
 iterator items*(sr:sparseQueryResult):(int, uint) =
   ## Iterator for the cached `sparseQueryResult`.
@@ -403,14 +467,14 @@ iterator items*(sr:sparseQueryResult):(int, uint) =
     var m = sr.rmask[i]
 
     while m != 0:
-      let chunkIdx = i*S + countTrailingZeroBits(m)
+      let chunkIdx = i*S + trailingZeroBits(m)
       var chunkMask = sr.chunks[c]
       m = m and (m-1)
 
       yield (chunkIdx, chunkMask)
       c += 1
 
-proc sparseQueryCount*[T](world: ECSWorld, sig: QuerySignature[T]): int =
+proc sparseQueryCount*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): int =
   ## Count total entities matching the sparse query
   result = 0
 
@@ -440,240 +504,48 @@ proc notModifiedComp*(componentId: int): QueryComponent =
   ## Creates a `QueryComponent` that requires a component to be not modified.
   QueryComponent(id: componentId, op: qNotModified)
 
-proc processQueryExpr*(world, expr: NimNode): (NimNode, NimNode) =
-  var components = newNimNode(nnkBracket)
-  var componentTypes = newNimNode(nnkTupleConstr)
+func hasBranchingOp(e: QueryExpr): bool =
+  case e.kind
+  of qeOr, qeXor: true
+  of qeNot: hasBranchingOp(e.child)
+  of qeAnd: hasBranchingOp(e.left) or hasBranchingOp(e.right)
+  of qeLeaf, qeModified: false
 
-  proc processExpr(world: NimNode, node: NimNode) =
-    case node.kind
-      of nnkInfix:
-        if (node[0].kind == nnkOpenSymChoice and node[0][1].strVal == "and") or node[0].strVal == "and":
-          # Recursively process left and right operands of 'and'
-          processExpr(world, node[1])
-          processExpr(world, node[2])
-        else:
-          error("Unsupported operator in query: " & node[0].strVal)
+func flattenSimpleExpr(e: QueryExpr, comps: var seq[QueryComponent]) =
+  {.cast(noSideEffect).}:
+    case e.kind
+    of qeLeaf:
+      comps.add(includeComp(e.compId))
+    of qeModified:
+      comps.add(modifiedComp(e.compId))
+    of qeNot:
+      if e.child.kind == qeLeaf:
+        comps.add(excludeComp(e.child.compId))
+      elif e.child.kind == qeModified:
+        comps.add(notModifiedComp(e.child.compId))
+    of qeAnd:
+      flattenSimpleExpr(e.left, comps)
+      flattenSimpleExpr(e.right, comps)
+    of qeOr, qeXor:
+      discard
 
-      of nnkPrefix:
-        if (node[0].kind == nnkOpenSymChoice and node[0][1].strVal == "and") or node[0].strVal == "not":
-          let operand = node[1]
-
-          # Check if the operand is Modified[Type]
-          if operand.kind == nnkBracketExpr and operand[0].eqIdent("Modified"):
-            # not Modified[Type]
-            let compNode = operand[1] # The Type inside []
-            components.add(quote("@") do:
-              notModifiedComp(toComponentIdDyn(`@compNode`))
-            )
-          elif operand.kind in {nnkIdent, nnkSym}:
-            # not Type
-            components.add(quote("@") do:
-              excludeComp(toComponentIdDyn(`@operand`))
-            )
-          else:
-            error("Unsupported operand for 'not': " & $operand.kind)
-        else:
-          error("Unsupported prefix operator in query: " & node[0].strVal)
-
-      of nnkBracketExpr:
-        # Check for Modified[Type]
-        if node[0].eqIdent("Modified"):
-          let compNode = node[1] # The Type inside []
-          components.add(quote("@") do:
-            modifiedComp(toComponentIdDyn(`@compNode`))
-          )
-        else:
-          if isComponentType(node): componentTypes.add(node)
-          components.add(quote("@") do:
-            includeComp(toComponentIdDyn(`@node`))
-          )
-
-      of nnkIdent, nnkSym:
-        # Process a raw type identifier (Implies 'include')
-        if isComponentType(node): componentTypes.add(node)
-        components.add(quote("@") do:
-          includeComp(toComponentIdDyn(`@node`))
-        )
-
-      of nnkIntLit:
-        components.add(quote("@") do:
-          includeComp(toComponentIdDyn(`@node`))
-        )
-
-      of nnkCall:
-        components.add(quote("@") do:
-          includeComp(`@node`)
-        )
-
-      else:
-        error("Unsupported node kind in query: " & $node.kind)
-
-  processExpr(world, expr)
-
-  (componentTypes, components)
-
-macro query*(world: untyped, expr: untyped): untyped =
-  ## Macro for Domain Specific Language (DSL) query syntax.
-  ##
-  ## Allows writing queries using `and`, `not`, and `Modified[]` operators, e.g.:
-  ## `query(world, Position and Modified[Velocity] and not Dead)`
-  ##
-  ## The macro parses the Abstract Syntax Tree (AST) of the expression and converts
-  ## the identifiers (types) into their Component IDs using the world's registry.
-  ##
-  ## param: world: The `ECSWorld` instance.
-  ## param: expr: The query expression (e.g., `Pos and Modified[Vel]`).
-  ## return: A `QuerySignature` ready for use in query functions.
-  ##
-  ## Example:
-  ## ```nim
-  ## let sig = world.query(Position and Velocity and not Tag)
-  let (componentTypes, componentsSeq) = processQueryExpr(world, expr)
-
-  # Return the call to buildQuerySignature
-  result = quote do:
-    buildQuerySignature[`componentTypes`](`world`, @`componentsSeq`)
-
-var ITERATOR_REGISTRY {.compileTime.} = initTable[int, NimNode]()
-var ITERATOR_SREGISTRY {.compileTime.} = initTable[int, NimNode]()
-
-macro executeDQuery*(w: ECSWorld, q: QuerySignature): untyped =
-  let qtype = q.getTypeInst()
-  let Ty = qtype[1]
-  let id = Ty.repr.hash().int
-  var iter = newNimNode(nnkEmpty)
-
-  if id in ITERATOR_REGISTRY:
-    iter = ITERATOR_REGISTRY[id]
-    return quote do:
-      `w`.`iter`(`q`)
+func buildQuerySignature*(world: ECSWorld, expr: QueryExpr): QuerySignature[tuple[]] =
+  result = default(QuerySignature[tuple[]])
+  if not hasBranchingOp(expr):
+    var comps: seq[QueryComponent] = @[]
+    flattenSimpleExpr(expr, comps)
+    result = buildQuerySignature[tuple[]](world, comps)
   else:
-    let iterName = ident("queryIter_" & $id)
-    let bid = ident("bid")
-    let eid = ident("eid")
-    let r = ident("r")
-    let wsymb = ident("wsymb")
-    let qsymb = ident("qsymb")
-    var returnType = newNimNode(nnkTupleConstr)
-    var returnData = newNimNode(nnkTupleConstr)
-    var getComp = newStmtList()
-    var symbs: seq[NimNode]
-    var blks = newStmtList()
-    var sparses: seq[NimNode]
+    result.expr = expr
 
-    returnType.add(ident"int")
-    returnType.add(ident"DenseIterator")
+proc queryExpr*(id: int): QueryExpr =
+  QueryExpr(kind: qeLeaf, compId: id)
 
-    returnData.add(bid)
-    returnData.add(r)
+proc query*(world: ECSWorld, expr: QueryExpr): QuerySignature[tuple[]] =
+  buildQuerySignature(world, expr)
 
-    var cnt = 0
-    for c in Ty:
-      let comp = ident(c.strVal)
-      let sym = ident("f" & $cnt)
-      let bsym = ident("blk" & $cnt)
-      let cid = getComponentIdFromRegistry(comp)
-      let layId = COMPONENT_TO_LAYOUT[cid].repr.hash.int
-      let layoutProc = ID_TO_LAYOUT[layId].getTypeProc
-      symbs.add(sym)
-      returnType.add(quote do:
-        ref `layoutProc`(`comp`)
-      )
-
-      getComp.add(quote do:
-        var `sym` = `wsymb`.get(`comp`)
-      )
-      blks.add(quote do:
-        var `bsym` = `sym`.blocks[`bid`]
-      )
-      returnData.add(bsym)
-      cnt += 1
-
-    var iterBody = quote do:
-      iterator `iterName`(`wsymb`: ECSWorld, `qsymb`: `qtype`): `returnType` =
-        `getComp`
-
-        for (`bid`, `r`) in `wsymb`.denseQuery(`qsymb`):
-          `blks`
-          yield `returnData`
-
-    ITERATOR_REGISTRY[id] = iterName
-
-    return quote do:
-      `iterBody`
-      `w`.`iterName`(`q`)
-
-macro executeSQuery*(w: ECSWorld, q: QuerySignature): untyped =
-  let qtype = q.getTypeInst()
-  let Ty = qtype[1]
-  let id = Ty.repr.hash().int
-  var iter = newNimNode(nnkEmpty)
-
-  if id in ITERATOR_SREGISTRY:
-    iter = ITERATOR_SREGISTRY[id]
-    return quote do:
-      `w`.`iter`(`q`)
-  else:
-    let iterName = ident("querySIter_" & $id)
-    let bid = ident("bid")
-    let eid = ident("eid")
-    let r = ident("r")
-    let wsymb = ident("wsymb")
-    let qsymb = ident("qsymb")
-    var returnType = newNimNode(nnkTupleConstr)
-    var returnData = newNimNode(nnkTupleConstr)
-    var getComp = newStmtList()
-    var symbs: seq[NimNode]
-    var sparses = newStmtList()
-
-    returnType.add(ident"int")
-    returnType.add(ident"SparseIterator")
-
-    returnData.add(bid)
-    returnData.add(r)
-
-    var cnt = 0
-    for c in Ty:
-      let comp = ident(c.strVal)
-      let sym = ident("f" & $cnt)
-      let bsym = ident("blk" & $cnt)
-      let sid = ident("sid" & $cnt)
-      let cid = getComponentIdFromRegistry(comp)
-      let layId = COMPONENT_TO_LAYOUT[cid].repr.hash.int
-      let layoutProc = ID_TO_LAYOUT[layId].getTypeProc
-      symbs.add(sym)
-      returnType.add(quote do:
-        ptr `layoutProc`(`comp`, sizeof(uint)*8)
-      )
-
-      getComp.add(quote do:
-        var `sym` = `wsymb`.get(`comp`)
-      )
-      sparses.add(quote do:
-          let `sid` = `sym`.toSparse[`bid`]-1
-          var `bsym` = `sym`.sparse[`sid`]
-        )
-
-      var addrSym = newNimNode(nnkCommand)
-      addrSym.add(ident"addr")
-      addrSym.add(bsym)
-      returnData.add(addrSym)
-
-      cnt += 1
-
-    var iterBody = quote do:
-      iterator `iterName`(`wsymb`: ECSWorld, `qsymb`: `qtype`): `returnType` =
-        `getComp`
-
-        for (`bid`, `r`) in `wsymb`.sparseQuery(`qsymb`):
-          `sparses`
-          yield `returnData`
-
-    ITERATOR_SREGISTRY[id] = iterName
-
-    return quote do:
-      `iterBody`
-      `w`.`iterName`(`q`)
+proc query*(world: ECSWorld, compId: int): QuerySignature[tuple[]] =
+  buildQuerySignature(world, queryExpr(compId))
 
 # ################################################################################################################################### #
 # ###################################################### Query and Entity ########################################################### #
@@ -702,3 +574,56 @@ proc unset*(qf: var QueryFilter, d: DenseHandle) =
 proc unset*(qf: var QueryFilter, s: SparseHandle) =
   ## Remove sparse handle from query filter
   qf.sUnset(s.id)
+
+# ################################################################################################################################### #
+# ###################################################### Typed QueryExpr API ######################################################## #
+# ################################################################################################################################### #
+
+proc modified*(id: int): QueryExpr =
+  QueryExpr(kind: qeModified, compId: id)
+
+proc `not`*(a: QueryExpr): QueryExpr =
+  QueryExpr(kind: qeNot, child: a)
+
+proc `and`*(a, b: QueryExpr): QueryExpr =
+  QueryExpr(kind: qeAnd, left: a, right: b)
+
+proc `and`*(a: QueryExpr, b: int): QueryExpr =
+  a and queryExpr(b)
+
+proc `and`*(a: int, b: QueryExpr): QueryExpr =
+  queryExpr(a) and b
+
+proc `or`*(a, b: QueryExpr): QueryExpr =
+  QueryExpr(kind: qeOr, left: a, right: b)
+
+proc `or`*(a: QueryExpr, b: int): QueryExpr =
+  a or queryExpr(b)
+
+proc `or`*(a: int, b: QueryExpr): QueryExpr =
+  queryExpr(a) or b
+
+proc `xor`*(a, b: QueryExpr): QueryExpr =
+  QueryExpr(kind: qeXor, left: a, right: b)
+
+proc `xor`*(a: QueryExpr, b: int): QueryExpr =
+  a xor queryExpr(b)
+
+proc `xor`*(a: int, b: QueryExpr): QueryExpr =
+  queryExpr(a) xor b
+
+iterator denseQuery*(world: ECSWorld, expr: QueryExpr): (int, DenseIterator) =
+  let sig = world.buildQuerySignature(expr)
+  for bid, it in world.denseQuery(sig):
+    yield (bid, it)
+
+iterator sparseQuery*(world: ECSWorld, expr: QueryExpr): (int, SparseIterator) =
+  let sig = world.buildQuerySignature(expr)
+  for cid, it in world.sparseQuery(sig):
+    yield (cid, it)
+
+proc denseQueryCount*(world: ECSWorld, expr: QueryExpr): int =
+  world.denseQueryCount(world.buildQuerySignature(expr))
+
+proc sparseQueryCount*(world: ECSWorld, expr: QueryExpr): int =
+  world.sparseQueryCount(world.buildQuerySignature(expr))

@@ -185,6 +185,14 @@ void main() {
             for (uint i = 0u; i < count; ++i) cvmMem[d + int(i)] = uint(int(cvmMem[d + int(i)]) / int(cvmMem[s + int(i)]));
             break;
         }
+        case 5: { // vocMod
+            dst += $registerBase;
+            src += $registerBase;
+            uint a = readScalarUnsigned(mem, dst, size);
+            uint b = readScalarUnsigned(mem, src, size);
+            if (b != 0) writeScalar(dst, a % b, size);
+            break;
+        }
         case 6u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
@@ -213,6 +221,49 @@ void main() {
             for (uint i = 0u; i < count; ++i) writeFloatWord(uint(d) + i, readFloatWord(uint(d) + i) / readFloatWord(uint(s) + i));
             break;
         }
+
+        case 11: { // vocAnd
+            dst += $registerBase;
+            src += $registerBase;
+        
+            uint a = readScalarUnsigned(mem, dst, size);
+            uint b = readScalarUnsigned(mem, src, size);
+                writeScalar(dst, a & b, size);
+            }
+            break;
+        }
+
+        case 12: { // vocOr
+            dst += $registerBase;
+            src += $registerBase;
+        
+            uint a = readScalarUnsigned(mem, dst, size);
+            uint b = readScalarUnsigned(mem, src, size);
+                writeScalar(dst, a | b, size);
+            }
+            break;
+        }
+
+        case 13: { // vocNot
+            dst += $registerBase;
+            src += $registerBase;
+        
+            uint b = readScalarUnsigned(mem, src, size);
+            writeScalar(dst, ~b, size);
+            break;
+        }
+
+        case 14: { // vocXor
+            dst += $registerBase;
+            src += $registerBase;
+        
+            uint a = readScalarUnsigned(mem, dst, size);
+            uint b = readScalarUnsigned(mem, src, size);
+            writeMemInt(dst, a ^ b, size);
+            
+            break;
+        }
+
         case 143u: { dst += $registerBase; src += $registerBase; writeScalar(dst, readScalarUnsigned(src, 4u), 4u); break; } // i32 -> u32
         case 144u: { dst += $registerBase; src += $registerBase; writeFloat(dst, float(readScalarSigned(src, 4u))); break; } // i32 -> f32
         case 145u: { dst += $registerBase; src += $registerBase; writeScalar(dst, uint(readScalarSigned(src, 4u) != 0), 1u); break; } // i32 -> bool

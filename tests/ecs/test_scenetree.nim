@@ -1,4 +1,4 @@
-import std/[unittest]
+import ./test_support
 import "../../src/ecs/table.nim"
 include "../../src/ecs/plugins/scenetree.nim"
 
@@ -14,7 +14,7 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
     var tree = initSceneTree(r)
     world.setUp(tree)
 
@@ -25,8 +25,8 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    let a = world.createEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    let a = world.createDenseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)
@@ -39,8 +39,8 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    let s = world.createSparseEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    let s = world.createSparseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)
@@ -53,9 +53,9 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    let a = world.createEntity(Position)
-    let b = world.createEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    let a = world.createDenseEntity((Position(x: 0, y: 0),))
+    let b = world.createDenseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)
@@ -71,15 +71,15 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    let a = world.createEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    let a = world.createDenseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)
     tree.addChild(a)
 
     let old = a.wid
-    let b = world.createEntity(Position)
+    let b = world.createDenseEntity((Position(x: 0, y: 0),))
 
     tree.overrideNodes(old.uint, b.wid.uint)
 
@@ -91,8 +91,8 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    let a = world.createEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    let a = world.createDenseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)
@@ -100,7 +100,7 @@ suite "SceneTree extended torture":
 
     world.deleteEntity(a)
 
-    let b = world.createEntity(Position)
+    let b = world.createDenseEntity((Position(x: 0, y: 0),))
     tree.addChild(b)
 
     let root = tree.getRoot
@@ -110,8 +110,8 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     let pid = world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    var s = world.createSparseEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    var s = world.createSparseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)
@@ -126,8 +126,8 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    var a = world.createEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    var a = world.createDenseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)
@@ -143,9 +143,9 @@ suite "SceneTree extended torture":
     var world = newECSWorld()
     discard world.registerComponent(Position)
 
-    let r = world.createEntity(Position)
-    let a = world.createEntity(Position)
-    let b = world.createEntity(Position)
+    let r = world.createDenseEntity((Position(x: 0, y: 0),))
+    let a = world.createDenseEntity((Position(x: 0, y: 0),))
+    let b = world.createDenseEntity((Position(x: 0, y: 0),))
 
     var tree = initSceneTree(r)
     world.setUp(tree)

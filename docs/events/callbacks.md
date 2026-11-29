@@ -1,24 +1,27 @@
-# Observer pattern: Why your callbacks aren't thread-safe
+# The Observer Pattern Was Built for One Thread: Why Your Callbacks Aren't Safe
 
 The observer pattern is one of the most popular design patterns in the world. Anyone who has encountered Javascript events knows what they are.
 Listed amongs the mighty patterns of the GoF book *Design patterns: Elements of Reusable Object-Oriented Software*, his purpose is to part of a program to react to changes without having to poll everytime to know if anything happened.
 
 ## Overview
 
-Conceptually the pattern just look like this:
+Conceptually, the pattern looks like this:
 
-We have an **Observer** object, which, as his name suggest it, *observe* a **Subject** object, and when the subject decide to emit a notification, the observers receive it and execute accordingly.
+We have an **Observer** object which, as its name suggests, *observes* a **Subject** object. When the subject decides to emit a notification, the observers receive it and react accordingly.
 
-This is the same as when you subscribe to a newsletter, you, whethever you like it or not, observe the newsletter and each time they notify you something, you act accordingly (maybe by reading it or ignoring it)
+This is the same as when you subscribe to a newsletter, you, whethever you like it or not, observe the newsletter and each time they notify you something, you act accordingly (maybe by reading it or ignoring it).
 
-So we end up with something like this:
+In code, we end up with something like this:
 
 ```nim
 type
+  Observer = proc()
+
   Subject = object
     observers: seq[Observer]
 
-  Observer = proc()
+proc subscribe(s: var Subject, o: Observer) =
+  s.observers.add(o)
 
 proc notify(s: Subject) =
   for observer in s.observers:
@@ -26,12 +29,12 @@ proc notify(s: Subject) =
 ```
 
 Looking at this the pattern seems simple and with multiple benefits, you can add observers to the subject without tight coupling between them, easily add behaviors and more.
+
 So on paper this looks perfect, right ?
 
-## Observer pattern is still coupling
+## The observer pattern is still coupling
 
-Conceptually, the observer patterns purpose to allows us to decouple how core (the subject) from behaviors (observers) but still miss something.
-Let's take a simple example.
+The purpose of the pattern is to decouple the core logic (the subject) from the behaviors that depend on it (the observers). But it still misses something. Let's look at a simple example.
 
 Assume you have some simple command app like this:
 
@@ -45,8 +48,9 @@ Now you want that each time the user do a given action, a commands should be add
 So you would have something like
 
 ```nim
+var cmdService = CommandService()
 var onAction = Subject()
-onAction.observer.add(proc() = inc cmdService.command)
+onAction.subscribe(proc() = inc cmdService.commands)
 ```
 
 Wait wait wait, did you just saw what happened ?
@@ -60,44 +64,165 @@ So we have this instead:
 
 ```nim
 var onAction = Subject[CommandService]()
-onAction.observer.add(proc(cmd: var CommandService) = inc cmd.command)
+onAction.subscribe(proc(cmd: var CommandService) = inc cmd.commands)
 ```
 
-So this may seems like the solutions but this is even more flawed than the previous version as it reduce the whole purpose of this pattern, **decoupling**:
+This may look like the solution, but it is arguably worse, because it defeats the whole purpose of the pattern, **decoupling**:
 
-- We coupled the Subject to the Observer by CommandService, now both should know it in order for everything to works
-- For language that distinguish immutable and mutable references (like rust or nim), this won't compile as our proc ask for a mutable reference where the subject only accept observer if they ask immutable references.
-- This couple the observer to the subject callback signature.
+- We coupled the Subject to the Observer through `CommandService`. Now both must know about it for everything to work.
+- In languages that distinguish immutable and mutable references (like Rust or Nim), this may not even compile: our proc asks for a mutable reference, while the subject only accepts observers that ask for immutable ones.
+- It couples every observer to the subject's callback signature.
 
 So the closure version clearly wins this round and, by deduction, this pattern encourage the use of closure for observers, and that is the problem in multithreaded context.
 
 ## Thread safety
 
-We define thread safety at 3 level for this pattern:
+We can define thread safety at three levels for this pattern:
 
-- **Intra thread safety**: This is ensuring the internal operations of the Subject are thread safe (adding an observer, notifying, etc). That's the most discussed part while implementing this pattern and most stop here.
-- **Inter thread safety**: That's safety between multiple notifications of the same subject. If thread A and thread B both emit at the same time, they will execute the callbacks at the same time and corrupt data
-- **Extra thread safety**: That's ensuring the Observers can't be source of data race with the rest of the application. This is harder to ensure and the implementer can't make assumptions about the Observers internal's
+- **Intra thread safety**: ensuring the internal operations of the Subject are thread safe (adding an observer, removing one, notifying, and so on). This is the part most discussed when implementing the pattern, and where most implementations stop.
+- **Inter thread safety**: safety between multiple notifications of the same subject. If thread A and thread B both emit at the same time, the callbacks may run concurrently and corrupt data.
+- **Extra thread safety**: ensuring the observers cannot be the source of data races with the rest of the application. This is the hardest to guarantee, because the implementer of the Subject cannot make any assumptions about what the observers do internally.
 
-### Observers aren't thread safe
+### Level 1: Intra thread safety is the easy part
 
-While most implementations guarantee safety with some efforts like using locks, monitors mutex, etc, the 2 others are much harder to ensure.
+Making the subject's own bookkeeping safe is a solved problem. Protect the observer list with a lock, or use a copy-on-write list, and you are done:
 
-Especially because there seems to be 2 core assumptions about this pattern:
+```nim
+import locks
 
-  - The observers execution is sequential, meaning they happens one after the other (else it would already be an extremely thread unsafe pattern)
-  - One Subject can't notify 2 times at the same time.
+type
+  Observer = proc() {.gcsafe.}
 
-The first assumptions hold and helps with inter safety, but not the second one. Two threads could easily notify the same subject at the same time, resulting in immediate corruption.
+  Subject = object
+    lock: Lock
+    observers: seq[Observer]
 
-What I'm trying to show here is that the Observer patterns was inherently thought for an asynchronous single threaded environment, not a multithreaded one. That's why it's so used in JS for example which is single threaded and manage callbacks through his event loop.
+proc subscribe(s: var Subject, o: Observer) =
+  withLock s.lock:
+    s.observers.add(o)
+```
 
-We can inspire ourselves from that and add some sort of event loop to our observer implementation, this way notifying is like registering an event in queue, and there is only one call site, the thread currently holding the Subject (for example by holding his lock) or a thread dedicated to execute those, that empty the queue.
+If the observers list were the only shared state, we could stop here. Unfortunately, it never is.
 
-This solves our inter thread safety issue but the extra thread safety issue is still there.
-But this one can't actually be solved from just the implementer perspective as he can't deduce all the interactions the Observers may have have on things outside of his scope.
+### Level 2: Inter thread safety
+
+Most implementations rely on two core assumptions:
+
+- Observer execution is sequential: they run one after the other. (Otherwise the pattern would already be extremely thread unsafe.)
+- One Subject cannot notify twice at the same time.
+
+The first assumption holds and helps with inter thread safety. The second does not. Two threads can easily notify the same subject at the same moment, and the same observers then run concurrently, with no guarantee that they were written to tolerate it.
+
+The obvious fix is to hold the lock while notifying:
+
+```nim
+proc notify(s: var Subject) =
+  withLock s.lock:
+    for observer in s.observers:
+      observer()
+```
+
+This serializes notifications, but it introduces new problems. If an observer subscribes or unsubscribes during a notification (a very common thing to do), it tries to take a lock that is already held, and you get a deadlock. If an observer is slow, every thread that wants to notify is blocked behind it. And if an observer takes some other lock while we hold ours, we have just built a lock-ordering problem that nobody can see from either side. 
+
+But it's far from unsolvable. You can just use a `ReentranLock` which is a lock that doesn't deadlock when used multiple time on the same thread. 
+
+```nim
+proc notify(s: var Subject) =
+  withLock s.lock: # s.lock is now a ReentrantLock
+    # We hold the lock, so observers run on this thread only.
+    # If one of them tries to take the lock again, it gets it for free.
+    for observer in s.observers:
+      observer()
+```
+
+This works but makes the assumption we runs observers sequentially. Some may want to run the observers on multiple threads instead of one, and that would cause the deadlock we talked earlier. And as if it wasn't enough if an `Observer` add a callback during it's execution, it would corrupt the iteration.
+But through a thread-safe queue like a `Channel` it's possible to make every action on the `Subject` a command instead of an immediate action so when a subject fails to get the lock of see it's occupied, it just leaves a message in the subject and continue:
+
+```nim
+import std/[locks, atomics]
+
+type
+  SubjectAction = enum
+    AddObserver
+    RemoveObserver
+    RunObservers
+
+  SubjectCommand = object
+    ticket: int # unique id of this command
+    case action: SubjectAction
+    of AddObserver, RemoveObserver:
+      observer: Observer
+    of RunObservers: discard
+
+  Subject = object
+    observers: seq[Observer]
+    lock: Lock
+    queue: Channel[SubjectCommand]
+    nextTicket: Atomic[int]
+
+proc notify(s: var Subject): int =
+  result = s.nextTicket.fetchAdd(1) # strictly unique, even across threads
+  s.queue.send(SubjectCommand(ticket: result, action: RunObservers))
+  while s.queue.peek() > 0:
+    if not s.lock.tryAcquire():
+      return        # another thread holds the lock and will run our command
+      # We could also wait on a condition variable (`Cond`) until our ticket has run
+    s.flushQueue()  # executes commands until the queue is empty
+    s.lock.release()
+    # loop again: a command may have been queued after the last check but before the release
+```
+
+The `ticket` is optional. Since notify may now return before its callbacks have actually run, it returns the ticket of its command, so that a caller who needs it can wait until that specific command has been executed (for example through a small helper built on a condition variable). The atomic counter guarantees that every ticket is unique.
+This solves the inter-thread safety for almost every use cases.
+
+### Level 3: Extra thread safety
+
+Now is the real problem. Imagine a UI thread that displays the command count, and a worker thread that emits `onAction` when it processes a job:
+
+```nim
+# Worker thread
+onAction.notify()       # runs our observer: inc cmdService.commands
+
+# UI thread, at the same time
+echo cmdService.commands  # reads the same field
+```
+
+The subject is perfectly implemented. Its list is protected, its notifications are serialized. And yet we have a data race, because the observer, running on the worker thread, writes to `cmdService`, which the UI thread reads without any synchronization.
+
+The subject cannot fix this. It does not know that `cmdService` exists, it does not know who else touches it, and it cannot know. The closure hid the dependency from the subject, and that is exactly what made the pattern attractive in the first place. The decoupling that makes observers convenient is the same decoupling that makes it impossible for the subject to reason about safety.
+
+That is the central point of this article: **extra thread safety cannot be solved from the implementer's side.** Only the author of each observer knows what it touches, and the pattern gives that author nothing to do so.
+
+## What should we understand ?
+
+What I'm trying to show here is that the Observer patterns was inherently thought for an asynchronous single threaded environment, not a multithreaded one. That's why it's so used in JS for example which is single threaded and manage callbacks through his event loop, similar to our idea of a queue where callbacks are registered.
+
+The pattern's hidden assumption is therefore: *"only one piece of code runs at a time."*.
+
+## What to use instead
+
+In multithreaded programs, approaches like **message passing** and **pub/sub** are preferred, and the reason is precisely the one above: they change *how data crosses the boundary*.
+
+With the observer pattern, the subject calls arbitrary code that reaches into arbitrary shared state. With message passing, the subject sends a value, and the receiver owns its own state and decides what to do with the message:
+
+```nim
+# Worker thread: sends a message, touches nothing else
+actionChannel.send(ActionPerformed(id: 42))
+
+# Owner thread: the only one that ever touches the service
+while true:
+  let msg = actionChannel.recv()
+  inc cmdService.commands
+```
+
+The data race from the previous section is now impossible by construction. `cmdService` is only ever touched by one thread, and the only things that cross threads are immutable messages. The coupling is also explicit: the channel and the message type are the contract, instead of a closure that silently captures whatever it likes.
+
+Pub/sub systems apply the same idea with an added layer of routing: publishers and subscribers don't know each other, and the broker delivers *messages* rather than invoking *callbacks*.
 
 ## Conclusion
 
-That's why we conclude that the Observer pattern is inherently thread unsafe, thought for single threaded applications, it doesn't scale for large programs where it would just be a source for bugs and corruptions.
-That's why approach like **message passing**, **pub/sub** are prefered over this approach in multithreaded apps.
+The observer pattern is not bad. It is a fine and very useful pattern in the context it was designed for: single-threaded, async programs where callbacks run one at a time.
+
+But it is a poor fit for multithreaded applications. Its internals can be made safe with locks, and inter-notification safety can be improved with a queue, yet the hardest problem cannot be solved by whoever implements the pattern. In large programs, that makes it a silent source of subtle bugs and data corruption.
+
+So better think twice before using the pattern, could blow on you if you don't see the assumptions.

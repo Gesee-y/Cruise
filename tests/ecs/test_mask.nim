@@ -1,6 +1,5 @@
-import unittest
-import bitops
-include "../../src/ecs/table.nim"
+import ./test_support
+import ../../src/ecs/[constants, mask]
 
 ############################################
 # TYPES & CONSTANTES
@@ -15,7 +14,7 @@ const
 ############################################
 
 proc zeroMask(): ArchetypeMask =
-  var m: ArchetypeMask
+  var m: ArchetypeMask = default(ArchetypeMask)
   for i in 0..<L: m[i] = 0
   m
 

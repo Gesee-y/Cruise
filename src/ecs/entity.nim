@@ -2,9 +2,8 @@
 # ################################################################# ECS ENTITY ##################################################################### #
 # ################################################################################################################################################## #
 
-const
-  SHIFT16 = 16
-  MASK16 = (1 shl SHIFT16) - 1
+import ./fragment
+export fragment
 
 type
   Entity* = object
@@ -15,21 +14,15 @@ type
     id*:uint32
     archetypeId* {.align: 4.}:uint16
 
-  ## A type class (concept-like alias) encompassing various raw Entity forms.
-  ##
-  ## This allows generic procedures to accept either a pointer to an Entity,
-  ## a value Entity, or a mutable reference to an Entity.
-  SomeEntity = ptr Entity | Entity | var Entity
-
 # ################################################################################################################################################## #
 # ################################################################## ACCESSORS ##################################################################### #
 # ################################################################################################################################################## #
 
 # Retrieves component data from a `FragmentArray` using a raw `Entity`.
-template `[]`[N,P,T,S,B](f: FragmentArray[N,P,T,S,B], e:SomeEntity):untyped = f[e.id]
+template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], e: Entity):untyped = f[e.id]
 
 # Sets component data in a `FragmentArray` for a raw `Entity`.
-proc `[]=`[N,P,T,S,B](f:var FragmentArray[N,P,T,S,B], e:SomeEntity, v:B) = 
+proc `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f:var FragmentArray[N,P,B,T,S], e: Entity, v:B) =
   f[e.id] = v
 
 # ################################################################################################################################################## #
@@ -38,8 +31,8 @@ proc `[]=`[N,P,T,S,B](f:var FragmentArray[N,P,T,S,B], e:SomeEntity, v:B) =
 
 # Equality operator for raw Entity types.
 # Checks if the packed IDs are identical.
-template `==`(e1,e2:SomeEntity):bool = (e1.id == e2.id)
+template `==`*(e1,e2:Entity):bool = (e1.id == e2.id)
 
 # String representation operator for `Entity`.
 # Useful for debugging and logging. Displays the Entity ID and its current Archetype ID.
-proc `$`*(e:SomeEntity):string = "e" & $e.id & " arch " & $e.archetypeId
+proc `$`*(e:Entity):string = "e" & $e.id & " arch " & $e.archetypeId

@@ -1,4 +1,5 @@
-import unittest, sequtils
+import sequtils
+import ./test_support
 include "../../src/ecs/table.nim"
 
 type
@@ -11,7 +12,7 @@ type
   Dead = object
 
 proc newPosition(x,y:float32):Position = Position()
-proc setComponent[T](blk: ptr T, i:uint, v:Position) =
+proc setComponent[T](blk: var T, i:uint, v:Position) =
   blk.data.x[i] = v.x*2
   blk.data.y[i] = v.y/2
 
@@ -22,7 +23,7 @@ proc initTestWorld(): ECSWorld =
   discard w.registerComponent(Health)
   discard w.registerComponent(Dead)
 
-  #discard w.createEntity(Position)
+  #discard w.createDenseEntity((Position(x: 0, y: 0),))
   #discard w.createEntity(Position,1)
   #discard w.createEntity(Position,2)
   #discard w.createEntity(1,2)
@@ -30,7 +31,7 @@ proc initTestWorld(): ECSWorld =
   #discard w.createEntity(1,2,3)
   #discard w.createEntity(Position,3)
 
-  #discard w.createSparseEntity(Position)
+  #discard w.createSparseEntity((Position(x: 0, y: 0),))
   #discard w.createSparseEntity(Position,1)
   #discard w.createSparseEntity(Position,2)
   #discard w.createSparseEntity(Velocity,2)
@@ -71,8 +72,8 @@ suite "QuerySignature building":
 
   test "include only":
     let sig = buildQuerySignature[(Position, Velocity)](w, @[
-      includeComp(Position.toComponentID),
-      includeComp(Velocity.toComponentID)
+      includeComp(w.registry.toComponentId(Position)),
+      includeComp(w.registry.toComponentId(Velocity))
     ])
 
     check sig.modified.len == 0
@@ -82,13 +83,13 @@ suite "QuerySignature building":
 
   test "exclude only":
     let sig = buildQuerySignature[()](w, @[
-      excludeComp(toComponentID(Dead))
+      excludeComp(w.registry.toComponentId(Dead))
     ])
 
     check sig.excludeMask[0] != 0
 
   test "modified implies include":
-    let pid = toComponentID(Position)
+    let pid = w.registry.toComponentId(Position)
     let sig = buildQuerySignature[(Position,)](w, @[
       modifiedComp(pid)
     ])
@@ -100,42 +101,46 @@ suite "matchesArchetype":
 
   test "matches include":
     let arch = maskOf(0, 1)
-    let sig = buildQuerySignature[(Position,)](w, @[ includeComp(toComponentID(Position)) ])
+    let sig = buildQuerySignature[(Position,)](w, @[includeComp(w.registry.toComponentId(Position)) ])
     check matchesArchetype(sig, arch)
 
   test "fails exclude":
     let arch = maskOf(0, 3)
-    let sig = buildQuerySignature[()](w, @[ excludeComp(toComponentID(Dead)) ])
+    let sig = buildQuerySignature[()](w, @[excludeComp(w.registry.toComponentId(Dead)) ])
     check not matchesArchetype(sig, arch)
 
 suite "Dense query basic":
 
   test "dense include":
-    let e1 = w.createEntity(Position, Velocity)
-    let e2 = w.createEntity(Position)
-    let e3 = w.createEntity(Velocity)
+    let e1 = w.createDenseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
+    let e2 = w.createDenseEntity((Position(x: 0, y: 0),))
+    let e3 = w.createDenseEntity((Velocity(x: 0, y: 0),))
 
-    let sig = query(w, Position)
+    let sig = query(w, w.registry.toComponentId(Position))
     check denseQueryCount(w, sig) == 2
 
   test "dense filter":
     var q = newQueryFilter()
-    let e = w.createEntity(Position)
+    let e = w.createDenseEntity((Position(x: 0, y: 0),))
     q.set(e)
 
-    var sig = query(w, Position)
+    var sig = query(w, w.registry.toComponentId(Position))
     sig.addFilter(q)
     check denseQueryCount(w, sig) == 1
 
   test "dense include + exclude":
-    let sig = query(w, Position and not Velocity)
+    let pid = w.registry.toComponentId(Position)
+    let vid = w.registry.toComponentId(Velocity)
+    let sig = query(w, pid.queryExpr and not vid.queryExpr)
     check denseQueryCount(w, sig) == 2
 
   test "dense query sugar":
-    var sig = w.query(Position and not Velocity)
+    let pid = w.registry.toComponentId(Position)
+    let vid = w.registry.toComponentId(Velocity)
+    var sig = w.query(pid and not vid.queryExpr)
     var cnt = 0
 
-    for (bid, r, pblk) in w.executeDQuery(sig):
+    for (bid, r) in w.denseQuery(sig):
       for i in r:
         cnt += 1
 
@@ -144,8 +149,8 @@ suite "Dense query basic":
 suite "Dense query change tracking":
 
   test "modified component only":
-    let e1 = w.createEntity(Position)
-    let e2 = w.createEntity(Position)
+    let e1 = w.createDenseEntity((Position(x: 0, y: 0),))
+    let e2 = w.createDenseEntity((Position(x: 0, y: 0),))
     var pos = w.get(Position, true)
     var c = 0
 
@@ -154,7 +159,7 @@ suite "Dense query change tracking":
 
     pos[e2] = Position(x:3, y:4)
 
-    let sig = query(w, Modified[Position])
+    let sig = query(w, modified(w.registry.toComponentId(Position)))
     for (bid, r) in denseQuery(w, sig):
       for _ in r:
         c += 1
@@ -162,7 +167,8 @@ suite "Dense query change tracking":
     check c == 2
 
   test "not modified":
-    let sig = query(w, Position and not Modified[Position])
+    let pid = w.registry.toComponentId(Position)
+    let sig = query(w, pid and not (modified(pid)))
     var c = 0
     for (bid, r) in denseQuery(w, sig):
       for _ in r:
@@ -173,22 +179,26 @@ suite "Dense query change tracking":
 suite "Sparse query basic":
 
   test "sparse include":
-    let s1 = w.createSparseEntity(Position)
-    let s2 = w.createSparseEntity(Position, Velocity)
-    let s3 = w.createSparseEntity(Velocity)
+    let s1 = w.createSparseEntity((Position(x: 0, y: 0),))
+    let s2 = w.createSparseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
+    let s3 = w.createSparseEntity((Velocity(x: 0, y: 0),))
 
-    let sig = query(w, Position)
+    let sig = query(w, w.registry.toComponentId(Position))
     check sparseQueryCount(w, sig) == 2
 
   test "sparse exclude":
-    let sig = query(w, Position and not Velocity)
+    let pid = w.registry.toComponentId(Position)
+    let vid = w.registry.toComponentId(Velocity)
+    let sig = query(w, pid and not vid.queryExpr)
     check sparseQueryCount(w, sig) == 1
 
   test "sparse query sugar":
-    var sig = w.query(Position and not Velocity)
+    let pid = w.registry.toComponentId(Position)
+    let vid = w.registry.toComponentId(Velocity)
+    var sig = w.query(pid and not vid.queryExpr)
     var cnt = 0
 
-    for (bid, r, pblk) in w.executeSQuery(sig):
+    for (bid, r) in w.sparseQuery(sig):
       for i in r:
         cnt += 1
 
@@ -197,25 +207,25 @@ suite "Sparse query basic":
 suite "Sparse query change tracking":
 
   test "modified sparse":
-    let s1 = w.createSparseEntity(Position)
-    let s2 = w.createSparseEntity(Position)
+    let s1 = w.createSparseEntity((Position(x: 0, y: 0),))
+    let s2 = w.createSparseEntity((Position(x: 0, y: 0),))
     var pos = w.get(Position, true)
     var c = 0
 
     #w.clearChanges()
     pos[s2] = Position(x:5, y:6)
 
-    let sig = query(w, Modified[Position])
+    let sig = query(w, modified(w.registry.toComponentId(Position)))
     check sparseQueryCount(w, sig) == 1
 
 suite "Dense / Sparse equivalence":
 
   test "same semantic result":
-    var d = w.createEntity(Position, Velocity)
+    var d = w.createDenseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
     var s = w.makeSparse(d)
     var c = 0
 
-    let sig = query(w, Modified[Position])
+    let sig = query(w, modified(w.registry.toComponentId(Position)))
     check sparseQueryCount(w, sig) == 1
 
     let d2 = w.makeDense(s)
@@ -228,8 +238,53 @@ suite "Dense / Sparse equivalence":
 suite "Query DSL":
 
   test "complex expression":
-    let sig = query(w,
-      Position and Modified[Velocity] and not Dead
-    )
+    let pid = w.registry.toComponentId(Position)
+    let vid = w.registry.toComponentId(Velocity)
+    let did = w.registry.toComponentId(Dead)
+    let sig = query(w, pid.queryExpr and modified(vid) and not did.queryExpr)
 
     check sig.components.len == 3
+
+suite "Typed QueryExpr API":
+
+  test "andq, orq, xorq, not , modified":
+    var w2 = newECSWorld()
+    let pid = w2.registerComponent(Position)
+    let vid = w2.registerComponent(Velocity)
+    let hid = w2.registerComponent(Health)
+
+    discard w2.createDenseEntity((Position(x: 0, y: 0),))
+    discard w2.createDenseEntity((Velocity(x: 0, y: 0),))
+    discard w2.createDenseEntity((Position(x: 0, y: 0), Velocity(x: 0, y: 0)))
+    discard w2.createDenseEntity((Position(x: 0, y: 0), Health(hp: 0)))
+
+    let sigAnd = w2.buildQuerySignature(pid and vid.queryExpr)
+    check denseQueryCount(w2, sigAnd) == 1
+
+    let sigAndNot = w2.buildQuerySignature(pid and not vid.queryExpr)
+    check denseQueryCount(w2, sigAndNot) == 2
+
+    let sigOr = w2.buildQuerySignature(vid or hid.queryExpr)
+    check denseQueryCount(w2, sigOr) == 3
+
+    let sigXor = w2.buildQuerySignature(pid xor vid.queryExpr)
+    check denseQueryCount(w2, sigXor) == 3
+
+    # Sparse queries with QueryExpr
+    discard w2.createSparseEntity([pid])
+    discard w2.createSparseEntity([vid])
+    discard w2.createSparseEntity([pid, vid])
+    discard w2.createSparseEntity([pid, hid])
+
+    check w2.sparseQueryCount(pid and vid.queryExpr) == 1
+    check w2.sparseQueryCount(pid and not vid.queryExpr) == 2
+    check w2.sparseQueryCount(vid or hid.queryExpr) == 3
+    check w2.sparseQueryCount(pid xor vid.queryExpr) == 3
+
+    # Backtick infix / method syntax
+    check w2.denseQueryCount(pid and vid.queryExpr) == 1
+    check w2.denseQueryCount(pid and not vid.queryExpr) == 2
+    check w2.denseQueryCount(vid or hid.queryExpr) == 3
+    check w2.denseQueryCount(pid xor vid.queryExpr) == 3
+    check w2.sparseQueryCount(pid and not vid.queryExpr) == 2
+    check w2.sparseQueryCount(vid or hid.queryExpr) == 3

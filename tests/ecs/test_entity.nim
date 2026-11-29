@@ -1,4 +1,5 @@
-import unittest, sequtils, bitops
+import sequtils, bitops
+import ./test_support
 include "../../src/ecs/table.nim"
 
 # === DUMMY COMPONENTS ===
@@ -26,9 +27,21 @@ proc myFunc(x: int): int = x+1
 # ==========================================================
 suite "ECS Entity creation":
 
+  test "Tuple component values are stored through migration":
+    var world = newECSWorld()
+    var e = createDenseEntity(world, (Pos(x: 3, y: 4),))
+    addComponent(world, e, (Vel(vx: 5, vy: 6),))
+
+    check world.get(Pos, e).x == 3
+    check world.get(Vel, e).vx == 5
+
+    removeComponent(world, e, (Vel,))
+    check e.obj.archetypeId == world.archGraph.findArchetype(
+      [world.registry.toComponentId(Pos)])
+
   test "Create entity with one component":
     var world = initWorld()
-    let e = createEntity(world, Pos)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
 
     let idx = int(e.obj.id and ((1'u shl 32)-1))
     check world.handles[idx] == e.widx
@@ -36,17 +49,17 @@ suite "ECS Entity creation":
 
   test "Create entity with multiple components":
     var world = initWorld()
-    let e = createEntity(world, Pos, Vel)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0), Vel(vx: 0, vy: 0)))
 
     let idx = int(e.obj.id and ((1'u shl 32)-1))
     check world.handles[idx] == e.widx
-    check e.obj.archetypeID == 2'u
+    check e.obj.archetypeID == world.archGraph.findArchetype([world.registry.toComponentId(Pos), world.registry.toComponentId(Vel)])
 
   test "Create entity with Dynamic component":
     var world = initWorld()
-    let e = createEntity(world, Pos, 3)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0), Acc(ax: 0, ay: 0)))
 
-    check e.obj.archetypeID == 3'u
+    check e.obj.archetypeID == world.archGraph.findArchetype([world.registry.toComponentId(Pos), world.registry.toComponentId(Acc)])
 
 # ==========================================================
 # COMPONENT ACCESS
@@ -55,9 +68,9 @@ suite "Component access":
 
   test "Read / write component through entity":
     var world = initWorld()
-    let e = createEntity(world, Pos)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
 
-    var pos = castTo(world.registry.entries[0].rawPointer, Pos, DEFAULT_BLK_SIZE)
+    var pos = world.get(Pos)
 
     pos[e] = Pos(x:42, y:20)
     check pos[e].x == 42
@@ -71,9 +84,9 @@ suite "Entity deletion":
   test "Delete entity swaps correctly":
     var world = initWorld()
 
-    let a = createEntity(world, Pos)
-    let b = createEntity(world, Pos)
-    let c = createEntity(world, Pos)
+    let a = createDenseEntity(world, (Pos(x: 0, y: 0),))
+    let b = createDenseEntity(world, (Pos(x: 0, y: 0),))
+    let c = createDenseEntity(world, (Pos(x: 0, y: 0),))
 
     let bidB = b.obj.id
     deleteEntity(world, b)
@@ -84,7 +97,7 @@ suite "Entity deletion":
 
   test "Delete last entity":
     var world = initWorld()
-    let a = createEntity(world, Pos)
+    let a = createDenseEntity(world, (Pos(x: 0, y: 0),))
     deleteEntity(world, a)
     check world.archGraph.nodes[a.obj.archetypeID].partition.zones[0].r.e == 0
 
@@ -95,19 +108,19 @@ suite "Add component":
 
   test "Add new component changes archetype and id":
     var world = initWorld()
-    let e = createEntity(world, Pos)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
     let oldId = e.obj.id
 
-    addComponent(world, e, Vel)
+    addComponent(world, e, (Vel(vx: 0, vy: 0),))
     check e.obj.id != oldId
     check e.obj.archetypeID == 2'u
 
   test "Add existing component does nothing":
     var world = initWorld()
-    let e = createEntity(world, Pos)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
     let oldId = e.obj.id
 
-    addComponent(world, e, Pos)
+    addComponent(world, e, (Pos(x: 0, y: 0),))
     check e.obj.id == oldId
     check e.obj.archetypeID == 1'u
 
@@ -118,20 +131,20 @@ suite "Remove component":
 
   test "Remove existing component":
     var world = initWorld()
-    let e = createEntity(world, Pos, Vel)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0), Vel(vx: 0, vy: 0)))
     let oldId = e.obj.id
 
-    removeComponent(world, e, Vel)
+    removeComponent(world, e, (Vel,))
     check e.obj.id != oldId
-    check e.obj.archetypeID == world.archGraph.findArchetype([Pos.toComponentID])
+    check e.obj.archetypeID == world.archGraph.findArchetype([world.registry.toComponentId(Pos)])
 
   test "Remove absent component does nothing":
     var world = initWorld()
-    let e = createEntity(world, Pos)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
     let oldId = e.obj.id
     let oldArch = e.obj.archetypeID
 
-    removeComponent(world, e, Vel)
+    removeComponent(world, e, (Vel,))
     check e.obj.id == oldId
     check e.obj.archetypeID == oldArch
 
@@ -142,11 +155,11 @@ suite "Stress tests":
 
   test "Ping-pong archetype":
     var world = initWorld()
-    let e = createEntity(world, Pos)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
 
     for i in 0..<10000:
-      addComponent(world, e, Vel)
-      removeComponent(world, e, Vel)
+      addComponent(world, e, (Vel(vx: 0, vy: 0),))
+      removeComponent(world, e, (Vel,))
 
     check e.obj.archetypeID == 1'u
 
@@ -155,7 +168,7 @@ suite "Stress tests":
     var ents: seq[DenseHandle]
 
     for i in 0..<10000:
-      ents.add(createEntity(world, Pos))
+      ents.add(createDenseEntity(world, (Pos(x: 0, y: 0),)))
 
     for i in 0..<5000:
       deleteEntity(world, ents[i])
@@ -173,24 +186,27 @@ suite "Query integration":
 
   test "Query reflects add/remove":
     var world = initWorld()
-    let e = createEntity(world, Pos, 3)
+    let pid = world.registry.toComponentId(Pos)
+    let vid = world.registry.toComponentId(Vel)
+    let aid = world.registry.toComponentId(Acc)
+    let e = createDenseEntity(world, (Pos(x: 0, y: 0),))
 
-    var q1 = query(world, Pos)
+    var q1 = query(world, pid)
     check denseQueryCount(world, q1) == 1
 
-    var q2 = query(world, Pos and 3)
-    check denseQueryCount(world, q2) == 1
+    var q2 = query(world, pid.andq(aid))
+    check denseQueryCount(world, q2) == 0
 
-    addComponent(world, e, Vel)
-    var q3 = query(world, Pos and Vel)
+    addComponent(world, e, (Vel(vx: 0, vy: 0),))
+    var q3 = query(world, pid.andq(vid))
     check denseQueryCount(world, q3) == 1
 
-    addComponent(world, e, myFunc(6))
-    var q4 = query(world, Pos and myFunc(6))
+    addComponent(world, e, (Acc(ax: 6, ay: 0),))
+    var q4 = query(world, pid.andq(aid))
     check denseQueryCount(world, q4) == 1
 
-    removeComponent(world, e, myFunc(6))
+    removeComponent(world, e, (Acc,))
     check denseQueryCount(world, q4) == 0
 
-    removeComponent(world, e, Vel)
+    removeComponent(world, e, (Vel,))
     check denseQueryCount(world, q3) == 0

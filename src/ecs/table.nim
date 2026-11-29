@@ -2,89 +2,21 @@
 # ####################################################################### ECS TABLE ################################################################ #
 # ################################################################################################################################################## #
 
-import std/[tables, bitops, typetraits, hashes, sequtils, math, macros]
-
-{.feature:"v2".}
-
-const
-  MAX_COMPONENT_LAYER = 4
-  PARTITION_ZONE_CAP = 10
-  EVENT_ACTIVE = false
-  UINT_BITS = sizeof(uint)*8
-  BIT_DIVIDER = floor(log(UINT_BITS.float, 2.0)).int
-  BIT_REMAINDER = UINT_BITS-1
-  # Bit shift used to extract block indices from packed IDs.
-  BLK_SHIFT = 20
-  ID_SHIFT = 32 - BLK_SHIFT
-  # Mask used to extract local indices from packed IDs.
-  BLK_MASK = (1 shl BLK_SHIFT) - 1
-  ID_MASK = (1 shl ID_SHIFT) - 1
-  # Default size (in elements) of a dense block.
-  DEFAULT_BLK_SIZE = UINT_BITS*UINT_BITS
-  # Initial capacity of the sparse storage.
-  INITIAL_SPARSE_SIZE = 10000
+import std/[tables, bitops, typetraits, hashes, sequtils, macros]
+import ./constants, ./checks
+import ./query_filter, ./sparseset, ./hibitset, ./fragment, ./entity, ./mask
+export constants, checks, query_filter, sparseset, hibitset, fragment, entity, mask
 
 type
   Range = object
     s,e:int
 
-  ArchetypeMask = array[MAX_COMPONENT_LAYER, uint]
-
-# Three severity levels for different build configurations:
-#
-#  checkWarn      — Debug builds only (no -d:release, no -d:danger).
-#                   Emits a non-fatal warning via debugEcho.
-#                   Use for near-limit situations, suspicious-but-safe state.
-#
-#  check          — Debug + Release (disabled by -d:danger).
-#                   Raises AssertionDefect on violation.
-#                   Use for errors that would silently corrupt ECS state.
-#
-#  checkCritical  — Always active, even under -d:danger.
-#                   Raises Defect. Use for invariant violations that are
-#                   *always* programming errors regardless of build mode
-#                   (null dereference, OOB access, infinite loops, etc.)
-template checkWarn(code: untyped, msg: string) =
-  # Non-fatal warning emitted only in debug (un-optimised) builds.
-  when not defined(release) and not defined(danger):
-    if not (code):
-      debugEcho "[ECS WARN] " & msg
-
-template check(code: untyped, msg: string) =
-  # Hard assertion active in debug + release, suppressed by -d:danger.
-  when not defined(danger):
-    doAssert code, "[ECS ERROR] " & msg
-
-template checkCritical(code: untyped, msg: string) =
-  # Always-active guard — fires even under -d:danger.
-  # Use for invariants whose violation is always a programming error.
-  if unlikely(not (code)):
-    raise newException(Defect, "[ECS CRITICAL] " & msg)
-
-template onDanger(code: untyped) =
-  # Code that executes only when NOT in -d:danger mode.
-  when not defined(danger):
-    code
-
-include "sparseset.nim"
-include "hibitset.nim"
-
-type
-  QueryFilter* = ref object
-    ## Represent an independent filter that can be used to narrow queries.
-    # Dense Query
-    dLayer*:HibitsetType
-
-    # Sparse Query
-    sLayer*:HibitsetType
-
-include "fragment.nim"
-include "entity.nim"
-include "mask.nim"
-include "registry.nim"
-
-registerLayout(SoAFragment, newSoAFragArr, soaCastTo, toSoAFragmentTy)
-registerLayout(VecFragment, newVecFragArr, vecCastTo, toVecTy)
+when IS_NIM3:
+  include "unsafeSeqV3.nim"
+else:
+  include "unsafeSeqV2.nim"
+import ./registry
+export registry
 
 type
   TableRange* = object
@@ -99,10 +31,10 @@ type
     fill_index:int
 
 proc clear(t: var TableRange) =
-  t.r.reset
+  t.r = default(Range)
 
 proc clear(t: var TablePartition) =
-  for z in t.zones.mitems:
+  for z in uncheckedBorrow(t).zones.mitems:
     z.clear()
   t.fill_index = 0
 
@@ -134,11 +66,9 @@ type
     resources*: Table[string, pointer]
 
 include "handles.nim"
-include "entity_wrappers.nim"
-include "commands.nim"
 include "events.nim"
 
-template newECSWorld*(max_entities:int=1000000):ECSWorld =
+template newECSWorld*(max_entities:int=100):ECSWorld =
   ## Build a new world with `max_entities` reserved
   ## Only one world shoud exist at the same time
   var w:ECSWorld
@@ -150,34 +80,34 @@ template newECSWorld*(max_entities:int=1000000):ECSWorld =
     "newECSWorld: max_entities=" & $max_entities &
     " exceeds 1 billion. Initial capacities may cause OOM at startup.")
 
+  w.registry = initComponentRegistry()
   w.archGraph = initArchetypeGraph()
-  w.entities = newSeqofCap[Entity](max_entities)
-  w.handles = newSeqofCap[uint32](max_entities)
-  w.free_list = newSeqofCap[uint32](max_entities div 2)
-  w.free_entities = newSeqofCap[uint32](max_entities div 2)
-  w.generations = newSeqofCap[uint16](max_entities)
-  w.sparse_gens = newSeqofCap[uint16](max_entities)
-  w.sparse_arch = newSeqofCap[uint16](max_entities)
+  w.entities = newSeq[Entity](max_entities)
+  w.handles = newSeq[uint32](max_entities)
+  w.free_list = newSeq[uint32](max_entities div 2)
+  w.free_entities = newSeq[uint32](max_entities div 2)
+  w.generations = newSeq[uint16](max_entities)
+  w.sparse_gens = newSeq[uint16](max_entities)
+  w.sparse_arch = newSeq[uint16](max_entities)
 
   var ev = initEventManager()
   GC_ref(ev)
   w.evmanager = cast[pointer](ev)
   w
 
-proc clearEntities*(w: var ECSWorld, max_entities:int=1000000) =
-  for node in w.archGraph.nodes.mitems:
-    if not node.partition.isNil:
+proc clearEntities*(w: var ECSWorld, max_entities:int=100) =
+  for node in uncheckedBorrow(w.archGraph).nodes.mitems:
+    if node.partition != nil:
       node.partition.clear()
 
-  for entry in w.registry.entries:
-    if not entry.isNil:
-      entry.clearEntityOp(entry.rawPointer)
+  for entry in uncheckedBorrow(w).registry.entries:
+    entry.raw.clear()
 
-  w.entities = newSeqofCap[Entity](max_entities)
-  w.free_list = newSeqofCap[uint32](max_entities div 2)
-  w.free_entities = newSeqofCap[uint32](max_entities div 2)
-  w.generations = newSeqofCap[uint16](max_entities)
-  w.sparse_gens = newSeqofCap[uint16](max_entities)
+  w.entities = newSeq[Entity](max_entities)
+  w.free_list = newSeq[uint32](max_entities div 2)
+  w.free_entities = newSeq[uint32](max_entities div 2)
+  w.generations = newSeq[uint16](max_entities)
+  w.sparse_gens = newSeq[uint16](max_entities)
 
 # ################################################################################################################################################## #
 # ###################################################################### OPERATIONS ################################################################ #
@@ -206,8 +136,11 @@ proc unsafeGetResource*[T](w: ECSWorld): T =
   ## Returns a resource but without checking if it actually exist
   cast[T](w.resources[$T])
 
-proc isEmpty(t:TableRange | ptr TableRange):bool = t.r.s == t.r.e
-proc isFull(t:TableRange | ptr TableRange):bool = t.r.e - t.r.s == DEFAULT_BLK_SIZE
+iterator items(r: Range): int =
+  for i in r.s..r.e:
+    yield i
+proc isEmpty(t:TableRange):bool = t.r.s == t.r.e
+proc isFull(t:TableRange):bool = t.r.e - t.r.s == DEFAULT_BLK_SIZE
 
 template getDHandle*(w: ECSWorld, i:untyped): DenseHandle =
   ## Return an handle for entity id `i`
@@ -220,23 +153,23 @@ template getDHandleFromID*(w: ECSWorld, i:untyped): DenseHandle =
   var e = w.handles[i.toIdx]
   w.getDHandle(e)
 
-proc getArchetype*(w:ECSWorld, e:SomeEntity):ArchetypeNode =
+proc getArchetype*(w:ECSWorld, e: Entity):ArchetypeNode =
   ## Return the archetype node of an entity
   return w.archGraph.nodes[e.archetypeId]
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
-  return w.getArchetype(d.obj)
+  return w.getArchetype(d.obj[])
 
-template makeId*(bid,idx:untyped):uint32 =
+template makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): uint32 =
   ## Bild an entity storage ID from a block id `bid` and intra id `idx`
   (bid.uint32 shl ID_SHIFT) or idx.uint32
 
-template makeId(i:untyped):uint32 =
+template makeIdFromLinear*(i: SomeInteger):uint32 =
   let bid = i.uint32 div DEFAULT_BLK_SIZE.uint32
   let idx = i.uint32 mod DEFAULT_BLK_SIZE.uint32
 
   (bid shl ID_SHIFT) or idx
 
-template infoFromID*(i:untyped): untyped =
+template infoFromID*(i: SomeInteger): tuple[bid, idx: uint32] =
   let bid = i.uint32 div DEFAULT_BLK_SIZE.uint32
   let idx = i.uint32 mod DEFAULT_BLK_SIZE.uint32
 
@@ -250,7 +183,7 @@ proc isAlive*(w:ECSWorld, d:DenseHandle):bool =
 
 # Return an entity id
 # This is used to allocate new entities
-template getStableEntity(world:ECSWorld):uint32 =
+proc getStableEntity(world:ECSWorld):uint32 =
   if world.free_entities.len > 0:
     world.free_entities.pop()
   else:
@@ -258,13 +191,13 @@ template getStableEntity(world:ECSWorld):uint32 =
     checkWarn(id < high(uint32) - 65535u32,
       "getStableEntity: entity pool nearing uint32 limit (" & $id &
       " / " & $high(uint32) & "). Recycle entities to avoid exhaustion.")
-    world.entities.setLen(id + 1)
-    world.generations.setLen(id + 1)
+    world.entities.setLen(id.int + 1)
+    world.generations.setLen(id.int + 1)
     id
 
 # Same as above but allocate multiple entities
 proc getStableEntities(world:ECSWorld, n:int):seq[uint32] =
-  result.setLen(n)
+  result = newSeq[uint32](n)
   let free_len = world.free_entities.len
   let start = max(0, free_len-n)
 
@@ -293,81 +226,56 @@ template registerComponent*(world:var ECSWorld, t:typed, P:static bool=false, la
   ## But you can do it to have deterministic component ID (that you can get with `toComponentID(componentType)`)
   registerComponent(world.registry, t, P, layout)
 
-macro requireComponent*(w: var ECSWorld, base: typedesc, comps:typedesc, layout: untyped=SoAFragment) =
+template requireComponent*(w: var ECSWorld, base: typedesc, comps: typedesc, layout: untyped = SoAFragment) =
   ## Allows you to bind to component so `base` require `comps`
   ## This means that if `base` is added then `comps` will be added
-  if base.repr == comps.repr: return
-  else:
-    let bid = getComponentIdFromRegistry(base)
-    let cid = getComponentIdFromRegistry(comps)
+  when base isnot comps:
+    let bid = w.registerComponent(base, layout = layout)
+    let cid = w.registerComponent(comps, layout = layout)
+    w.archGraph.requiredComps[bid].add(cid)
 
-    if bid notin REQUIRED_COMPS:
-      REQUIRED_COMPS[bid] = newSeq[int]()
-
-    REQUIRED_COMPS[bid].add(cid)
-
-  return quote("@") do:
-    discard `@w`.registerComponent(`@comps`, layout=`@layout`)
-    `@w`.archGraph.requiredComps[toComponentId(`@base`)].add(toComponentId(`@comps`))
-
-template get*[T](world:ECSWorld,t:typedesc[T], P:static bool= false):untyped =
+template get*[T: object, P: static bool](world: ECSWorld, t: typedesc[T]): untyped =
   ## Let you get the components pool for the component `T`
   ## `P` is to enable change tracking on that specific instance.
-  let id = toComponentId(T)
-  getValue[T](world.registry.entries[id], P)
+  let id = toComponentId(world.registry, T)
+  getValue[T, P](world.registry.entries[id])
 
-template get*[T](world:ECSWorld, t:typedesc[T], i:untyped):untyped =
+template get*[T: object](world: ECSWorld, t: typedesc[T]): untyped =
+  ## Let you get the components pool for the component `T`
+  ## `P` is to enable change tracking on that specific instance.
+  let id = toComponentId(world.registry, T)
+  getValue[T, false](world.registry.entries[id])
+
+template get*[T: object](world: ECSWorld, t: typedesc[T], i: untyped): untyped =
   ## Let you get the components an index `i` for the component `T`
   ## `i` is whethever that can index a `FragmentArray`
-  let id = toComponentId(T)
-  let f = getValue[T](world.registry.entries[id], false)
+  let id = toComponentId(world.registry, T)
+  let f = getValue[T, false](world.registry.entries[id])
   f[i]
 
-template get*[T](ent:DWEntity | SWEntity, t:typedesc[T]):untyped =
-  ## For handles that possess a reference to the world
-  ## You can use this to get one of ther components
-  get[T](ent.w, t, ent.handle, false)
-
-template set*[T](world:var ECSWorld, i:untyped, v: T, P:static bool= false):untyped =
+template set*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T): untyped =
   ## For handles that possess a reference to the world
   ## You can use this to set one of ther components
   ## `P` enable change tracking if true
-  let id = toComponentId(T)
-  var f = getValue[T](world.registry.entries[id], P)
+  let id = toComponentId(world.registry, T)
+  var f = getValue[T, P](world.registry.entries[id])
   f[i] = v
 
-template set*[T](ent:var DWEntity | var SWEntity, v: T, P:static bool= false):untyped =
-  set(ent.w, ent.handle, v, P)
+template set*[T: object](world: var ECSWorld, i: untyped, v: T): untyped =
+  set[T, false](world, i, v)
 
 include "dense.nim"
 include "sparse.nim"
 include "query.nim"
-include "typed_handles.nim"
 include "operations.nim"
-include "typed_dense.nim"
-include "typed_operations.nim"
-
-proc process(world: var ECSWorld, cb: var ECommandBuffer) =
-  for cmd in cb.denseEntityRemoved:
-    case cmd.entityKind:
-      of ecekDense:
-        for e in cmd.dEntities:
-          world.deleteEntity(e)
-      of ecekSparse:
-        for e in cmd.sEntities:
-          world.deleteEntity(e)
-
-  for i, cmds in cb.denseEntityMigrate.pairs:
-    for j, cmd in cmds.pairs:
-      world.migrateEntity(cmd.dEntities, j.uint16)
 
 proc clearDenseChanges*(w: var ECSWorld) =
-  for entry in w.registry.entries:
-    entry.clearDenseChangeOp(entry.rawPointer)
+  for i in 0 ..< w.registry.entries.len:
+    w.registry.entries[i].raw.clearDenseChanges()
 
 proc clearSparseChanges*(w: var ECSWorld) =
-  for entry in w.registry.entries:
-    entry.clearSparseChangeOp(entry.rawPointer)
+  for i in 0 ..< w.registry.entries.len:
+    w.registry.entries[i].raw.clearSparseChanges()
 
 proc clearChanges*(w: var ECSWorld) =
   w.clearDenseChanges()

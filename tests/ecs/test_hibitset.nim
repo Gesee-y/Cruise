@@ -1,5 +1,6 @@
-import std/[unittest, sequtils, algorithm, random, hashes]
-include "../../src/ecs/table.nim"
+import std/[algorithm, random]
+import ./test_support
+import ../../src/ecs/hibitset
 
 randomize(1234)
 
@@ -44,11 +45,11 @@ suite "HiBitSet (Dense)":
     let values = @[1, 5, 63, 64, 130]
     for v in values: h.set(v)
 
-    var collected: seq[int]
+    var collected: seq[int] = @[]
     for x in h: collected.add(x)
     collected.sort()
 
-    check collected == values.sorted()
+    check collected == values
 
   test "blkIter":
     var h = newHiBitSet(512)
@@ -56,7 +57,7 @@ suite "HiBitSet (Dense)":
     h.set(70)
     h.set(130)
 
-    var blks: seq[int]
+    var blks: seq[int] = @[]
     for b in h.blkIter: blks.add(b)
 
     check blks.len == 3
@@ -129,11 +130,11 @@ suite "SparseHiBitSet":
     let values = @[2, 7, 99, 1000, 100000]
     for v in values: h.set(v)
 
-    var collected: seq[int]
+    var collected: seq[int] = @[]
     for x in h: collected.add(x)
     collected.sort()
 
-    check collected == values.sorted()
+    check collected == values
 
   test "blkIter":
     var h = newSparseHiBitSet()
@@ -141,7 +142,7 @@ suite "SparseHiBitSet":
     h.set(70)
     h.set(130)
 
-    var blks: seq[int]
+    var blks: seq[int] = @[]
     for b in h.blkIter: blks.add(b)
 
     check blks.len == 3

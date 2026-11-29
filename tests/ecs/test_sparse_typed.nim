@@ -1,4 +1,5 @@
-import unittest, bitops
+import bitops
+import ./test_support
 include "../../src/ecs/table.nim"
 
 type

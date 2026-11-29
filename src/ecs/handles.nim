@@ -25,28 +25,25 @@ type
 
 template obj*(d: DenseHandle): ptr Entity = addr d.world.entities[d.widx]
 
-template `[]`*[N,P,T,S,B](f: FragmentArray[N,P,T,S,B], d: DenseHandle):untyped = 
+template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d: DenseHandle):untyped = 
   ## Retrieves component data from a `FragmentArray` using a raw `Entity`.
   f[d.world.entities[d.widx]]
 
-template `[]=`*[N,P,T,S,B](f:var FragmentArray[N,P,T,S,B], d: DenseHandle, v:B) = 
+template `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f:var FragmentArray[N,P,B,T,S], d: DenseHandle, v:B) = 
   ## Sets component data in a `FragmentArray` for a raw `Entity`.
   f[d.id] = v
 
-template `[]`*[N,P,T,S,B](f: FragmentArray[N,P,T,S,B], d:SparseHandle):untyped = 
+template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d:SparseHandle):untyped = 
   ## Retrieves component data from a `FragmentArray` using a `SparseHandle`.
-  ## Sparse storage maps an Entity ID to a component value.
-  let S = sizeof(uint)*8 # Size of the bucket range (e.g., 64 bits).
-  
+  ## Sparse storage maps an Entity ID to a component value.  
   # Calculate the bucket index via toSparse indirection.
   # Calculate the offset: `id and (S-1)` gets the index within that page (modulo 64).
-  f.sparse[f.toSparse[d.id shr BIT_DIVIDER.uint]-1][d.id and BIT_REMAINDER.uint]
+  f.sparse[d.id.int shr BIT_DIVIDER][d.id.int and BIT_REMAINDER]
 
-proc `[]=`*[N,P,T,S,B](f: var FragmentArray[N,P,T,S,B], d:SparseHandle, v:B) = 
+proc `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N,P,B,T,S], d:SparseHandle, v:B) = 
   ## Sets component data in a `FragmentArray` for a `SparseHandle`.
-  let S = sizeof(uint)*8
   when P: setChangedSparse(f, d.id)
-  f.sparse[f.toSparse[d.id shr BIT_DIVIDER.uint]-1][d.id and BIT_REMAINDER.uint] = v
+  f.sparse[d.id.int shr BIT_DIVIDER][d.id.int and BIT_REMAINDER] = v
 
 template `==`*(d1,d2:DenseHandle):bool = 
   ## Equality operator for `DenseHandle`.

@@ -69,13 +69,6 @@ type
     oldDense*: DenseHandle
     newSparse*: SparseHandle
 
-  CommandBufferFlushedEvent* = object
-    ## Event emitted when a command buffer has been flushed.
-    ## Useful for synchronization, profiling or debugging.
-    bufferId*: int
-    entitiesProcessed*: int
-    operationCount*: int
-
   ArchetypeCreatedEvent* = object
     ## Event emitted when a new archetype is created.
     archetypeId*: int
@@ -93,6 +86,7 @@ type
     ## Pool storing callbacks for a given event type.
     ## Uses a free-list to avoid reallocations.
     callbacks: seq[EventCallback[T]]
+    active: seq[bool]
     freeSlots: seq[int]
 
   EventManager* = ref object
@@ -112,7 +106,6 @@ type
     densifiedEvent: EventPool[DensifiedEvent]
     sparsifiedEvent: EventPool[SparsifiedEvent]
 
-    commandBufferFlushed: EventPool[CommandBufferFlushedEvent]
     archetypeCreated: EventPool[ArchetypeCreatedEvent]
 
 # ################################################################################################# #
@@ -121,8 +114,7 @@ type
 
 proc initEventPool*[T](): EventPool[T] =
   ## Initialize an empty event pool.
-  result.callbacks = @[]
-  result.freeSlots = @[]
+  result = EventPool[T](callbacks: @[], active: @[], freeSlots: @[])
 
 proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
   ## Subscribe a callback to an event pool.
@@ -130,25 +122,28 @@ proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
   if pool.freeSlots.len > 0:
     result = pool.freeSlots.pop()
     pool.callbacks[result] = callback
+    pool.active[result] = true
   else:
     result = pool.callbacks.len
     pool.callbacks.add(callback)
+    pool.active.add(true)
 
 proc unsubscribe*[T](pool: var EventPool[T], id: int) =
   ## Unsubscribe a callback using its subscription ID.
   if id >= 0 and id < pool.callbacks.len:
-    pool.callbacks[id] = nil
+    pool.active[id] = false
     pool.freeSlots.add(id)
 
 proc trigger*[T](pool: var EventPool[T], event: T) =
   ## Trigger an event and notify all subscribed callbacks.
-  for callback in pool.callbacks:
-    if callback != nil:
-      callback(event)
+  for i in 0 ..< pool.callbacks.len:
+    if pool.active[i]:
+      pool.callbacks[i](event)
 
 proc clear*[T](pool: var EventPool[T]) =
   ## Clear all callbacks from the pool.
   pool.callbacks.setLen(0)
+  pool.active.setLen(0)
   pool.freeSlots.setLen(0)
 
 # ################################################################################################# #
@@ -173,7 +168,6 @@ proc initEventManager*(): EventManager =
   result.densifiedEvent = initEventPool[DensifiedEvent]()
   result.sparsifiedEvent = initEventPool[SparsifiedEvent]()
 
-  result.commandBufferFlushed = initEventPool[CommandBufferFlushedEvent]()
   result.archetypeCreated = initEventPool[ArchetypeCreatedEvent]()
 
 
@@ -213,9 +207,6 @@ proc onDensified*(em: var EventManager, cb: EventCallback[DensifiedEvent]): int 
 proc onSparsified*(em: var EventManager, cb: EventCallback[SparsifiedEvent]): int =
   em.sparsifiedEvent.subscribe(cb)
 
-proc onCommandBufferFlushed*(em: var EventManager, cb: EventCallback[CommandBufferFlushedEvent]): int =
-  em.commandBufferFlushed.subscribe(cb)
-
 proc onArchetypeCreated*(em: var EventManager, cb: EventCallback[ArchetypeCreatedEvent]): int =
   em.archetypeCreated.subscribe(cb)
 
@@ -254,9 +245,6 @@ proc offDensified*(em: var EventManager, id: int) =
 
 proc offSparsified*(em: var EventManager, id: int) =
   em.sparsifiedEvent.unsubscribe(id)
-
-proc offCommandBufferFlushed*(em: var EventManager, id: int) =
-  em.commandBufferFlushed.unsubscribe(id)
 
 proc offArchetypeCreated*(em: var EventManager, id: int) =
   em.archetypeCreated.unsubscribe(id)
@@ -339,13 +327,6 @@ proc emitSparsified*(em: var EventManager, oldDense: DenseHandle,
   em.sparsifiedEvent.trigger(SparsifiedEvent(
     oldDense: oldDense,
     newSparse: newSparse,
-  ))
-
-proc emitCommandBufferFlushed*(em: var EventManager, bufferId, entitiesProcessed, operationCount: int) =
-  em.commandBufferFlushed.trigger(CommandBufferFlushedEvent(
-    bufferId: bufferId,
-    entitiesProcessed: entitiesProcessed,
-    operationCount: operationCount
   ))
 
 proc emitArchetypeCreated*(em: var EventManager, archetypeId: int,

@@ -1,7 +1,7 @@
 # Shared source-emission helpers for the text backends.
 
-proc backendShortName(name: string): string =
-  let parts = name.split('.')
+proc backendInternedName(name: string): string =
+  let parts = name.replace(".", "_")
   if parts.len == 0: name else: parts[0]
 
 proc backendIsNativeType(name: string, opencl: bool): bool =
@@ -55,13 +55,13 @@ proc backendType(cache: TypeCache, sourceType: string, opencl: bool): string =
     if opencl: result = "float4x4" else: result = "mat4"
   of "sampler2D":
     if opencl: result = "image2d_t" else: result = "sampler2D"
-  else: result = backendShortName(ty)
+  else: result = backendInternedName(ty)
 
 proc backendTypeId(cache: TypeCache, sourceType: string): int =
   let resolved = cache.equivalences.getOrDefault(sourceType, sourceType)
   result = cache.nameToId.getOrDefault(resolved, -1)
   if result < 0:
-    result = cache.nameToId.getOrDefault(backendShortName(resolved), -1)
+    result = cache.nameToId.getOrDefault(backendInternedName(resolved), -1)
 
 proc backendSupportsType(cache: TypeCache, sourceType: string, opencl: bool,
                          visiting: var seq[int]): bool =
@@ -114,14 +114,14 @@ proc emitBackendTypeDecls*(root: CIRNode, cache: TypeCache,
 
   for typeId in ordered:
     let inst = cache.instances[typeId]
-    let name = backendShortName(inst.name)
+    let name = backendInternedName(inst.name)
     if opencl:
       result.add("typedef struct " & name & " {\n")
     else:
       result.add("struct " & name & " {\n")
     for field in inst.fields:
       result.add("  " & backendType(cache, field.ty, opencl) & " " &
-        backendShortName(field.name) & ";\n")
+        backendInternedName(field.name) & ";\n")
     if opencl:
       result.add("} " & name & ";\n\n")
     else:
@@ -130,12 +130,12 @@ proc emitBackendTypeDecls*(root: CIRNode, cache: TypeCache,
   let items = if root.kind in {cnkStmtList, cnkSection}: root.args else: @[root]
   var sourceFunctions: seq[string] = @[]
   for item in items:
-    if item.kind == cnkFuncDef and backendShortName(item.args[0].name) != "main":
-      sourceFunctions.add(backendShortName(item.args[0].name))
+    if item.kind == cnkFuncDef and backendInternedName(item.args[0].name) != "main":
+      sourceFunctions.add(backendInternedName(item.args[0].name))
 
   var emittedSignatures: seq[string] = @[]
   for inst in cache.instances:
-    if inst.kind != ProcType or backendShortName(inst.name) notin sourceFunctions:
+    if inst.kind != ProcType or backendInternedName(inst.name) notin sourceFunctions:
       continue
     let returnType = if inst.returnType.len == 0: "void" else: inst.returnType
     var checkPath: seq[int] = @[]
@@ -145,11 +145,11 @@ proc emitBackendTypeDecls*(root: CIRNode, cache: TypeCache,
       checkPath.setLen(0)
       if not cache.backendSupportsType(field.ty, opencl, checkPath):
         supported = false
-      let paramName = if field.name.len == 0: "p" & $i else: backendShortName(field.name)
+      let paramName = if field.name.len == 0: "p" & $i else: backendInternedName(field.name)
       params.add(backendType(cache, field.ty, opencl) & " " & paramName)
     if not supported: continue
 
-    let protoName = backendShortName(inst.name)
+    let protoName = backendInternedName(inst.name)
     let signature = backendType(cache, returnType, opencl) & " " & protoName &
       "(" & (if params.len == 0: "void" else: params.join(", ")) & ");"
     if signature notin emittedSignatures:
@@ -161,7 +161,7 @@ proc emitBackendTypeDecls*(root: CIRNode, cache: TypeCache,
 proc backendExpr(cache: TypeCache, node: CIRNode, opencl: bool): string
 
 proc backendCallName(name: string, opencl: bool): string =
-  result = backendShortName(name)
+  result = backendInternedName(name)
   if result.startsWith("newVec") and result.len >= 7:
     let dim = result[6]
     let family = result[^1]
@@ -187,7 +187,7 @@ proc backendExpr(cache: TypeCache, node: CIRNode, opencl: bool): string =
   result = ""
   case node.kind
   of cnkSym, cnkRSym:
-    result = backendShortName(node.name)
+    result = backendInternedName(node.name)
     if not opencl and result == "gl_pos": result = "gl_Position"
   of cnkIntLit:
     result = $node.intVal
@@ -228,7 +228,7 @@ proc backendExpr(cache: TypeCache, node: CIRNode, opencl: bool): string =
     else: result = "0"
   of cnkDotExpr:
     if node.args.len == 2:
-      result = backendExpr(cache, node.args[0], opencl) & "." & backendShortName(node.args[1].name)
+      result = backendExpr(cache, node.args[0], opencl) & "." & backendInternedName(node.args[1].name)
     else: result = "0"
   of cnkArrAt:
     result = backendExpr(cache, node.args[0], opencl) & "[" & backendExpr(cache, node.args[1], opencl) & "]"
@@ -268,7 +268,7 @@ proc backendStmt(cache: TypeCache, node: CIRNode, opencl: bool, level: int): str
   of cnkVarTy:
     let def = node.args[0]
     if def.args.len >= 2:
-      result = ind & backendType(cache, def.args[1].name, opencl) & " " & backendShortName(def.args[0].name)
+      result = ind & backendType(cache, def.args[1].name, opencl) & " " & backendInternedName(def.args[0].name)
       if node.args.len >= 2 and node.args[1].kind != cnkEmpty:
         result.add(" = " & backendExpr(cache, node.args[1], opencl))
       result.add(";")
@@ -304,7 +304,7 @@ proc backendStmt(cache: TypeCache, node: CIRNode, opencl: bool, level: int): str
   of cnkForStmt:
     let declarations = node.args[0]
     let iter = node.args[1]
-    let name = backendShortName(declarations.args[0].args[0].name)
+    let name = backendInternedName(declarations.args[0].args[0].name)
     let start = backendExpr(cache, iter.args[1], opencl)
     let stop = backendExpr(cache, iter.args[2], opencl)
     let op = if iter.args[0].name == "..": " <= " else: " < "
@@ -318,7 +318,7 @@ proc backendStmt(cache: TypeCache, node: CIRNode, opencl: bool, level: int): str
 
 proc backendFunction(cache: TypeCache, node: CIRNode, opencl, isEntry: bool): string =
   result = ""
-  let name = backendShortName(node.args[0].name)
+  let name = backendInternedName(node.args[0].name)
   let retType = backendType(cache, node.args[2].name, opencl)
   var params: seq[string] = @[]
   for param in node.args[1].args:
@@ -326,7 +326,7 @@ proc backendFunction(cache: TypeCache, node: CIRNode, opencl, isEntry: bool): st
         cnkVertexVarying, cnkFragmentInput, cnkFragmentOutput}:
       continue
     let ty = param.args[1].name
-    let pname = backendShortName(param.args[0].name)
+    let pname = backendInternedName(param.args[0].name)
     if param.kind == cnkSSBO:
       let elemTy = cache.getType(ty).returnType
       params.add("__global " & backendType(cache, elemTy, true) & "* " & pname)
@@ -338,7 +338,7 @@ proc backendFunction(cache: TypeCache, node: CIRNode, opencl, isEntry: bool): st
   if isEntry and opencl:
     for param in node.args[1].args:
       if param.kind == cnkGlobalIndex:
-        let varName = backendShortName(param.args[0].name)
+        let varName = backendInternedName(param.args[0].name)
         let ty = backendType(cache, param.args[1].name, true)
         result.add("  " & ty & " " & varName & " = (" & ty & ")get_global_id(0);\n")
   result.add(backendBlock(cache, node.args[3], opencl, 1))

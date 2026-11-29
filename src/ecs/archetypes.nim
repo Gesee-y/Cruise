@@ -2,11 +2,13 @@
 # ################################################## ECS ARCHETYPE GRAPH ############################################################# #
 # #################################################################################################################################### #
 
+import std/[assertions, tables]
+
 type
   ArchetypeNode = object
     id: uint16
     mask*: ArchetypeMask
-    partition: TablePartition
+    partition: nil TablePartition
     edges: array[MAX_COMPONENTS, int] # edges[i] == 0 if no edge when adding the component of id i
     removeEdges: array[MAX_COMPONENTS, int] # removeEdges[i] == 0 if no edge when removing the component of id i
     edgeMask: ArchetypeMask
@@ -25,7 +27,7 @@ type
     lastNode: uint16
     version: int
 
-proc addRequired(m: var ArchetypeMask, comps: seq[int], registry: ptr array[MAX_COMPONENTS, seq[int]]) =
+proc addRequired(m: var ArchetypeMask, comps: seq[int], registry {.byref.}: array[MAX_COMPONENTS, seq[int]]) =
   for c in comps:
     if not m.hasComponent(c):
       m.withComponentInPlace(c)
@@ -56,19 +58,22 @@ proc setRequired(g: var ArchetypeGraph, comp: int, req: int) =
 
 proc isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
   for i in m.getComponents:
-    for j in g.requiredComps[i]:
+    for j in uncheckedBorrow(g.requiredComps[i]):
       if not m.hasComponent(j): return false
 
   return true
 
-proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, id:uint16=graph.nodes.len.uint16): uint16 {.inline.} =
+proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): uint16 {.inline.} =
   check(graph.nodes.len < int(high(uint16)),
     "createNode: archetype count has reached the uint16 maximum (" & $high(uint16) &
     "). Cannot create more archetypes. The ECS supports at most 65 535 distinct " &
     "component combinations.")
+  var id = i
+  if id < 0:
+    id = graph.nodes.len
 
   var res = ArchetypeNode(
-    id: id,
+    id: id.uint16,
     mask: mask,
     partition: nil,
     componentIds: mask.getComponents(),
@@ -76,30 +81,24 @@ proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, id:uint16=graph.
     lastRemEdge: -1,
   )
 
-  if not graph.isValidMask(mask): 
-      raise newException(ValueError, "Cannot create node because of all components requirement aren't fullfiled.")
+  assert graph.isValidMask(mask), "Cannot create node because of all components requirement aren't fullfiled."
 
   for i in 0..<MAX_COMPONENTS:
     res.edges[i] = -1
     res.removeEdges[i] = -1
   
-  if id.int >= graph.nodes.len:
+  if id >= graph.nodes.len:
     graph.nodes.setLen(id+1)
 
   graph.nodes[id] = res
-  graph.maskToId[mask] = id
+  graph.maskToId[mask] = id.uint16
   graph.version += 1
-  id
+  id.uint16
 
-macro initArchetypeGraph*(): ArchetypeGraph =
-  return quote("@") do:
-    var emptyMask: ArchetypeMask
-    var res: ArchetypeGraph
-    new(res)
-    
-    for (m, id) in `@ARCHETYPE_ID_REGISTRY`.pairs:
-      discard res.createNode(m, id.uint16)
-    res
+proc initArchetypeGraph*(): ArchetypeGraph =
+  var emptyMask = default(ArchetypeMask)
+  new(result)
+  discard result.createNode(emptyMask, 0)
 
 proc addComponent*(graph: var ArchetypeGraph, 
                    node: uint16, 
@@ -108,11 +107,10 @@ proc addComponent*(graph: var ArchetypeGraph,
     return getEdge(graph.nodes[node], comp).uint16
   
   var newMask = graph.nodes[node].mask.withComponent(comp)
-  var registry = addr graph.requiredComps
-  newMask.addRequired(graph.requiredComps[comp], registry)
+  newMask.addRequired(graph.requiredComps[comp], graph.requiredComps)
   
   if newMask in graph.maskToId:
-    result = graph.maskToId[newMask]
+    result = graph.maskToId.getOrDefault(newMask)
   else:
     result = graph.createNode(newMask)
 
@@ -121,7 +119,7 @@ proc addComponent*(graph: var ArchetypeGraph,
   if graph.requiredComps[comp].len > 0:
     newMask.withoutComponentInPlace(comp)
     if newMask in graph.maskToId:
-      remNode = graph.maskToId[newMask]
+      remNode = graph.maskToId.getOrDefault(newMask)
     else:
       remNode = graph.createNode(newMask)
   
@@ -158,10 +156,9 @@ proc removeComponent*(graph: var ArchetypeGraph,
   let newMask = graph.nodes[node].mask.withoutComponent(comp)
   
   if newMask in graph.maskToId:
-    result = graph.maskToId[newMask]
+    result = graph.maskToId.getOrDefault(newMask)
   else:
-    if not graph.isValidMask(newMask): 
-      raise newException(ValueError, "Cannot remove components because some still require it.")
+    assert graph.isValidMask(newMask), "Cannot remove components because some still require it."
     result = graph.createNode(newMask)
   
   graph.nodes[node].setRemoveEdgePtr(comp, result)
@@ -177,38 +174,23 @@ proc removeComponent*(graph: var ArchetypeGraph,
 
   return res
 
-macro findArchetype*(graph: var ArchetypeGraph, 
-                    components: static openArray[int]): uint16 =
-  let (m, id) = toArchetypeIDC(components)
-  
-  return quote("@") do:
-    if `@id` >= `@graph`.nodes.len or (`@graph`.nodes[`@id`].id == 0 and `@id` != 0):
-      discard `@graph`.createNode(`@m`, `@id`.uint16)
-    
-    `@id`.uint16
-
-macro findArchetype*(graph: var ArchetypeGraph, 
-                    mask: static ArchetypeMask): uint16 =
-  let (m, id) = toArchetypeIDC(mask.getComponents)
-  
-  return quote("@") do:
-    if `@id` >= `@graph`.nodes.len or (`@graph`.nodes[`@id`].id == 0 and `@id` != 0):
-      discard `@graph`.createNode(`@m`, `@id`.uint16)
-    
-    `@id`.uint16
-
-proc findArchetype*(graph: var ArchetypeGraph, 
-                    components: openArray[int]): uint16 =
-  result = graph.root
-  for comp in components:
-    result = graph.addComponent(result, comp)
-
 proc findArchetype*(graph: var ArchetypeGraph, 
                     mask: ArchetypeMask): uint16 =
   if mask in graph.maskToId:
-    return graph.maskToId[mask]
+    return graph.maskToId.getOrDefault(mask)
 
-  return graph.findArchetype(mask.getComponents())
+  var m = mask
+  for c in mask.getComponents():
+    m.addRequired(graph.requiredComps[c], graph.requiredComps)
+  if m in graph.maskToId:
+    return graph.maskToId.getOrDefault(m)
+
+  return graph.createNode(m)
+
+proc findArchetype*(graph: var ArchetypeGraph, 
+                    components: openArray[int]): uint16 =
+  let mask = maskOf(components)
+  return graph.findArchetype(mask)
 
 proc findArchetypeFast*(graph: var ArchetypeGraph, 
                         mask: ArchetypeMask): uint16 {.inline.} =
@@ -229,7 +211,7 @@ proc findArchetypeFast*(graph: var ArchetypeGraph,
 proc setPartition*(node: var ArchetypeNode, partition: TablePartition) =
   node.partition = partition
 
-proc getPartition*(node: ArchetypeNode): TablePartition =
+proc getPartition*(node: ArchetypeNode): nil TablePartition =
   node.partition
 
 proc getMask*(node: ArchetypeNode): ArchetypeMask =
@@ -259,7 +241,7 @@ proc `$`*(node: ArchetypeNode): string =
   "Node[" & $node.id & "]" & $node.mask
 
 iterator archetypes*(graph: ArchetypeGraph): ArchetypeNode =
-  for i, node in graph.nodes:
+  for i, node in uncheckedBorrow(graph).nodes:
     if node.id > 0 or i == 0:
       yield node
 
