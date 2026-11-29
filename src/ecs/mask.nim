@@ -8,7 +8,7 @@ import ./constants
 type ArchetypeMask* = array[MAX_COMPONENT_LAYER, uint]
 
 template `and`*(a,b:ArchetypeMask): ArchetypeMask =
-  var res: ArchetypeMask
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] and b[i])
@@ -16,7 +16,7 @@ template `and`*(a,b:ArchetypeMask): ArchetypeMask =
   res
 
 template `or`*(a,b:ArchetypeMask): ArchetypeMask =
-  var res: ArchetypeMask
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] or b[i])
@@ -24,7 +24,7 @@ template `or`*(a,b:ArchetypeMask): ArchetypeMask =
   res
 
 template `xor`*(a,b:ArchetypeMask): ArchetypeMask =
-  var res: ArchetypeMask
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] xor b[i])
@@ -32,7 +32,7 @@ template `xor`*(a,b:ArchetypeMask): ArchetypeMask =
   res
 
 template `not`*(a: ArchetypeMask): ArchetypeMask =
-  var res: ArchetypeMask
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = not a[i]
@@ -150,16 +150,6 @@ proc getComponents*(mask: ArchetypeMask): seq[int] =
       bits = bits and (bits - 1)
 
 
-proc matches*(arch, incl, excl: ArchetypeMask): bool {.inline.} =
-  ## Aggressive, single-pass archetype matching.
-  ## Checks if (arch and incl) == incl AND (arch and excl) == 0.
-  for i in 0..<MAX_COMPONENT_LAYER:
-    let a = arch[i]
-    let in_m = incl[i]
-    let ex_m = excl[i]
-    if (a and in_m) != in_m: return false
-    if (a and ex_m) != 0: return false
-  return true
 
 proc matches*(arch, incl, excl: ArchetypeMask): bool {.inline.} =
   ## Aggressive, single-pass archetype matching.

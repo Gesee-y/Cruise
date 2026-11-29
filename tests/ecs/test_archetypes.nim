@@ -1,5 +1,5 @@
 import ../../src/ecs/table
-import unittest
+import ./test_support
 
 test "archetype graph initializes with root only":
   let g = initArchetypeGraph()

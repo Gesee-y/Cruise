@@ -33,9 +33,13 @@ type
     data: array[N, B]
     ticks: array[N, uint64]
 
-  AllFragment* = (SoAFragment | VecFragment) 
+  HasTick = concept
+    func setFragmentTick(v: var Self, i: int, tick: uint64)
 
-  FragmentArray*[N: static int, P: static bool, T: object, S: object, B: object] = object
+  AllFragment* = (VecFragment | SoAFragment) and HasDefault and HasTick
+
+type
+  FragmentArray*[N: static int, P: static bool, T, S: AllFragment, B: object] = object
     ## A dynamically-sized array of data fragments.
     ##
     ## This is the main container used to store a component in SoA layout.
@@ -95,10 +99,22 @@ type
     sparseDataOffset*: int
     sparseBlockSize*: int
 
-template data*[N: static int, P: static bool, T: tuple, B: object](b: SoAFragment[N, P, T, B]): T = b.data
-template data*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): array[N, B] = b.data
-template ticks*[N: static int, P: static bool, T: tuple, B: object](b: SoAFragment[N, P, T, B]): T = b.ticks
-template ticks*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): array[N, B] = b.ticks
+  HasLayoutConfig[B] = concept
+    proc configureRawLayout(raw: var RawFragmentInterface, blockValue: var Self, component: var B)
+    proc configureSparseRawLayout(raw: var RawFragmentInterface, blockValue: var Self, component: var B)
+
+template data*[N: static int, P: static bool, T: tuple, B: object](b: SoAFragment[N, P, T, B]): var T = b.data
+template data*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): var array[N, B] = b.data
+template ticks*[N: static int, P: static bool, T: tuple, B: object](b: SoAFragment[N, P, T, B]): var array[N, uint64] = b.ticks
+template ticks*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): var array[N, uint64] = b.ticks
+
+func setFragmentTick*[N: static int, P: static bool, T: tuple, B: object](
+    b: var SoAFragment[N, P, T, B], i: int, tick: uint64) =
+  b.ticks[i] = tick
+
+func setFragmentTick*[N: static int, P: static bool, B: object](
+    b: var VecFragment[N, P, B], i: int, tick: uint64) =
+  b.ticks[i] = tick
 proc rawAddress(p: pointer, byteOffset: int): pointer {.inline.} =
   cast[pointer](cast[uint](p) + byteOffset.uint)
 
@@ -153,9 +169,7 @@ proc configureSparseRawLayout[Slen: static int, P: static bool, B: object](
   raw.sparseDataOffset = (cast[uint](addr sparseValue.data) -
     cast[uint](addr sparseValue)).int
 
-when defined(nimony):
-  {.push: untyped.}
-proc getRawInterface*[N: static[int], P: static[bool], T, S: AllFragment, B: object](
+proc getRawInterface*[N: static[int], P: static[bool], T, S: AllFragment and HasLayoutConfig, B: object and HasDefault](
     f: var FragmentArray[N, P, T, S, B]): RawFragmentInterface =
   ## Build a type-erased view over a FragmentArray without function pointers.
   when not supportsCopyMem(B):
@@ -179,9 +193,6 @@ proc getRawInterface*[N: static[int], P: static[bool], T, S: AllFragment, B: obj
   var sparseValue = default(S)
   result.configureRawLayout(blockValue, component)
   result.configureSparseRawLayout(sparseValue, component)
-
-when defined(nimony):
-  {.pop.}
 
 proc getBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline.} =
   rawAddress(raw.blocksPtr[].getDensePtrRaw(blockId, raw.blockStride), raw.blockDataOffset)
@@ -466,15 +477,15 @@ when not IS_NIM3:
       f = initFragArr[`@N`, `@P`, SoAFragment[`@N`, `@P`,`@ty`,`@T`], SoAFragment[`@S`, `@P`,`@sy`,`@T`], `@T`]()
       f
 else:
-  when defined(nimony):
-    {.push: untyped.}
   template toSoATuple*(ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE): untyped {.requires: N > 0, plugin: "deps/fragment"}
   
   template toSoAFragmentTy*[T: object, N: static int, P: static bool](): untyped {.untyped, requires: N > 0.} = 
     SoAFragment[N, P, toSoATuple(T, N), T]
   
   template soaCastTo*[T: object, N: static int, P: static bool](obj: pointer): untyped = 
-    cast[FragmentArray[N, P, toSoAFragmentTy[T, N, P](), toSoAFragmentTy[T, SPARSE_BLOCK_SIZE. P](), T]](obj)
+    cast[FragmentArray[N, P,
+      SoAFragment[N, P, toSoATuple(T, N), T],
+      SoAFragment[SPARSE_BLOCK_SIZE, P, toSoATuple(T, SPARSE_BLOCK_SIZE), T], T]](obj)
 
   template vecCastTo*(obj: pointer, Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZE,
       P: static[bool] = false): untyped {.untyped, requires: N > 0.} =
@@ -482,13 +493,19 @@ else:
 
   proc newSoAFragArr*[T: object, N: static int, P: static bool](): untyped {.requires: N > 0.} =
 
-    var f: FragmentArray[N, P, toSoAFragmentTy[T, N, P](), toSoAFragmentTy[T, SPARSE_BLOCK_SIZE. P](), ty]
-    f = initFragArr[N, P, toSoAFragmentTy[T, N, P](), toSoAFragmentTy[T, SPARSE_BLOCK_SIZE. P](), ty]()
+    var f: FragmentArray[N, P,
+      SoAFragment[N, P, toSoATuple(T, N), T],
+      SoAFragment[SPARSE_BLOCK_SIZE, P, toSoATuple(T, SPARSE_BLOCK_SIZE), T], T]
+    f = initFragArr[N, P,
+      SoAFragment[N, P, toSoATuple(T, N), T],
+      SoAFragment[SPARSE_BLOCK_SIZE, P, toSoATuple(T, SPARSE_BLOCK_SIZE), T], T]()
 
     f
 
-  when defined(nimony):
-    {.pop.}
+  template newSoAFragArr*[T: object](ty: typedesc[T], N: static[int] = DEFAULT_BLK_SIZE,
+      P: static[bool] = false): untyped {.untyped, requires: N > 0.} =
+    newSoAFragArr[T, N, P]()
+
 
 # ################################################################################################################################################## #
 # ############################################################## OPERATIONS ######################################################################## #
@@ -540,17 +557,11 @@ template toIdx*(i: uint): uint =
   let (bid, id) = i.getDenseMeta
   id+bid*DEFAULT_BLK_SIZE.uint
 
-when defined(nimony):
-  {.push: untyped.}
-
 template swapVals(b: untyped, i, j: SomeInteger) =
   ## Swap two values inside a buffer.
   let tmp = b[i.uint]
   b[i.uint] = b[j.uint]
   b[j.uint] = tmp
-
-when defined(nimony):
-  {.pop.}
 
 proc overrideVals*[N: static int, P: static bool, T, S: AllFragment, B: object](
     b: var FragmentArray[N, P, T, S, B], dst, src: int)  =
@@ -562,7 +573,7 @@ template overrideVals[N: static int, P: static bool, T: tuple, B: object](b: var
   let value = b[j.uint]
   b[i.uint] = value
 
-proc overrideValsBatch*[N: static[int], P: static[bool], T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B],
+proc overrideValsBatch*[N: static[int], P: static[bool], T, S: AllFragment and HasLayoutConfig, B: object and HasDefault](f: var FragmentArray[N, P, T, S, B],
     ids, swapIds, addIds: seq[uint32]) =
   assert ids.len == swapIds.len and ids.len == addIds.len
   when supportsCopyMem(B):
@@ -574,23 +585,20 @@ proc overrideValsBatch*[N: static[int], P: static[bool], T, S: AllFragment, B: o
       f[addIds[i].uint] = incoming
       f[ids[i].uint] = displaced
 
-when defined(nimony):
-  {.push: untyped.}
-
 template overrideVals*(f, archId, ents, ids, toSwap, toAdd: untyped) =
   ## Redirect to the aggressive batch macro.
   f.overrideValsBatch(ids, toSwap, toAdd)
 
-template setChanged*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], id: uint) =
+template setChanged*[N: static int, P: static bool, T, S: AllFragment and HasTick, B: object](f: var FragmentArray[N, P, T, S, B], id: uint) =
   ## Mark a dense block as modified.
   let (bid, i) = getFragmentMeta[N](id)
 
   f.tick += 1
   f.blkTicks[bid] = f.tick
-  f.blocks[bid].ticks[i] = f.tick
+  f.blocks[bid].setFragmentTick(i, f.tick)
   f.changeFilter.dSet(bid * N + i)
 
-template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], id: uint) =
+template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment and HasTick, B: object](f: var FragmentArray[N, P, T, S, B], id: uint) =
   ## Mark a sparse entry as modified.
   let sbid = id shr BIT_DIVIDER.uint
   let si = id and BIT_REMAINDER.uint
@@ -598,7 +606,7 @@ template setChangedSparse*[N: static int, P: static bool, T, S: AllFragment, B: 
 
   f.tick += 1
   f.sparseTicks[physIdx] = f.tick
-  f.sparse[physIdx].ticks[si] = f.tick
+  f.sparse[physIdx].setFragmentTick(si, f.tick)
   f.changeFilter.sSet(id.int)
 
 template getDenseBlock*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B], block_id: int): untyped = f.blocks[block_id.uint]
@@ -668,9 +676,6 @@ proc newSparseBlocks*[N: static int, P: static bool, T, S: AllFragment, B: objec
 
     f.sparseMask.setL0Block(i.int, m.BitBlock)
 
-when defined(nimony):
-  {.pop.}
-
 proc freeSparseBlock*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: int) =
   ## Free a sparse block and recycle its index for future use.
   if i < f.toSparse.len and f.toSparse[i] != 0:
@@ -678,9 +683,6 @@ proc freeSparseBlock*[N: static int, P: static bool, T, S: AllFragment, B: objec
     f.sparse.unset(f.toSparse[i]-1)
     f.toSparse[i] = 0
     f.sparseMask.setL0Block(i, 0'u.BitBlock)
-
-when defined(nimony):
-  {.push: untyped.}
 
 proc newBlockAt*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B], i: int) =
   ## Allocate a new dense block at a specific index with exponential growth.
@@ -692,9 +694,6 @@ proc newBlockAt*[N: static int, P: static bool, T, S: AllFragment, B: object](f:
   f.blocks[i] = default(T)
   if i >= f.blkTicks.len:
     f.blkTicks.setLen(i+1)
-
-when defined(nimony):
-  {.pop.}
 
 func getBlockId*(i: uint): uint =
   ## Compute the block index for a linear index.
@@ -743,8 +742,6 @@ proc deactivateSparseBit*[N: static int, P: static bool, T, S: AllFragment, B: o
     if f.sparseMask.hasL0(bid) and f.sparseMask.getL0(bid) == 0'u.BitBlock:
       f.freeSparseBlock(bid)
 
-when defined(nimony):
-  {.push: untyped.}
 func `[]=`*[N: static int, P: static bool, T: tuple, B: object](blk: var SoAFragment[N, P, T, B], i: uint, v: B) =
   ## Write a value into a fragment slot.
   check(i.int < N, "Invalid access. " & $(i.int) &
@@ -792,9 +789,6 @@ func `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var 
 template len[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B]): int =
   ## Return the capacity of a fragment.
   N
-when defined(nimony):
-  {.pop.}
-
 iterator iter*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFragment[N, P, T, B]): B =
   ## Iterate over all values in a fragment.
   for i in 0..<N:
@@ -804,9 +798,6 @@ iterator pairs*[N: static int, P: static bool, T: tuple, B: object](blk: SoAFrag
   ## Iterate over (index, value) pairs in a fragment.
   for i in 0..<N:
     yield (i, blk[i.uint])
-
-when defined(nimony):
-  {.push: untyped.}
 
 iterator iter*[N: static int, P: static bool, T, S: AllFragment, B: object](f: FragmentArray[N, P, T, S, B]): B =
   ## Iterate over all values in the fragment array.
@@ -821,9 +812,6 @@ iterator pairs*[N: static int, P: static bool, T, S: AllFragment, B: object](f: 
     for i in 0..<N:
       yield (i+j*N, blk[i.uint])
 
-when defined(nimony):
-  {.pop.}
-
 proc clearDenseChanges*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B]) =
   ## Clear all dense change tracking state.
   f.changeFilter.dLayer.clear()
@@ -831,9 +819,6 @@ proc clearDenseChanges*[N: static int, P: static bool, T, S: AllFragment, B: obj
 proc clearSparseChanges*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B]) =
   ## Clear all sparse change tracking state.
   f.changeFilter.sLayer.clear()
-
-when defined(nimony):
-  {.push: untyped.}
 
 proc clear*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var FragmentArray[N, P, T, S, B]) =
   f.clearDenseChanges()
@@ -843,10 +828,10 @@ proc clear*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var 
     f.blkTicks[i] = 0
 
   for b in f.blocks.mitems:
-    b = typeof(b)()
+    b = default(T)
 
   for b in f.sparse.mitems:
-    b = typeof(b)()
+    b = default(S)
 
   f.sparse.clear()
   f.toSparse.setLen(0)
@@ -854,5 +839,3 @@ proc clear*[N: static int, P: static bool, T, S: AllFragment, B: object](f: var 
   f.sparseMask.clear()
   f.tick = 0
 
-when defined(nimony):
-  {.pop.}

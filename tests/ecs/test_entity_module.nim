@@ -1,4 +1,4 @@
-import std/unittest
+import ./test_support
 import ../../src/ecs/entity
 
 type Position = object

@@ -1,4 +1,4 @@
-import std/[unittest]
+import ./test_support
 import "../../src/ecs/table.nim"
 include "../../src/ecs/plugins/scenetree.nim"
 

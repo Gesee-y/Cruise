@@ -1,4 +1,4 @@
-import unittest
+import ./test_support
 import ../../src/ecs/[constants, mask]
 
 ############################################
@@ -14,7 +14,7 @@ const
 ############################################
 
 proc zeroMask(): ArchetypeMask =
-  var m: ArchetypeMask
+  var m: ArchetypeMask = default(ArchetypeMask)
   for i in 0..<L: m[i] = 0
   m
 

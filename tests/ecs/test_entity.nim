@@ -1,4 +1,5 @@
-import unittest, sequtils, bitops
+import sequtils, bitops
+import ./test_support
 include "../../src/ecs/table.nim"
 
 # === DUMMY COMPONENTS ===

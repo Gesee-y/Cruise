@@ -1,10 +1,7 @@
 # Sparse-indexed storage for fragment blocks.
 
 import ./checks
-when defined(nimony):
-  import unsafeSeqV3
-else:
-  import unsafeSeqV2
+import unsafeSeqV3
 
 type
   CSparseSet*[T: object] = object
@@ -26,21 +23,13 @@ func contains*[T: object](s: CSparseSet[T], i: int): bool
     return false
   uint16(i) in s.actives
 
-when defined(nimony):
-  func denseIndexOf[T: object](s: CSparseSet[T], i: int): int
-      {.ensures: result >= 0 and result < s.dense.len.} =
-    result = s.sparse[i] - 1
-    {.assume: result >= 0 and result < s.dense.len.}
+func denseIndexOf[T: object](s: CSparseSet[T], i: int): int
+    {.ensures: result >= 0 and result < s.dense.len.} =
+  result = s.sparse[i] - 1
+  {.assume: result >= 0 and result < s.dense.len.}
 
-  func `[]`*[T: object](s: CSparseSet[T], i: int): var T =
-    s.dense[s.denseIndexOf(i)]
-
-else:
-  func `[]`*[T: object](s: CSparseSet[T], i: SomeInteger): T =
-    s.dense[s.sparse[i.int] - 1]
-
-  func `[]`*[T: object](s: var CSparseSet[T], i: SomeInteger): var T =
-    s.dense[s.sparse[i.int] - 1]
+func `[]`*[T: object](s: CSparseSet[T], i: int): var T =
+  s.dense[s.denseIndexOf(i)]
 
 proc rawDenseData*[T: object](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.dense)
@@ -48,34 +37,20 @@ proc rawDenseData*[T: object](s: var CSparseSet[T]): pointer =
 proc rawSparseMap*[T: object](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.sparse)
 
-proc denseLen*[T: object](s: CSparseSet[T]): int = s.dense.len
-proc sparseLen*[T: object](s: CSparseSet[T]): int = s.sparse.len
+func denseLen*[T: object](s: CSparseSet[T]): int = s.dense.len
+func sparseLen*[T: object](s: CSparseSet[T]): int = s.sparse.len
 
-when defined(nimony):
-  proc `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
-      {.requires: index >= 0 and index <= high(uint16).int.} =
-    if index >= s.sparse.len:
-      s.sparse.setLen(index + 1)
-    if s.sparse[index] == 0:
-      s.sparse[index] = s.dense.len + 1
-      s.dense.add(value)
-      s.denseIds.add(uint16(index))
-      s.actives.incl(uint16(index))
-    else:
-      s.dense[s.sparse[index] - 1] = value
-else:
-  proc `[]=`*[T: object](s: var CSparseSet[T], index: SomeInteger, value: T) =
-    let index = index.int
-    check(index >= 0 and index <= high(uint16).int, "CSparseSet index is out of range")
-    if index >= s.sparse.len:
-      s.sparse.setLen(index + 1)
-    if s.sparse[index] == 0:
-      s.sparse[index] = s.dense.len + 1
-      s.dense.add(value)
-      s.denseIds.add(uint16(index))
-      s.actives.incl(uint16(index))
-    else:
-      s.dense[s.sparse[index] - 1] = value
+func `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
+    {.requires: index >= 0 and index <= high(uint16).int.} =
+  if index >= s.sparse.len:
+    s.sparse.setLen(index + 1)
+  if s.sparse[index] == 0:
+    s.sparse[index] = s.dense.len + 1
+    s.dense.add(value)
+    s.denseIds.add(uint16(index))
+    s.actives.incl(uint16(index))
+  else:
+    s.dense[s.sparse[index] - 1] = value
 
 template len*[T: object](s: CSparseSet[T]): int = s.dense.len
 

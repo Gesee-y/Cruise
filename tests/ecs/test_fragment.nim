@@ -41,9 +41,10 @@ type
 func newPosition(x, y, z: float32): Position =
   Position(x: x, y: y, z:z)
 
-func setComponent[N: static int, P: static bool](blk: var SoAFragment[N, P, toSoATuple(Position, N), Position], i: uint, v: Position) =
-  blk.data.x[i] = v.x * 2
-  blk.data.y[i] = v.y / 2
+when defined(nimony):
+  func setComponent[N: static int, P: static bool](blk: var SoAFragment[N, P, toSoATuple(Position, N), Position], i: uint, v: Position) =
+    blk.data.x[i] = v.x * 2
+    blk.data.y[i] = v.y / 2
 
 ###############################################
 ## BASIC CONSTRUCTION
@@ -282,9 +283,10 @@ type Pos = object
 func newPos(x, y: float32): Pos =
   Pos(x: x, y: y)
 
-func setComponent[N: static int, P: static bool](blk: var SoAFragment[N, P, toSoATuple(Pos, N), Pos], i: uint, v: Pos) =
-  blk.data.x[i] = v.x * 2
-  blk.data.y[i] = v.y / 2
+when defined(nimony):
+  func setComponent[N: static int, P: static bool](blk: var SoAFragment[N, P, toSoATuple(Pos, N), Pos], i: uint, v: Pos) =
+    blk.data.x[i] = v.x * 2
+    blk.data.y[i] = v.y / 2
 
 #############################################
 ## TESTS

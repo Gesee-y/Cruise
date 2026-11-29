@@ -5,12 +5,13 @@ when defined(nimony):
   type Block = object
     value: int
 
-  var blocks: CSparseSet[Block]
+  var blocks = initCSparseSet[Block]()
   blocks[7] = Block(value: 70)
   blocks[2] = Block(value: 20)
   assert blocks.len == 2
   assert blocks.contains(7)
-  assert blocks.getMut(7).value == 70
+  let storedBlock = blocks[7]
+  assert storedBlock.value == 70
 
   blocks[4] = Block(value: 40)
   blocks.unset(4)

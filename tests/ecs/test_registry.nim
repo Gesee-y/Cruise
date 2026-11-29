@@ -1,5 +1,6 @@
 import ../../src/ecs/registry
-import std/[unittest, tables]
+import std/tables
+import ./test_support
 
 ############################################
 # TEST COMPONENT TYPE

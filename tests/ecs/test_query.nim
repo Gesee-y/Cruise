@@ -1,4 +1,5 @@
-import unittest, sequtils
+import sequtils
+import ./test_support
 include "../../src/ecs/table.nim"
 
 type

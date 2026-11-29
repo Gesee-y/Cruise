@@ -10,7 +10,7 @@ when IS_NIM3:
   import std/[assertions]
 
 type
-  ComponentBox*[N: static int, P: static bool, T: object, S: object, B: object] = ref object of RootObj
+  ComponentBox*[N: static int, P: static bool, T: AllFragment, S: AllFragment, B: object] = ref object of RootObj
     frag*: FragmentArray[N, P, T, S, B]
 
   ComponentEntry* = ref object
@@ -44,7 +44,7 @@ proc hasComponentType*[T](r: ComponentRegistry, t: typedesc[T]): bool {.inline.}
   $T in r.cmap
 
 proc registerComponent*[T: object, P: static bool, L: AllFragment](
-    registry: var ComponentRegistry): int {.untyped.} =
+    registry: var ComponentRegistry): int =
   ## Register component type `T` in `registry` using `$T` as its runtime key.
   ## Returns the component's integer ID. Idempotent if already registered.
   block:
@@ -59,26 +59,36 @@ proc registerComponent*[T: object, P: static bool, L: AllFragment](
       registry.entries.setLen(id + 1)
 
       when L is VecFragment:
-        var box = ComponentBox[DEFAULT_BLK_SIZE, P,
+        let box = ComponentBox[DEFAULT_BLK_SIZE, P,
           VecFragment[DEFAULT_BLK_SIZE, P, T],
           VecFragment[UINT_BITS, P, T], T](
           frag: newVecFragArr[DEFAULT_BLK_SIZE, P, T]()
         )
-        const vecFlag = true
-      else:
-        var box = ComponentBox[DEFAULT_BLK_SIZE, P,
-          toSoAFragmentTy(T, DEFAULT_BLK_SIZE, P),
-          toSoAFragmentTy(T, SPARSE_BLOCK_SIZE, P), T](
-          frag: newSoAFragArr(T, DEFAULT_BLK_SIZE, P)
+        registry.entries[id] = ComponentEntry(
+          owner: cast[RootRef](box), raw: box.frag.getRawInterface(), isVec: true,
+          hasTracking: P
         )
-        const vecFlag = false
-
-      registry.entries[id] = ComponentEntry(
-        owner: box,
-        raw: box.frag.getRawInterface(),
-        isVec: vecFlag,
-        hasTracking: P
-      )
+      else:
+        when defined(nimony):
+          let box = ComponentBox[DEFAULT_BLK_SIZE, P,
+            SoAFragment[DEFAULT_BLK_SIZE, P, toSoATuple(T, DEFAULT_BLK_SIZE), T],
+            SoAFragment[SPARSE_BLOCK_SIZE, P, toSoATuple(T, SPARSE_BLOCK_SIZE), T], T](
+            frag: newSoAFragArr[T, DEFAULT_BLK_SIZE, P]()
+          )
+          registry.entries[id] = ComponentEntry(
+            owner: cast[RootRef](box), raw: box.frag.getRawInterface(), isVec: false,
+            hasTracking: P
+          )
+        else:
+          let box = ComponentBox[DEFAULT_BLK_SIZE, P,
+            toSoAFragmentTy(T, DEFAULT_BLK_SIZE, P),
+            toSoAFragmentTy(T, SPARSE_BLOCK_SIZE, P), T](
+            frag: newSoAFragArr(T, DEFAULT_BLK_SIZE, P)
+          )
+          registry.entries[id] = ComponentEntry(
+            owner: cast[RootRef](box), raw: box.frag.getRawInterface(), isVec: false,
+            hasTracking: P
+          )
       id
 
 when IS_NIM3:
@@ -101,15 +111,17 @@ proc toComponentId*(r: ComponentRegistry, t: string): int =
 template getValue*[B: object, P: static bool](entry: ComponentEntry): untyped =
   ## Cast `entry.raw.rawPointer` to `ptr FragmentArray[..., B]`.
   ## Note: `entry.isVec` tells whether the storage is VecFragment or SoAFragment.
-  cast[ptr FragmentArray[DEFAULT_BLK_SIZE, P, toSoAFragmentTy[B, DEFAULT_BLK_SIZE, P](), toSoAFragmentTy[B, SPARSE_BLOCK_SIZE, P](), B]](entry.raw.rawPointer)
+  cast[ptr FragmentArray[DEFAULT_BLK_SIZE, P,
+    SoAFragment[DEFAULT_BLK_SIZE, P, toSoATuple(B, DEFAULT_BLK_SIZE), B],
+    SoAFragment[SPARSE_BLOCK_SIZE, P, toSoATuple(B, SPARSE_BLOCK_SIZE), B], B]](entry.raw.rawPointer)
 
 template getVecValue*[B: object, P: static bool](entry: ComponentEntry): untyped =
   cast[ptr FragmentArray[DEFAULT_BLK_SIZE, P, VecFragment[DEFAULT_BLK_SIZE, P, B], VecFragment[UINT_BITS, P, B], B]](entry.raw.rawPointer)
 
-proc `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](
+template `[]`*[N: static int, P: static bool, T, S: AllFragment, B: object](
     f: ptr FragmentArray[N, P, T, S, B], i: untyped): untyped =
   f[][i]
 
-proc `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](
+template `[]=`*[N: static int, P: static bool, T, S: AllFragment, B: object](
     f: ptr FragmentArray[N, P, T, S, B], i: untyped, v: B) =
   f[][i] = v
