@@ -118,25 +118,6 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   # Recycle the stable ID (widx) back to the free list.
   world.free_entities.add(d.widx)
 
-template deleteEntity*(dw: var DWEntity) =
-  deleteEntity(dw.w, dw.handle)
-
-template deleteEntityDefer*(buffer: var ECommandBuffer, d: DenseHandle) =
-  ## Defers the deletion of an entity.
-  ##
-  ## Instead of deleting immediately, the command is pushed to a Command Buffer (`cb`).
-  ## This is useful for performing structural changes during iteration where immediate
-  ## deletion would invalidate pointers.
-  ##
-  ## Parameters:
-  ## - world: The mutable `ECSWorld` instance.
-  ## - d: The `DenseHandle` of the entity to delete.
-  ## - buffer_id: The ID of the command buffer to use.
-  buffer.addCommand(eckRemEntity, d)
-
-template deleteEntityDefer*(dw: var DWEntity, buffer_id: int) =
-  deleteEntityDefer(dw.w, dw.handle, buffer_id)
-
 proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: uint16) =
   ## Immediately migrates an entity to a new archetype (Dense storage).
   ##
@@ -216,31 +197,6 @@ proc migrateEntity*(world: var ECSWorld, ents: openArray[DenseHandle],
       let (ids, toSwap, toAdd) = changePartition(world, ents, oldArchId, archNode)
       var ev = world.events
       ev.emitDenseEntityMigratedBatch(ids, toSwap, toAdd, oldArchId, archNode)
-
-proc migrateEntity*(dw: var DWEntity, archNode: uint16) =
-  migrateEntity(dw.w, dw.handle, archNode)
-
-template migrateEntity*(ents: var openArray[DWEntity],
-    archNode: uint16) =
-  if ents.len != 0:
-    var hnd = newSeq[DenseHandle](ents.len)
-    for i in 0..<ents.len:
-      hnd[i] = ents[i].handle
-
-    ents[0].w.migrateEntity(hnd, archNode)
-
-template migrateEntityDefer*(buffer: var ECommandBuffer, d: DenseHandle,
-    archNode: uint16) =
-  ## Defers the migration of an entity.
-  ##
-  ## Adds a migration command to the Command Buffer to be executed later.
-  ##
-  ## Parameters:
-  ## - world: The mutable `ECSWorld` instance.
-  ## - d: The `DenseHandle` of the entity to migrate.
-  ## - archNode: The target `ArchetypeNode` id.
-  ## - buffer_id: The ID of the command buffer.
-  buffer.addCommand(eckRemEntity, d, archNode)
 
 proc addComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[int]) =
   ## Adds components to an existing entity (Dense storage).
@@ -436,9 +392,6 @@ proc deleteEntity*(w: var ECSWorld, s: SparseHandle) =
   # Increment generation to invalidate handles.
   w.sparse_gens[s.id] += 1
 
-proc deleteEntity*(sw: var SWEntity) =
-  deleteEntity(sw.w, sw.handle)
-
 proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: uint16) =
   ## Migrates a sparse entity by activating and deactivating the component
   ## slots that differ between its current archetype and `newArch`.
@@ -460,9 +413,6 @@ proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: uint16) =
   w.sparse_arch[s.id] = newArch
   w.activateComponentsSparse(s.id, toActivate)
 
-proc migrateEntity*(sw: var SWEntity, newArch: uint16) =
-  migrateEntity(sw.w, sw.handle, newArch)
-
 proc migrateEntity*(w: var ECSWorld, entities: openArray[SparseHandle],
     newArch: uint16) =
   for entity in entities:
@@ -470,9 +420,6 @@ proc migrateEntity*(w: var ECSWorld, entities: openArray[SparseHandle],
 
 proc isAlive*(w: ECSWorld, s: SparseHandle): bool =
   s.id < w.sparse_gens.len.uint32 and s.gen == w.sparse_gens[s.id]
-
-proc isAlive*(dw: DWEntity): bool = isAlive(dw.w, dw.handle)
-proc isAlive*(sw: SWEntity): bool = sw.handle.gen == sw.w.sparse_gens[sw.handle.id]
 
 # ################################################################################################################################################# #
 # ################################################### SPARSE/DENSE OPERATIONS ##################################################################### #
@@ -485,7 +432,6 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
   ## - world: The mutable `ECSWorld` instance.
   ## - s: The `SparseHandle` to convert.
   ##
-  ## return: A new `DWEntity` representing the entity in dense storage.
   var d = world.createDenseEntity(0'u16)
   world.migrateEntity(d, world.sparse_arch[s.id])
 
@@ -503,9 +449,6 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
 
   return d
 
-proc makeDense*(sw: var SWEntity): DWEntity =
-  DWEntity(handle: makeDense(sw.w, sw.handle), w: sw.w)
-
 proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   ## Converts a Dense entity into a Sparse entity.
   ##
@@ -513,7 +456,6 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   ## - world: The mutable `ECSWorld` instance.
   ## - d: The `DenseHandle` to convert.
   ##
-  ## return: A new `SWEntity` representing the entity in sparse storage.
   var comps = world.archGraph.nodes[d.obj.archetypeId].componentIds
   var s = world.createSparseEntity(0'u16)
   world.migrateEntity(s, d.obj.archetypeId)
@@ -531,6 +473,3 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   world.deleteEntity(d)
 
   return s
-
-proc makeSparse*(dw: var DWEntity): SWEntity =
-  SWEntity(handle: makeSparse(dw.w, dw.handle), w: dw.w)

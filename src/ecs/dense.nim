@@ -5,7 +5,7 @@
 # Ensures that an archetype has an associated table partition.
 # If none exists, a new partition is created and attached to the archetype node.
 proc createPartition(table: var ECSWorld, arch: uint16): TablePartition =
-  if table.archGraph.nodes[arch].partition.isNil:
+  if table.archGraph.nodes[arch].partition == nil:
     var partition: TablePartition
     new(partition)
     partition.components = cast[seq[int]](table.archGraph.nodes[arch].componentIds)
@@ -70,7 +70,7 @@ proc allocateEntities(
 ): seq[(uint, Range)] =
   result = newSeq[(uint, Range)](n div DEFAULT_BLK_SIZE + 1)
   # First allocation for this archetype
-  if table.archGraph.nodes[archNode].partition.isNil:
+  if table.archGraph.nodes[archNode].partition == nil:
     var partition = createPartition(table, archNode)
     allocateNewBlocks(table, n, result, 0, partition)
   else:
@@ -124,7 +124,7 @@ proc allocateEntity(
 
   zone.r.e += 1
 
-  if isFull(zone):
+  if isFull(zone[]):
     partition.fill_index += 1
 
   (id.uint, e)
@@ -136,11 +136,11 @@ proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
     "deleteRow: archetypeId=" & $arch & " is out of bounds (nodes.len=" &
     $table.archGraph.nodes.len & "). Entity archetypeId field is corrupted.")
   let partition = table.archGraph.nodes[arch].partition
-  check(not partition.isNil,
+  check(partition != nil,
     "deleteRow: archetype " & $arch & " has no partition. " &
     "Entity does not belong to this archetype or was never allocated in it.")
 
-  if partition.zones.len <= partition.fill_index or isEmpty(addr partition.zones[partition.fill_index]):
+  if partition.zones.len <= partition.fill_index or isEmpty(partition.zones[partition.fill_index]):
     check(partition.fill_index > 0,
       "deleteRow: fill_index would underflow (currently 0) for archetype " & $arch &
       ". The partition is empty — possible double-delete or entity count corruption.")
@@ -164,7 +164,7 @@ proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
         entry.raw.overrideVals(i.uint32, lid.uint32)
 
   zone.r.e -= 1
-  last.uint + bid * DEFAULT_BLK_SIZE
+  last.uint + bid * DEFAULT_BLK_SIZE.uint
 
 # Moves a single entity from one archetype partition to another.
 # Returns:
@@ -180,7 +180,7 @@ template changePartition(
     $table.archGraph.nodes.len & ").")
 
   let oldPartition = table.archGraph.nodes[oldArch].partition
-  check(not oldPartition.isNil,
+  check(oldPartition != nil,
     "changePartition: source archetype " & $oldArch & " has no partition. " &
     "Entity does not exist in this archetype.")
   let newPartition = createPartition(table, newArch)
@@ -253,7 +253,7 @@ template changePartition(
           entry.raw.overrideVals(destBase, i.uint32)
 
   # Fix swap-remove in source partition
-  if (i and ID_MASK).int != last:
+  if (i and ID_MASK.uint).int != last:
     for id in oldNode.componentIds:
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
@@ -263,7 +263,7 @@ template changePartition(
         )
 
   newZone.r.e += 1
-  if isFull(newZone):
+  if isFull(newZone[]):
     newPartition.fill_index += 1
 
   (last + blast * DEFAULT_BLK_SIZE, new_id, bid)
@@ -299,7 +299,7 @@ template changePartition(
       "changePartition batch: source partition underflow during batch move. " &
       "More entities requested (" & $ids.len & ") than available in partition.")
     let zone = addr oldPartition.zones[ofil]
-    let r = max(0, zone.r.e - m) ..< zone.r.e
+    let r = max(0, zone.r.e - m)..<zone.r.e
     let bid = zone.block_idx.uint
 
     m -= r.b - r.a + 1

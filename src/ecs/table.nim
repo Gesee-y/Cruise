@@ -66,11 +66,9 @@ type
     resources*: Table[string, pointer]
 
 include "handles.nim"
-include "entity_wrappers.nim"
-include "commands.nim"
 include "events.nim"
 
-template newECSWorld*(max_entities:int=1000000):ECSWorld =
+template newECSWorld*(max_entities:int=100):ECSWorld =
   ## Build a new world with `max_entities` reserved
   ## Only one world shoud exist at the same time
   var w:ECSWorld
@@ -84,33 +82,32 @@ template newECSWorld*(max_entities:int=1000000):ECSWorld =
 
   w.registry = initComponentRegistry()
   w.archGraph = initArchetypeGraph()
-  w.entities = newSeqofCap[Entity](max_entities)
-  w.handles = newSeqofCap[uint32](max_entities)
-  w.free_list = newSeqofCap[uint32](max_entities div 2)
-  w.free_entities = newSeqofCap[uint32](max_entities div 2)
-  w.generations = newSeqofCap[uint16](max_entities)
-  w.sparse_gens = newSeqofCap[uint16](max_entities)
-  w.sparse_arch = newSeqofCap[uint16](max_entities)
+  w.entities = newSeq[Entity](max_entities)
+  w.handles = newSeq[uint32](max_entities)
+  w.free_list = newSeq[uint32](max_entities div 2)
+  w.free_entities = newSeq[uint32](max_entities div 2)
+  w.generations = newSeq[uint16](max_entities)
+  w.sparse_gens = newSeq[uint16](max_entities)
+  w.sparse_arch = newSeq[uint16](max_entities)
 
   var ev = initEventManager()
   GC_ref(ev)
   w.evmanager = cast[pointer](ev)
   w
 
-proc clearEntities*(w: var ECSWorld, max_entities:int=1000000) =
+proc clearEntities*(w: var ECSWorld, max_entities:int=100) =
   for node in w.archGraph.nodes.mitems:
-    if not node.partition.isNil:
+    if node.partition != nil:
       node.partition.clear()
 
   for entry in w.registry.entries:
-    if not entry.isNil:
-      entry.raw.clear()
+    entry.raw.clear()
 
-  w.entities = newSeqofCap[Entity](max_entities)
-  w.free_list = newSeqofCap[uint32](max_entities div 2)
-  w.free_entities = newSeqofCap[uint32](max_entities div 2)
-  w.generations = newSeqofCap[uint16](max_entities)
-  w.sparse_gens = newSeqofCap[uint16](max_entities)
+  w.entities = newSeq[Entity](max_entities)
+  w.free_list = newSeq[uint32](max_entities div 2)
+  w.free_entities = newSeq[uint32](max_entities div 2)
+  w.generations = newSeq[uint16](max_entities)
+  w.sparse_gens = newSeq[uint16](max_entities)
 
 # ################################################################################################################################################## #
 # ###################################################################### OPERATIONS ################################################################ #
@@ -139,8 +136,11 @@ proc unsafeGetResource*[T](w: ECSWorld): T =
   ## Returns a resource but without checking if it actually exist
   cast[T](w.resources[$T])
 
-proc isEmpty(t:TableRange | ptr TableRange):bool = t.r.s == t.r.e
-proc isFull(t:TableRange | ptr TableRange):bool = t.r.e - t.r.s == DEFAULT_BLK_SIZE
+iterator items(r: Range): int =
+  for i in r.s..r.e:
+    yield i
+proc isEmpty(t:TableRange):bool = t.r.s == t.r.e
+proc isFull(t:TableRange):bool = t.r.e - t.r.s == DEFAULT_BLK_SIZE
 
 template getDHandle*(w: ECSWorld, i:untyped): DenseHandle =
   ## Return an handle for entity id `i`
@@ -153,11 +153,11 @@ template getDHandleFromID*(w: ECSWorld, i:untyped): DenseHandle =
   var e = w.handles[i.toIdx]
   w.getDHandle(e)
 
-proc getArchetype*(w:ECSWorld, e:SomeEntity):ArchetypeNode =
+proc getArchetype*(w:ECSWorld, e: Entity):ArchetypeNode =
   ## Return the archetype node of an entity
   return w.archGraph.nodes[e.archetypeId]
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
-  return w.getArchetype(d.obj)
+  return w.getArchetype(d.obj[])
 
 template makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): uint32 =
   ## Bild an entity storage ID from a block id `bid` and intra id `idx`
@@ -191,8 +191,8 @@ proc getStableEntity(world:ECSWorld):uint32 =
     checkWarn(id < high(uint32) - 65535u32,
       "getStableEntity: entity pool nearing uint32 limit (" & $id &
       " / " & $high(uint32) & "). Recycle entities to avoid exhaustion.")
-    world.entities.setLen(id + 1)
-    world.generations.setLen(id + 1)
+    world.entities.setLen(id.int + 1)
+    world.generations.setLen(id.int + 1)
     id
 
 # Same as above but allocate multiple entities
@@ -234,34 +234,32 @@ template requireComponent*(w: var ECSWorld, base: typedesc, comps: typedesc, lay
     let cid = w.registerComponent(comps, layout = layout)
     w.archGraph.requiredComps[bid].add(cid)
 
-template get*[T](world: ECSWorld, t: typedesc[T], P: static bool = false): untyped =
+template get*[T: object, P: static bool](world: ECSWorld, t: typedesc[T]): untyped =
   ## Let you get the components pool for the component `T`
   ## `P` is to enable change tracking on that specific instance.
   let id = toComponentId(world.registry, T)
-  getValue[T](world.registry.entries[id], P)
+  getValue[T, P](world.registry.entries[id])
 
-template get*[T](world: ECSWorld, t: typedesc[T], i: untyped): untyped =
+template get*[T: object](world: ECSWorld, t: typedesc[T]): untyped =
+  ## Let you get the components pool for the component `T`
+  ## `P` is to enable change tracking on that specific instance.
+  let id = toComponentId(world.registry, T)
+  getValue[T, false](world.registry.entries[id])
+
+template get*[T: object](world: ECSWorld, t: typedesc[T], i: untyped): untyped =
   ## Let you get the components an index `i` for the component `T`
   ## `i` is whethever that can index a `FragmentArray`
   let id = toComponentId(world.registry, T)
-  let f = getValue[T](world.registry.entries[id], false)
+  let f = getValue[T, false](world.registry.entries[id])
   f[i]
 
-template get*[T](ent: DWEntity | SWEntity, t: typedesc[T]): untyped =
-  ## For handles that possess a reference to the world
-  ## You can use this to get one of ther components
-  get[T](ent.w, t, ent.handle, false)
-
-template set*[T](world: var ECSWorld, i: untyped, v: T, P: static bool = false): untyped =
+template set*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T): untyped =
   ## For handles that possess a reference to the world
   ## You can use this to set one of ther components
   ## `P` enable change tracking if true
   let id = toComponentId(world.registry, T)
-  var f = getValue[T](world.registry.entries[id], P)
+  var f = getValue[T, P](world.registry.entries[id])
   f[i] = v
-
-template set*[T](ent: var DWEntity | var SWEntity, v: T, P: static bool = false): untyped =
-  set(ent.w, ent.handle, v, P)
 
 include "dense.nim"
 include "sparse.nim"

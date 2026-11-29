@@ -69,13 +69,6 @@ type
     oldDense*: DenseHandle
     newSparse*: SparseHandle
 
-  CommandBufferFlushedEvent* = object
-    ## Event emitted when a command buffer has been flushed.
-    ## Useful for synchronization, profiling or debugging.
-    bufferId*: int
-    entitiesProcessed*: int
-    operationCount*: int
-
   ArchetypeCreatedEvent* = object
     ## Event emitted when a new archetype is created.
     archetypeId*: int
@@ -112,7 +105,6 @@ type
     densifiedEvent: EventPool[DensifiedEvent]
     sparsifiedEvent: EventPool[SparsifiedEvent]
 
-    commandBufferFlushed: EventPool[CommandBufferFlushedEvent]
     archetypeCreated: EventPool[ArchetypeCreatedEvent]
 
 # ################################################################################################# #
@@ -173,7 +165,6 @@ proc initEventManager*(): EventManager =
   result.densifiedEvent = initEventPool[DensifiedEvent]()
   result.sparsifiedEvent = initEventPool[SparsifiedEvent]()
 
-  result.commandBufferFlushed = initEventPool[CommandBufferFlushedEvent]()
   result.archetypeCreated = initEventPool[ArchetypeCreatedEvent]()
 
 
@@ -213,9 +204,6 @@ proc onDensified*(em: var EventManager, cb: EventCallback[DensifiedEvent]): int 
 proc onSparsified*(em: var EventManager, cb: EventCallback[SparsifiedEvent]): int =
   em.sparsifiedEvent.subscribe(cb)
 
-proc onCommandBufferFlushed*(em: var EventManager, cb: EventCallback[CommandBufferFlushedEvent]): int =
-  em.commandBufferFlushed.subscribe(cb)
-
 proc onArchetypeCreated*(em: var EventManager, cb: EventCallback[ArchetypeCreatedEvent]): int =
   em.archetypeCreated.subscribe(cb)
 
@@ -254,9 +242,6 @@ proc offDensified*(em: var EventManager, id: int) =
 
 proc offSparsified*(em: var EventManager, id: int) =
   em.sparsifiedEvent.unsubscribe(id)
-
-proc offCommandBufferFlushed*(em: var EventManager, id: int) =
-  em.commandBufferFlushed.unsubscribe(id)
 
 proc offArchetypeCreated*(em: var EventManager, id: int) =
   em.archetypeCreated.unsubscribe(id)
@@ -339,13 +324,6 @@ proc emitSparsified*(em: var EventManager, oldDense: DenseHandle,
   em.sparsifiedEvent.trigger(SparsifiedEvent(
     oldDense: oldDense,
     newSparse: newSparse,
-  ))
-
-proc emitCommandBufferFlushed*(em: var EventManager, bufferId, entitiesProcessed, operationCount: int) =
-  em.commandBufferFlushed.trigger(CommandBufferFlushedEvent(
-    bufferId: bufferId,
-    entitiesProcessed: entitiesProcessed,
-    operationCount: operationCount
   ))
 
 proc emitArchetypeCreated*(em: var EventManager, archetypeId: int,

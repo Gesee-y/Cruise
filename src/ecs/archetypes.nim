@@ -4,14 +4,11 @@
 
 import std/[assertions, tables]
 
-when defined(nimony):
-  {.feature: "lenientnils".}
-
 type
   ArchetypeNode = object
     id: uint16
     mask*: ArchetypeMask
-    partition: TablePartition
+    partition: nil TablePartition
     edges: array[MAX_COMPONENTS, int] # edges[i] == 0 if no edge when adding the component of id i
     removeEdges: array[MAX_COMPONENTS, int] # removeEdges[i] == 0 if no edge when removing the component of id i
     edgeMask: ArchetypeMask
