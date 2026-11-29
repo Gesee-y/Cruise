@@ -98,7 +98,7 @@ proc allocateSparseEntities*(
 
   table.free_list.setLen(free_cursor + 1)
 
-  var masks: seq[uint]
+  var masks: seq[uint] = @[]
   let baseOffset = table.max_index
 
   while n > 0:

@@ -5,13 +5,14 @@
 # Ensures that an archetype has an associated table partition.
 # If none exists, a new partition is created and attached to the archetype node.
 proc createPartition(table: var ECSWorld, arch: uint16): TablePartition =
-  if table.archGraph.nodes[arch].partition == nil:
-    var partition: TablePartition
-    new(partition)
-    partition.components = cast[seq[int]](table.archGraph.nodes[arch].componentIds)
-    table.archGraph.nodes[arch].partition = partition
-  return table.archGraph.nodes[arch].partition
-
+  var part = table.archGraph.nodes[arch].partition
+  if part == nil:
+    result = TablePartition()
+    result.components = cast[seq[int]](table.archGraph.nodes[arch].componentIds)
+    table.archGraph.nodes[arch].partition = result
+  else:
+    result = part
+  
 # Allocates new dense blocks for a partition.
 # Each block corresponds to DEFAULT_BLK_SIZE contiguous entity slots.
 # The resulting ranges describe which block indices and offsets were allocated.
@@ -36,7 +37,7 @@ proc allocateNewBlocks(
   partition.zones.setLen(pl + s + 1)
 
   for i in 0..s:
-    var trange: TableRange
+    var trange = default(TableRange)
     let e = min(n, DEFAULT_BLK_SIZE)
 
     # Register allocated range
@@ -50,7 +51,7 @@ proc allocateNewBlocks(
     if n >= DEFAULT_BLK_SIZE:
       partition.fill_index += 1
 
-    for id in partition.components:
+    for id in uncheckedBorrow(partition).components:
       if id < table.registry.entries.len:
         table.registry.entries[id].raw.newBlockAt(table.blockCount)
 
@@ -76,26 +77,28 @@ proc allocateEntities(
   else:
     var m = n
     var partition = table.archGraph.nodes[archNode].partition
-    var current = 0
 
-    # Fill existing blocks
-    while m > 0 and partition.fill_index < partition.zones.len:
-      let id = partition.zones[partition.fill_index].block_idx
-      let e = partition.zones[partition.fill_index].r.e
-      let r = min(e + m, DEFAULT_BLK_SIZE)
+    if partition != nil:
+      var current = 0
 
-      partition.zones[partition.fill_index].r.e = r
-      result[current] = ((id.uint, Range(s: e, e: r)))
+      # Fill existing blocks
+      while m > 0 and partition.fill_index < partition.zones.len:
+        let id = partition.zones[partition.fill_index].block_idx
+        let e = partition.zones[partition.fill_index].r.e
+        let r = min(e + m, DEFAULT_BLK_SIZE)
 
-      if r >= DEFAULT_BLK_SIZE:
-        partition.fill_index += 1
+        partition.zones[partition.fill_index].r.e = r
+        result[current] = ((id.uint, Range(s: e, e: r)))
 
-      m -= r - e
-      current += 1
+        if r >= DEFAULT_BLK_SIZE:
+          partition.fill_index += 1
 
-    # Allocate new blocks if necessary
-    if m > 0:
-      allocateNewBlocks(table, m, result, current, partition)
+        m -= r - e
+        current += 1
+
+      # Allocate new blocks if necessary
+      if m > 0:
+        allocateNewBlocks(table, m, result, current, partition)
 
 # Allocates a single dense entity and returns:
 # (block index, offset inside block)
@@ -110,7 +113,7 @@ proc allocateEntity(
   if fill_index >= partition.zones.len:
     partition.zones.setLen(fill_index + 1)
 
-    for id in partition.components:
+    for id in uncheckedBorrow(partition).components:
       if id < table.registry.entries.len:
         table.registry.entries[id].raw.newBlockAt(table.blockCount)
 
@@ -132,6 +135,7 @@ proc allocateEntity(
 # Deletes a dense entity row.
 # Performs swap-remove within the archetype partition.
 proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
+  result = 0'u
   check(arch.int < table.archGraph.nodes.len,
     "deleteRow: archetypeId=" & $arch & " is out of bounds (nodes.len=" &
     $table.archGraph.nodes.len & "). Entity archetypeId field is corrupted.")
@@ -139,6 +143,9 @@ proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
   check(partition != nil,
     "deleteRow: archetype " & $arch & " has no partition. " &
     "Entity does not belong to this archetype or was never allocated in it.")
+   
+  if partition == nil:
+    return 0'u
 
   if partition.zones.len <= partition.fill_index or isEmpty(partition.zones[partition.fill_index]):
     check(partition.fill_index > 0,
@@ -158,13 +165,14 @@ proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
 
   # Move last entity into the deleted slot
   if lid != i:
-    for id in partition.components:
+    for ci in 0 ..< partition.components.len:
+      let id = partition.components[ci]
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
         entry.raw.overrideVals(i.uint32, lid.uint32)
 
   zone.r.e -= 1
-  last.uint + bid * DEFAULT_BLK_SIZE.uint
+  result = last.uint + bid * DEFAULT_BLK_SIZE.uint
 
 # Moves a single entity from one archetype partition to another.
 # Returns:
@@ -179,10 +187,7 @@ template changePartition(
     "changePartition: source archetypeId=" & $oldArch & " is out of bounds (nodes.len=" &
     $table.archGraph.nodes.len & ").")
 
-  let oldPartition = table.archGraph.nodes[oldArch].partition
-  check(oldPartition != nil,
-    "changePartition: source archetype " & $oldArch & " has no partition. " &
-    "Entity does not exist in this archetype.")
+  let oldPartition = cast[TablePartition](table.archGraph.nodes[oldArch].partition)
   let newPartition = createPartition(table, newArch)
   let oldComponents = addr oldPartition.components
 
@@ -213,7 +218,7 @@ template changePartition(
     nZone.r.s = 0
     nZone.r.e = 0
 
-    for id in newPartition.components:
+    for id in uncheckedBorrow(newPartition).components:
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
         entry.raw.newBlockAt(table.blockCount)
@@ -240,7 +245,7 @@ template changePartition(
         entry.raw.overrideVals(destBase, i.uint32)
   elif intersection == newMask:
     # Fast Path: Old archetype contains all new components (e.g. removeComponent)
-    for id in table.archGraph.nodes[newArch].componentIds:
+    for id in uncheckedBorrow(table.archGraph).nodes[newArch].componentIds:
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
         entry.raw.overrideVals(destBase, i.uint32)
@@ -278,7 +283,7 @@ template changePartition(
 ):(seq[uint32], seq[uint32], seq[uint32]) =
   check(ids.len > 0, "Batch change with empty handles")
 
-  let oldPartition = table.archGraph.nodes[oldArch].partition
+  let oldPartition = cast[TablePartition](table.archGraph.nodes[oldArch].partition)
   let newPartition = createPartition(table, newArch)
 
   if oldPartition.zones.len <= oldPartition.fill_index:
@@ -323,7 +328,7 @@ template changePartition(
       newPartition.zones.setLen(nfil + 1)
       newPartition.zones[nfil].block_idx = table.blockCount
 
-      for id in newPartition.components:
+      for id in uncheckedBorrow(newPartition).components:
         if id < table.registry.entries.len:
           let entry = table.registry.entries[id]
           entry.raw.newBlockAt(table.blockCount)

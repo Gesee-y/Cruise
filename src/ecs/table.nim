@@ -261,18 +261,21 @@ template set*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T):
   var f = getValue[T, P](world.registry.entries[id])
   f[i] = v
 
+template set*[T: object](world: var ECSWorld, i: untyped, v: T): untyped =
+  set[T, false](world, i, v)
+
 include "dense.nim"
 include "sparse.nim"
 include "query.nim"
 include "operations.nim"
 
 proc clearDenseChanges*(w: var ECSWorld) =
-  for entry in w.registry.entries:
-    entry.raw.clearDenseChanges()
+  for i in 0 ..< w.registry.entries.len:
+    w.registry.entries[i].raw.clearDenseChanges()
 
 proc clearSparseChanges*(w: var ECSWorld) =
-  for entry in w.registry.entries:
-    entry.raw.clearSparseChanges()
+  for i in 0 ..< w.registry.entries.len:
+    w.registry.entries[i].raw.clearSparseChanges()
 
 proc clearChanges*(w: var ECSWorld) =
   w.clearDenseChanges()

@@ -150,6 +150,7 @@ proc buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryCompone
   ## param: components: A sequence of `QueryComponent` objects defining the filter.
   ## return: A fully constructed `QuerySignature`.
 
+  result = default(QuerySignature[T])
   result.components = components
 
   for comp in components:
@@ -200,10 +201,11 @@ proc evalArchetype(e: QueryExpr, arch: ArchetypeMask): bool =
     evalArchetype(e.left, arch) != evalArchetype(e.right, arch)
 
 proc matchesArchetype[T: tuple](sig: QuerySignature[T], arch: ArchetypeMask): bool {.inline.} =
-  if sig.expr != nil:
+  let expr = sig.expr
+  if expr == nil:
     arch.matches(sig.includeMask, sig.excludeMask)
   else:
-    evalArchetype(sig.expr, arch)
+    evalArchetype(expr, arch)
 
 # ################################################################################################################################################## #
 # ################################################################## DENSE QUERIES ################################################################# #
@@ -218,7 +220,7 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
   let maskCount = ((DEFAULT_BLK_SIZE-1) shr L0_SHIFT) + 1
   var res = newSeq[BitBlock](maskCount)
 
-  var matchedArchs: seq[uint16]
+  var matchedArchs: seq[uint16] = @[]
   if sig.expr == nil:
     let key: QueryKey = (sig.includeMask, sig.excludeMask)
     if not world.queryCache.hasKey(key):
@@ -240,8 +242,10 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
         matchedArchs.add(archNode.id)
 
   for archID in matchedArchs:
-    if world.archGraph.nodes[archID].partition != nil:
-      for zone in world.archGraph.nodes[archID].partition.zones:
+    let part = world.archGraph.nodes[archID].partition
+    if part != nil:
+      for zi in 0 ..< part.zones.len:
+        let zone = part.zones[zi]
         block inner:
           var masked = false
 
@@ -312,8 +316,10 @@ iterator items*(qr:DenseQueryResult):(int, HSlice[int, int]) =
   ##         - `int`: The Block Index.
   ##         - `HSlice[int, int]`: The range of entity indices.
 
-  for partition in qr.part:
-    for zone in partition.zones:
+  for pi in 0 ..< qr.part.len:
+    let partition = qr.part[pi]
+    for zi in 0 ..< partition.zones.len:
+      let zone = partition.zones[zi]
       yield (zone.block_idx, zone.r.s..<zone.r.e)
 
 proc denseQueryCount*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): int =
@@ -404,8 +410,8 @@ iterator sparseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, 
     for chunkIdx in res.blkIter:
       yield (chunkIdx, SparseIterator(m: res.getL0(chunkIdx)))
   else:
-    var includeIds: seq[int]
-    var excludeIds: seq[int]
+    var includeIds: seq[int] = @[]
+    var excludeIds: seq[int] = @[]
 
     for comp in sig.components:
       case comp.op
@@ -520,7 +526,7 @@ proc flattenSimpleExpr(e: QueryExpr, comps: var seq[QueryComponent]) =
 proc buildQuerySignature*(world: ECSWorld, expr: QueryExpr): QuerySignature[tuple[]] =
   result = default(QuerySignature[tuple[]])
   if not hasBranchingOp(expr):
-    var comps: seq[QueryComponent]
+    var comps: seq[QueryComponent] = @[]
     flattenSimpleExpr(expr, comps)
     result = buildQuerySignature[tuple[]](world, comps)
   else:

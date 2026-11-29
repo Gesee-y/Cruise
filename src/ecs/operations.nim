@@ -25,10 +25,7 @@ proc createDenseEntity*(w: ECSWorld, arch: uint16): DenseHandle =
   e.id = makeId(bid, id)
   e.archetypeId = arch
 
-  var d = DenseHandle()
-  d.widx = pid
-  d.gen = world.generations[pid]
-  d.world = world
+  var d = DenseHandle(widx: pid, gen: world.generations[pid], world: world)
   if EVENT_ACTIVE:
     var ev = world.events
     ev.emitDenseEntityCreated(d)
@@ -41,7 +38,7 @@ proc createDenseEntity*(w: ECSWorld, comps: openArray[int]): DenseHandle =
 
 proc createDenseEntity*[C: tuple](w: var ECSWorld,
     components: C): DenseHandle =
-  var componentIds: seq[int]
+  var componentIds: seq[int] = @[]
   for _, component in fieldPairs(components):
     componentIds.add(w.registerComponent(typeof(component)))
   result = w.createDenseEntity(w.archGraph.findArchetype(componentIds))
@@ -50,7 +47,7 @@ proc createDenseEntity*[C: tuple](w: var ECSWorld,
 
 proc createDenseEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
   var world = w
-  result = newSeq[DenseHandle](n)
+  result = newSeqOfCap[DenseHandle](n)
   let pids = getStableEntities(world, n)
   let res = allocateEntities(world, n, arch)
   var current = 0
@@ -65,7 +62,7 @@ proc createDenseEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
       e.id = makeId(bid, id)
       e.archetypeId = arch
 
-      result[current] = DenseHandle(world: world, widx: pid, gen: world.generations[pid])
+      result.add(DenseHandle(world: world, widx: pid, gen: world.generations[pid]))
       current += 1
 
 proc createDenseEntities*(w: ECSWorld, n: int, comps: openArray[int]): seq[DenseHandle] =
@@ -388,7 +385,8 @@ proc deleteEntity*(w: var ECSWorld, s: SparseHandle) =
   ## - s: The `SparseHandle` of the entity to delete.
   var ev = w.events
   ev.emitSparseEntityDestroyed(s)
-  w.deleteSparseRow(s.id, w.archGraph.nodes[w.sparse_arch[s.id]].componentIds)
+  let comps = w.archGraph.nodes[w.sparse_arch[s.id]].componentIds
+  w.deleteSparseRow(s.id, comps)
   # Increment generation to invalidate handles.
   w.sparse_gens[s.id] += 1
 
@@ -436,7 +434,9 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
   world.migrateEntity(d, world.sparse_arch[s.id])
 
   # Iterate through the component mask to find active components.
-  for id in world.archGraph.nodes[world.sparse_arch[s.id]].componentIds:
+  let comps = world.archGraph.nodes[world.sparse_arch[s.id]].componentIds
+  for ci in 0 ..< comps.len:
+    let id = comps[ci]
     var entry = world.registry.entries[id]
 
     # Invoke the specific copy operation (Sparse to Dense).

@@ -86,6 +86,7 @@ type
     ## Pool storing callbacks for a given event type.
     ## Uses a free-list to avoid reallocations.
     callbacks: seq[EventCallback[T]]
+    active: seq[bool]
     freeSlots: seq[int]
 
   EventManager* = ref object
@@ -113,8 +114,7 @@ type
 
 proc initEventPool*[T](): EventPool[T] =
   ## Initialize an empty event pool.
-  result.callbacks = @[]
-  result.freeSlots = @[]
+  result = EventPool[T](callbacks: @[], active: @[], freeSlots: @[])
 
 proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
   ## Subscribe a callback to an event pool.
@@ -122,25 +122,28 @@ proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
   if pool.freeSlots.len > 0:
     result = pool.freeSlots.pop()
     pool.callbacks[result] = callback
+    pool.active[result] = true
   else:
     result = pool.callbacks.len
     pool.callbacks.add(callback)
+    pool.active.add(true)
 
 proc unsubscribe*[T](pool: var EventPool[T], id: int) =
   ## Unsubscribe a callback using its subscription ID.
   if id >= 0 and id < pool.callbacks.len:
-    pool.callbacks[id] = nil
+    pool.active[id] = false
     pool.freeSlots.add(id)
 
 proc trigger*[T](pool: var EventPool[T], event: T) =
   ## Trigger an event and notify all subscribed callbacks.
-  for callback in pool.callbacks:
-    if callback != nil:
-      callback(event)
+  for i in 0 ..< pool.callbacks.len:
+    if pool.active[i]:
+      pool.callbacks[i](event)
 
 proc clear*[T](pool: var EventPool[T]) =
   ## Clear all callbacks from the pool.
   pool.callbacks.setLen(0)
+  pool.active.setLen(0)
   pool.freeSlots.setLen(0)
 
 # ################################################################################################# #

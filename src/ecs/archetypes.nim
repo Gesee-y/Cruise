@@ -63,11 +63,12 @@ proc isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
 
   return true
 
-proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, id:int = -1): uint16 {.inline.} =
+proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): uint16 {.inline.} =
   check(graph.nodes.len < int(high(uint16)),
     "createNode: archetype count has reached the uint16 maximum (" & $high(uint16) &
     "). Cannot create more archetypes. The ECS supports at most 65 535 distinct " &
     "component combinations.")
+  var id = i
   if id < 0:
     id = graph.nodes.len
 
@@ -109,7 +110,7 @@ proc addComponent*(graph: var ArchetypeGraph,
   newMask.addRequired(graph.requiredComps[comp], graph.requiredComps)
   
   if newMask in graph.maskToId:
-    result = graph.maskToId[newMask]
+    result = graph.maskToId.getOrDefault(newMask)
   else:
     result = graph.createNode(newMask)
 
@@ -118,7 +119,7 @@ proc addComponent*(graph: var ArchetypeGraph,
   if graph.requiredComps[comp].len > 0:
     newMask.withoutComponentInPlace(comp)
     if newMask in graph.maskToId:
-      remNode = graph.maskToId[newMask]
+      remNode = graph.maskToId.getOrDefault(newMask)
     else:
       remNode = graph.createNode(newMask)
   
@@ -155,7 +156,7 @@ proc removeComponent*(graph: var ArchetypeGraph,
   let newMask = graph.nodes[node].mask.withoutComponent(comp)
   
   if newMask in graph.maskToId:
-    result = graph.maskToId[newMask]
+    result = graph.maskToId.getOrDefault(newMask)
   else:
     assert graph.isValidMask(newMask), "Cannot remove components because some still require it."
     result = graph.createNode(newMask)
@@ -176,13 +177,13 @@ proc removeComponent*(graph: var ArchetypeGraph,
 proc findArchetype*(graph: var ArchetypeGraph, 
                     mask: ArchetypeMask): uint16 =
   if mask in graph.maskToId:
-    return graph.maskToId[mask]
+    return graph.maskToId.getOrDefault(mask)
 
   var m = mask
   for c in mask.getComponents():
     m.addRequired(graph.requiredComps[c], graph.requiredComps)
   if m in graph.maskToId:
-    return graph.maskToId[m]
+    return graph.maskToId.getOrDefault(m)
 
   return graph.createNode(m)
 
