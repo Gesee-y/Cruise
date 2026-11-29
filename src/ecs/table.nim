@@ -34,7 +34,7 @@ proc clear(t: var TableRange) =
   t.r = default(Range)
 
 proc clear(t: var TablePartition) =
-  for z in t.zones.mitems:
+  for z in uncheckedBorrow(t).zones.mitems:
     z.clear()
   t.fill_index = 0
 
@@ -96,11 +96,11 @@ template newECSWorld*(max_entities:int=100):ECSWorld =
   w
 
 proc clearEntities*(w: var ECSWorld, max_entities:int=100) =
-  for node in w.archGraph.nodes.mitems:
+  for node in uncheckedBorrow(w.archGraph).nodes.mitems:
     if node.partition != nil:
       node.partition.clear()
 
-  for entry in w.registry.entries:
+  for entry in uncheckedBorrow(w).registry.entries:
     entry.raw.clear()
 
   w.entities = newSeq[Entity](max_entities)
@@ -197,7 +197,7 @@ proc getStableEntity(world:ECSWorld):uint32 =
 
 # Same as above but allocate multiple entities
 proc getStableEntities(world:ECSWorld, n:int):seq[uint32] =
-  result.setLen(n)
+  result = newSeq[uint32](n)
   let free_len = world.free_entities.len
   let start = max(0, free_len-n)
 
@@ -265,20 +265,6 @@ include "dense.nim"
 include "sparse.nim"
 include "query.nim"
 include "operations.nim"
-
-proc process(world: var ECSWorld, cb: var ECommandBuffer) =
-  for cmd in cb.denseEntityRemoved:
-    case cmd.entityKind:
-      of ecekDense:
-        for e in cmd.dEntities:
-          world.deleteEntity(e)
-      of ecekSparse:
-        for e in cmd.sEntities:
-          world.deleteEntity(e)
-
-  for i, cmds in cb.denseEntityMigrate.pairs:
-    for j, cmd in cmds.pairs:
-      world.migrateEntity(cmd.dEntities, j.uint16)
 
 proc clearDenseChanges*(w: var ECSWorld) =
   for entry in w.registry.entries:

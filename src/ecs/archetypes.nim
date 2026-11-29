@@ -58,7 +58,7 @@ proc setRequired(g: var ArchetypeGraph, comp: int, req: int) =
 
 proc isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
   for i in m.getComponents:
-    for j in g.requiredComps[i]:
+    for j in uncheckedBorrow(g.requiredComps[i]):
       if not m.hasComponent(j): return false
 
   return true
@@ -95,7 +95,7 @@ proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, id:int = -1): ui
   id.uint16
 
 proc initArchetypeGraph*(): ArchetypeGraph =
-  var emptyMask: ArchetypeMask
+  var emptyMask = default(ArchetypeMask)
   new(result)
   discard result.createNode(emptyMask, 0)
 
@@ -210,7 +210,7 @@ proc findArchetypeFast*(graph: var ArchetypeGraph,
 proc setPartition*(node: var ArchetypeNode, partition: TablePartition) =
   node.partition = partition
 
-proc getPartition*(node: ArchetypeNode): TablePartition =
+proc getPartition*(node: ArchetypeNode): nil TablePartition =
   node.partition
 
 proc getMask*(node: ArchetypeNode): ArchetypeMask =
@@ -240,7 +240,7 @@ proc `$`*(node: ArchetypeNode): string =
   "Node[" & $node.id & "]" & $node.mask
 
 iterator archetypes*(graph: ArchetypeGraph): ArchetypeNode =
-  for i, node in graph.nodes:
+  for i, node in uncheckedBorrow(graph).nodes:
     if node.id > 0 or i == 0:
       yield node
 
