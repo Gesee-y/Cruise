@@ -4,6 +4,7 @@
 
 import std/[assertions, tables]
 
+
 type
   ArchetypeNode = object
     id: uint16
@@ -21,13 +22,13 @@ type
     root: uint16
     nodes: seq[ArchetypeNode]
     maskToId: Table[ArchetypeMask, uint16]
-    requiredComps: array[MAX_COMPONENTS, seq[int]]
+    requiredComps: array[MAX_COMPONENTS, seq[ComponentId]]
     lru_active: bool
     lastMask: ArchetypeMask
     lastNode: uint16
     version: int
 
-proc addRequired(m: var ArchetypeMask, comps: seq[int], registry {.byref.}: array[MAX_COMPONENTS, seq[int]]) =
+proc addRequired(m: var ArchetypeMask, comps: seq[ComponentId], registry {.byref.}: array[MAX_COMPONENTS, seq[int]]) =
   for c in comps:
     if not m.hasComponent(c):
       m.withComponentInPlace(c)

@@ -70,7 +70,7 @@ template getBit*(a:var ArchetypeMask, i:int):uint {.requires: i >= 0 and i < MAX
 
 {.push inline.}
 
-func maskOf*(ids: varargs[range[0..MAX_COMPONENTS-1]]): ArchetypeMask =
+func maskOf*(ids: varargs[ComponentId]): ArchetypeMask =
   var m: ArchetypeMask = default(ArchetypeMask)
   for id in ids:
     let layer = id shr BIT_DIVIDER
@@ -90,37 +90,40 @@ func `==`*(a, b: ArchetypeMask): bool =
       return false
   return true
 
-func withComponentInPlace*(mask: var ArchetypeMask, comp: int) {.requires: comp >= 0 and comp < MAX_COMPONENTS.} =
+func withComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
   let layer = comp shr BIT_DIVIDER
   let bit = comp and BIT_REMAINDER
   mask[layer] = mask[layer] or (1'u shl bit)
 
-func withComponent*(mask: ArchetypeMask, comp: int): ArchetypeMask {.requires: comp >= 0 and comp < MAX_COMPONENTS.} =
+func withComponent*(mask: ArchetypeMask, comp: ComponentId): ArchetypeMask =
   result = mask
   let layer = comp shr BIT_DIVIDER
   let bit = comp and BIT_REMAINDER
   result[layer] = result[layer] or (1'u shl bit)
 
-func withoutComponentInPlace*(mask: var ArchetypeMask, comp: int) {.requires: comp >= 0 and comp < MAX_COMPONENTS.} =
+func withoutComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
   let layer = comp shr BIT_DIVIDER
   let bit = comp and BIT_REMAINDER
   mask[layer] = mask[layer] and not (1'u shl bit)
 
-func withoutComponent*(mask: ArchetypeMask, comp: int): ArchetypeMask {.requires: comp >= 0 and comp < MAX_COMPONENTS.} =
+func withoutComponent*(mask: ArchetypeMask, comp: ComponentId): ArchetypeMask =
   result = mask
   let layer = comp shr BIT_DIVIDER
   let bit = comp and BIT_REMAINDER
   result[layer] = result[layer] and not (1'u shl bit)
 
-func hasComponent*(mask: ArchetypeMask, comp: int): bool {.requires: comp >= 0 and comp < MAX_COMPONENTS.} =
+func hasComponent*(mask: ArchetypeMask, comp: ComponentId): bool =
   let layer = comp shr BIT_DIVIDER
   let bit = comp and BIT_REMAINDER
   return (mask[layer] and (1'u shl bit)) != 0
 
 func componentCount*(mask: ArchetypeMask): int {.ensures: result >= 0 and result <= MAX_COMPONENTS.} =
   result = 0
-  for layer in mask:
-    result += popcount(layer.uint)
+  for i in 0..<MAX_COMPONENT_LAYER:
+    let layer = mask[i]
+    result = popcount(layer)
+
+  {.assume: result >= 0 and result <= MAX_COMPONENTS.}
 
 {.pop.}
 
@@ -129,9 +132,9 @@ func hash*(mask: ArchetypeMask): Hash =
   for i in 1..<mask.len:
     result = result !& hash(mask[i])
 
-func getComponents*(mask: ArchetypeMask): seq[int] =
+func getComponents*(mask: ArchetypeMask): seq[ComponentId] =
   let count = mask.componentCount()
-  result = newSeqOfCap[int](count)
+  result = newSeqOfCap[ComponentId](count)
 
   for layer in 0..<MAX_COMPONENT_LAYER:
     var bits = mask[layer]

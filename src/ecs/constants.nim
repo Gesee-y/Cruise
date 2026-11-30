@@ -37,3 +37,7 @@ else:
     L0_BITS* = 64
     L0_SHIFT* = 6
     L0_MASK* = 63
+
+type
+  ComponentId* = range[0..MAX_COMPONENTS-1]
+  
