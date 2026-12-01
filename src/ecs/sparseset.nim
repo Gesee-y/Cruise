@@ -33,12 +33,14 @@ func contains*[T](s: CSparseSet[T], i: int): bool
     return false
   uint16(i) in s.actives
 
-func denseIndexOf[T](s: CSparseSet[T], i: int): int
-    {.ensures: result >= 0 and result < s.dense.len.} =
+func denseIndexOf[T](s: CSparseSet[T], i: int): int {.requires: i >= 0 and i < s.sparse.len,
+    ensures: result >= 0 and result < s.dense.len.} =
+
   result = s.sparse[i] - 1
   {.assume: result >= 0 and result < s.dense.len.}
 
-func `[]`*[T](s: CSparseSet[T], i: int): var T =
+func `[]`*[T](s: CSparseSet[T], i: int): var T {.requires: i >= 0 and i < s.sparse.len.} =
+  assert i in s, "Can't get a value that's not included in the sparse set, i = " & $i
   s.dense[s.denseIndexOf(i)]
 func getOrDefault*[T: HasDefault](s: CSparseSet[T], i: int, def = default(T)): T =
   if i in s:

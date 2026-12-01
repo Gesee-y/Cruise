@@ -1,24 +1,3 @@
-## unsafeSeq - Type-erased unsafe access to Nim's built-in seq internals.
-##
-## Nim's seq[T] (NimSeqV2[T]) layout in memory:
-##
-##   seq variable  (on stack / in struct):
-##     [0]              len : int
-##     [sizeof(int)]    p   : pointer  →  heap payload
-##
-##   heap payload  (NimSeqPayload[T]):
-##     [0]              cap  : int
-##     [sizeof(int)]    data : UncheckedArray[T]   (assumes elemAlign <= sizeof(int))
-##
-## All procs below operate on a `pointer` to the seq variable itself,
-## enabling archetype / ECS code to manipulate seqs without knowing T.
-##
-## Assumes element alignment <= sizeof(int) (true for all ECS component types).
-
-# -----------------------------------------------------------------------------
-# Internal layout accessors (not exported)
-# -----------------------------------------------------------------------------
-
 import std/[assertions]
 
 {.feature: "staticContracts".}
@@ -74,7 +53,7 @@ proc unsafeSeqDataPtr*(seqVar: pointer): pointer {.inline.} =
 # Growth helpers
 # -----------------------------------------------------------------------------
 
-func nextCap(current: int): int {.inline, ensures: result > current.} =
+func nextCap(current: int): int {.inline, requires: current >= 0, ensures: result > current.} =
   if current == 0: 
     result = 4 
   else: 
@@ -86,7 +65,7 @@ func nextCap(current: int): int {.inline, ensures: result > current.} =
 proc growPayload*(seqVar: pointer; stride: int; minCap: int) {.requires: stride >= 0 and minCap >= 1.} =
   let payloadPtrLoc = seqPayloadPtr(seqVar)
   let oldPayload    = payloadPtrLoc[]
-  let oldCap        = payloadCapPtr(oldPayload)[]
+  let oldCap        = max(0, payloadCapPtr(oldPayload)[])
 
   var newCap = nextCap(oldCap)
   if newCap < minCap:
@@ -272,7 +251,7 @@ proc toVSeq*[T: HasDefault](s: seq[T]): VSeq[T] {.ensures: s.len == result.len.}
 
 converter toOpenArray*[T](s {.byref.}: VSeq[T]): openArray[T] {.inline, establishesBorrow.} =
   result = openArray[T]()
-  let data = [cast[int](addr s), s.len]
+  let data = [cast[int](addr s[0]), s.len]
   copyMem(addr result, addr data, sizeof(addr s) + sizeof(int))
 
 proc clear*[T: HasDefault](s: var VSeq[T]) = 
