@@ -3,6 +3,8 @@
 import ./checks
 import unsafeSeqV3
 
+{.feature: "staticContracts".}
+
 type
   CSparseSet*[T: object] = object
     sparse: VSeq[int]                 # Dense position + 1; zero means absent.

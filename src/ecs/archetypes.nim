@@ -3,17 +3,17 @@
 # #################################################################################################################################### #
 
 import std/[assertions, tables]
-
+import sparseset
 
 type
   ArchetypeNode = object
     id: uint16
     mask*: ArchetypeMask
     partition: nil TablePartition
-    edges: array[MAX_COMPONENTS, int] # edges[i] == 0 if no edge when adding the component of id i
-    removeEdges: array[MAX_COMPONENTS, int] # removeEdges[i] == 0 if no edge when removing the component of id i
+    edges: CSparseSet[int] # edges[i] == 0 if no edge when adding the component of id i
+    removeEdges: CSparseSet[int] # removeEdges[i] == 0 if no edge when removing the component of id i
     edgeMask: ArchetypeMask
-    componentIds: seq[int]
+    componentIds: seq[ComponentId]
     lastEdge:int
     lastRemEdge:int
   
@@ -22,27 +22,27 @@ type
     root: uint16
     nodes: seq[ArchetypeNode]
     maskToId: Table[ArchetypeMask, uint16]
-    requiredComps: array[MAX_COMPONENTS, seq[ComponentId]]
+    requiredComps: CSparseSet[set[ComponentId]]
     lru_active: bool
     lastMask: ArchetypeMask
     lastNode: uint16
     version: int
 
-proc addRequired(m: var ArchetypeMask, comps: seq[ComponentId], registry {.byref.}: array[MAX_COMPONENTS, seq[int]]) =
+proc addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref.}: CSparseSet[set[ComponentId]]) =
   for c in comps:
     if not m.hasComponent(c):
       m.withComponentInPlace(c)
-      m.addRequired(registry[c], registry)
+      m.addRequired(registry.getOrDefault(c), registry)
 
-template hasEdge(node: ArchetypeNode, comp: int): bool =
-  node.edges[comp] > 0
+template hasEdge(node: ArchetypeNode, comp: ComponentId): bool =
+  comp in node.edges
 
-template setEdge(node: ArchetypeNode, comp: int) =
-  let idx = comp shr 6
-  let bit = comp and 63
+template setEdge(node: ArchetypeNode, comp: ComponentId) =
+  let idx = comp shr BIT_DIVIDER
+  let bit = comp and BIT_REMAINDER
   node.edgeMask[idx] = node.edgeMask[idx] or (1'u64 shl bit)
 
-template getEdge(node: ArchetypeNode, comp: int): int =
+template getEdge(node: ArchetypeNode, comp: ComponentId): ComponentId  =
   node.edges[comp]
 
 template setEdgePtr(node: var ArchetypeNode, comp: int, target: uint16) =
