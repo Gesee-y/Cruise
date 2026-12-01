@@ -2,6 +2,7 @@
 
 import ./checks
 import unsafeSeqV3
+import std/[assertions]
 
 {.feature: "staticContracts".}
 
@@ -11,6 +12,13 @@ type
     dense: VSeq[T]
     denseIds: seq[uint16]
     actives: set[uint16]
+
+  RawSparseSet* = object
+    ## Type-erased view over a `CSparseSet[T]`, sharing identical field layout.
+    sparse*: VSeq[int] 
+    dense*: VSeq[byte] # Just a placeholder to match the memory layout of the typed sparse set
+    denseIds*: seq[uint16]
+    actives*: set[uint16]
 
 func initCSparseSet*[T: object](): CSparseSet[T] =
   result = CSparseSet[T](
@@ -42,7 +50,7 @@ proc rawSparseMap*[T: object](s: var CSparseSet[T]): pointer =
 func denseLen*[T: object](s: CSparseSet[T]): int = s.dense.len
 func sparseLen*[T: object](s: CSparseSet[T]): int = s.sparse.len
 
-proc `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
+func `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
     {.requires: index >= 0 and index <= high(uint16).int.} =
   if index >= s.sparse.len:
     s.sparse.setLen(index + 1)
@@ -56,7 +64,7 @@ proc `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
 
 template len*[T: object](s: CSparseSet[T]): int = s.dense.len
 
-proc unset*[T: object](s: var CSparseSet[T], index: int) =
+func unset*[T: object](s: var CSparseSet[T], index: int) =
   if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
     let denseIndex = s.sparse[index] - 1
     let last = s.dense.high
@@ -70,23 +78,14 @@ proc unset*[T: object](s: var CSparseSet[T], index: int) =
     s.sparse[index] = 0
     s.actives.excl(uint16(index))
 
-when not defined(nimony):
-  proc setLen*[T: object](s: var CSparseSet[T], n: int) =
-    check(n >= 0 and n <= high(uint16).int + 1, "CSparseSet length is out of range")
-    for i in countdown(s.sparse.high, n):
-      s.unset(i)
-    for i in 0 ..< n:
-      if not s.contains(i):
-        s[i] = default(T)
-else:
-  proc setLen*[T: object and HasDefault](s: var CSparseSet[T], n: int)
-      {.requires: n >= 0 and n <= high(uint16).int + 1.} =
-    check(n >= 0 and n <= high(uint16).int + 1, "CSparseSet length is out of range")
-    for i in countdown(s.sparse.high, n):
-      s.unset(i)
-    for i in 0 ..< n:
-      if not s.contains(i):
-        s[i] = default(T)
+func setLen*[T: object and HasDefault](s: var CSparseSet[T], n: int)
+    {.requires: n >= 0 and n <= high(uint16).int + 1.} =
+  check(n >= 0 and n <= high(uint16).int + 1, "CSparseSet length is out of range")
+  for i in countdown(s.sparse.high, n):
+    s.unset(i)
+  for i in 0 ..< n:
+    if not s.contains(i):
+      s[i] = default(T)
 
 iterator items*[T: object](s: CSparseSet[T]): T =
   for id in s.actives:
@@ -100,80 +99,91 @@ iterator pairs*[T: object](s: CSparseSet[T]): (int, T) =
   for id in s.actives:
     yield (id.int, s.dense[s.sparse[id.int] - 1])
 
-
-proc clear*[T: object](s: var CSparseSet[T]) =
+func clear*[T: object](s: var CSparseSet[T]) =
   s.dense.setLen(0)
   s.denseIds.setLen(0)
   s.sparse.setLen(0)
   s.actives = {}
 
-type
-  RawSparseSet* = object
-    ## Type-erased view over a `CSparseSet[T]`, sharing identical field layout.
-    sparse*: VSeq[int] 
-    dense*: VSeq[byte] # Just a placeholder to match the memory layout of the typed sparse set
-    denseIds*: seq[uint16]
-    actives*: set[uint16]
+# ############################################################################################################################## #
+# ####################################################### UNSAFE SPARSESET ##################################################### #
+# ############################################################################################################################## #
 
 # Pointer refes to the start of a buffer
-proc rawByteOffset(p: pointer, offset: int): pointer {.inline.} =
-  cast[pointer](cast[uint](p) + uint(offset))
+func rawByteOffset(p: pointer, offset: int): pointer {.inline, requires: offset >= 0.} =
+  {.cast(noSideEffect).}:
+    return cast[pointer](cast[uint](p) + uint(offset))
 
 # Zero should only happens on move
-proc ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) =
-  check(index >= 0 and index <= high(uint16).int, "RawSparseSet index is out of range")
-  if index >= s.sparse.len:
-    s.sparse.setLen(index + 1)
-  if s.sparse[index] == 0:
-    let densePtr = addr s.dense
-    let denseIdx = seqLenPtr(densePtr)[]
-    let cap = unsafeSeqCap(densePtr)
-    if denseIdx >= cap:
-      growPayload(densePtr, stride, denseIdx + 1)
-    let data = unsafeSeqDataPtr(densePtr)
-    zeroMem(rawByteOffset(data, denseIdx * stride), stride)
-    seqLenPtr(densePtr)[] = denseIdx + 1
-    s.sparse[index] = denseIdx + 1
-    s.denseIds.add(uint16(index))
-    s.actives.incl(uint16(index))
-  else:
-    let denseIdx = s.sparse[index] - 1
-    let data = unsafeSeqDataPtr(addr s.dense)
-    zeroMem(rawByteOffset(data, denseIdx * stride), stride)
+func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0.} =
+  {.cast(noSideEffect).}:
+    if index >= s.sparse.len:
+      # Handle wrapping for the integer
+      assert index + 1 > index, "Sparse set Map size exceeded integer capacity, len = " & $index
+      s.sparse.setLen(max(0, index + 1))
 
-proc unsetRaw*(s: var RawSparseSet, index: int, stride: int) =
-  if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
-    let denseIndex = s.sparse[index] - 1
-    let densePtr = addr s.dense
-    let last = seqLenPtr(densePtr)[] - 1
-    if denseIndex != last:
+    # Safe to assume, if the index exceeded the len, we would have extended the seq to be greater in the previous step
+    {.assume: index < s.sparse.len.}
+    if max(0, s.sparse[index]) == 0:
+      let densePtr = addr s.dense
+      let denseIdx = max(0, seqLenPtr(densePtr)[])
+      let cap = max(1, unsafeSeqCap(densePtr))
+      if denseIdx >= cap:
+        let newLen = denseIdx + 1
+
+        # An OOM would happens way before this integer wraps
+        {.assume: newLen >= 1.}
+        growPayload(densePtr, stride, newLen)
+      
       let data = unsafeSeqDataPtr(densePtr)
-      copyMem(rawByteOffset(data, denseIndex * stride),
-        rawByteOffset(data, last * stride), stride)
-      let movedId = s.denseIds[last]
-      s.denseIds[denseIndex] = movedId
-      s.sparse[movedId.int] = denseIndex + 1
-    seqLenPtr(densePtr)[] = last
-    discard s.denseIds.pop()
-    s.sparse[index] = 0
-    s.actives.excl(uint16(index))
+      let offset = denseIdx * stride
 
-proc setLenRaw*(s: var RawSparseSet, n: int, stride: int) =
-  check(n >= 0 and n <= high(uint16).int + 1, "RawSparseSet length is out of range")
-  for i in countdown(s.sparse.high, n):
-    s.unsetRaw(i, stride)
-  for i in 0 ..< n:
-    if uint16(i) notin s.actives:
-      s.ensureSlotZeroed(i, stride)
+      # We assume that for offset to wrap, there would be an OOM way before it
+      # Since they directly address memory 
+      {.assume: offset >= 0.}
+      zeroMem(rawByteOffset(data, offset), stride)
+      seqLenPtr(densePtr)[] = denseIdx + 1
 
-proc clearRaw*(s: var RawSparseSet) =
-  seqLenPtr(addr s.dense)[] = 0
-  s.denseIds.setLen(0)
-  s.sparse.setLen(0)
-  s.actives = {}
+      # `index` and `s.sparse` haven't been modified since the guard above
+      # So it's safe to assume `index` < `s.sparse.len` still hold
+      {.assume: index < s.sparse.len.}
+      s.sparse[index] = denseIdx + 1
+      s.denseIds.add(uint16(index))
+      s.actives.incl(uint16(index))
+    else:
+      let denseIdx = s.sparse[index] - 1
+      let data = unsafeSeqDataPtr(addr s.dense)
+      let offset = denseIdx * stride
 
-proc getDensePtrRaw*(s: var RawSparseSet, blockId: int, stride: int): pointer {.inline.} =
-  check(blockId >= 0 and blockId < s.sparse.len, "RawSparseSet blockId out of range")
-  let denseIdx = s.sparse[blockId] - 1
-  check(denseIdx >= 0 and denseIdx < seqLenPtr(addr s.dense)[], "RawSparseSet missing block")
-  rawByteOffset(unsafeSeqDataPtr(addr s.dense), denseIdx * stride)
+      {.assume: offset >= 0.}
+      zeroMem(rawByteOffset(data, offset), stride)
+
+func unsetRaw*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0.} =
+  {.cast(noSideEffect).}:
+
+    if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
+      s.sparse[index] = 0
+      s.actives.excl(uint16(index))
+
+func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 0 and n >= 0 and n <= high(uint16).int + 1.} =
+  {.cast(noSideEffect).}:
+    for i in countdown(s.sparse.high, n):
+      s.unsetRaw(i, stride)
+    for i in 0 ..< n:
+      if uint16(i) notin s.actives:
+        s.ensureSlotZeroed(i, stride)
+
+func clearRaw*(s: var RawSparseSet) =
+  {.cast(noSideEffect).}:
+    seqLenPtr(addr s.dense)[] = 0
+    s.denseIds.setLen(0)
+    s.sparse.setLen(0)
+    s.actives = {}
+
+func getDensePtrRaw*(s: var RawSparseSet, blockId: int, stride: int): pointer {.inline, requires: blockId >= 0 and 
+    blockId < s.sparse.len and stride >= 0.} =
+  {.cast(noSideEffect).}:
+    let denseIdx = max(0, s.sparse[blockId] - 1)
+    let offset = denseIdx * stride
+    {.assume: offset >= 0.}
+    return rawByteOffset(unsafeSeqDataPtr(addr s.dense), offset)

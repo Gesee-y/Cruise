@@ -149,11 +149,12 @@ func ensureCap[T](s: var VSeq[T], len: int) =
       s.payload.cap = newCap
 
 func newVSeqOfCap*[T](cap: int = 1, len: int = 0): VSeq[T] {.requires: cap > 0 and len <= cap and len >= 0.} =
-  result = VSeq[T](
-    len: len,
-    payload: cast[ptr VSeqPayload[T]](alloc0(HEADER + cap*sizeof(T))),
-    ownsPayload: true)
-  result.payload.cap = cap
+  {.cast(noSideEffect).}:
+    result = VSeq[T](
+      len: len,
+      payload: cast[ptr VSeqPayload[T]](alloc0(HEADER + cap*sizeof(T))),
+      ownsPayload: true)
+    result.payload.cap = cap
 
 func newVSeq*[T](len: int = 0): VSeq[T] {.requires: len >= 0.} =
   {.cast(noSideEffect).}:
@@ -216,11 +217,11 @@ proc unsafeSetAndZero*(v: pointer, i: int, source: ptr byte, stride: int) {.requ
   v.unsafeSet(i, source, stride)
   zeroMem(source, stride)
 
-proc add*[T: HasDefault](s: var VSeq[T], v: T) =
+func add*[T: HasDefault](s: var VSeq[T], v: T) =
   s.grow(s.len+1)
   s[s.len-1] = v
 
-proc add*[T: HasDefault](s: var VSeq[T], v: seq[T]) =
+func add*[T: HasDefault](s: var VSeq[T], v: seq[T]) =
   let oldLen = s.len
   s.grow(oldLen + v.len)
 
@@ -235,26 +236,26 @@ proc `&`*[T](s1, s2: VSeq[T]): VSeq[T] =
   for i in 0..<s2.len:
     result[s1.len + i] = s2[i]
 
-proc pop*[T: HasDefault](s: var VSeq[T]): T {.requires: s.len > 0.} =
+func pop*[T: HasDefault](s: var VSeq[T]): T {.requires: s.len > 0.} =
   result = s[^1]
   s[^1] = default(T)
   dec s.len
 
-proc delete*[T: HasDefault](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
+func delete*[T: HasDefault](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
   for i in i..<s.len-1:
     s[i] = s[i+1]
 
   s[^1] = default(T)
   dec s.len
 
-proc insert*[T: HasDefault](s: var VSeq[T], i: int, v: T) {.requires: i >= 0 and i < s.len.} =
+func insert*[T: HasDefault](s: var VSeq[T], i: int, v: T) {.requires: i >= 0 and i < s.len.} =
   s.grow(s.len+1)
   for i in countdown(s.len-1, i+1):
     s[i] = s[i-1]
   s[i] = v
 
 
-proc del*[T: HasDefault](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
+func del*[T: HasDefault](s: var VSeq[T], i: int) {.requires: i >= 0 and i < s.len.} =
   s[i] = s[^1]
   s[^1] = default(T)
   s.shrink(s.len-1)
