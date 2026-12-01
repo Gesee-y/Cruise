@@ -45,17 +45,17 @@ template setEdge(node: ArchetypeNode, comp: ComponentId) =
 template getEdge(node: ArchetypeNode, comp: ComponentId): ComponentId  =
   node.edges[comp]
 
-template setEdgePtr(node: var ArchetypeNode, comp: int, target: uint16) =
+template setEdgePtr(node: var ArchetypeNode, comp: ComponentId, target: uint16) =
   node.edges[comp] = target.int
 
-template getRemoveEdge(node: ArchetypeNode, comp: int): int =
+template getRemoveEdge(node: ArchetypeNode, comp: ComponentId): ComponentId =
   node.removeEdges[comp]
 
-template setRemoveEdgePtr(node: ArchetypeNode, comp: int, target: uint16) =
+template setRemoveEdgePtr(node: ArchetypeNode, comp: ComponentId, target: uint16) =
   node.removeEdges[comp] = target.int
   
-proc setRequired(g: var ArchetypeGraph, comp: int, req: int) =
-  g.requiredComps[comp].add(req)
+proc setRequired(g: var ArchetypeGraph, comp: ComponentId, req: ComponentId) =
+  g.requiredComps[comp].incl(req)
 
 proc isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
   for i in m.getComponents:
@@ -103,7 +103,7 @@ proc initArchetypeGraph*(): ArchetypeGraph =
 
 proc addComponent*(graph: var ArchetypeGraph, 
                    node: uint16, 
-                   comp: int): uint16 {.inline.} =
+                   comp: ComponentId): uint16 {.inline.} =
   if graph.nodes[node].hasEdge(comp):
     return getEdge(graph.nodes[node], comp).uint16
   
@@ -130,7 +130,7 @@ proc addComponent*(graph: var ArchetypeGraph,
 
 proc addComponent*(graph: var ArchetypeGraph, 
                    node: uint16, 
-                   comps: openArray[int]): uint16 =
+                   comps: openArray[ComponentId]): uint16 =
   var res = node
   for id in comps:
     res = graph.addComponent(res, id)
@@ -139,10 +139,7 @@ proc addComponent*(graph: var ArchetypeGraph,
 
 proc removeComponent*(graph: var ArchetypeGraph, 
                       node: uint16, 
-                      comp: int): uint16 {.inline.} =
-  check(comp >= 0 and comp < MAX_COMPONENTS,
-    "removeComponent: component ID=" & $comp &
-    " is out of valid range [0, " & $MAX_COMPONENTS & ").")
+                      comp: ComponentId): uint16 {.inline.} =
   checkWarn(graph.nodes[node].mask.hasComponent(comp),
     "removeComponent: archetype id=" & $node &
     " does not have component ID=" & $comp &
@@ -168,7 +165,7 @@ proc removeComponent*(graph: var ArchetypeGraph,
 
 proc removeComponent*(graph: var ArchetypeGraph, 
                    node: uint16, 
-                   comps: openArray[int]): uint16 =
+                   comps: openArray[ComponentId]): uint16 =
   var res = node
   for id in comps:
     res = graph.removeComponent(res, id)
@@ -189,7 +186,7 @@ proc findArchetype*(graph: var ArchetypeGraph,
   return graph.createNode(m)
 
 proc findArchetype*(graph: var ArchetypeGraph, 
-                    components: openArray[int]): uint16 =
+                    components: openArray[ComponentId]): uint16 =
   let mask = maskOf(components)
   return graph.findArchetype(mask)
 
@@ -218,7 +215,7 @@ proc getPartition*(node: ArchetypeNode): nil TablePartition =
 proc getMask*(node: ArchetypeNode): ArchetypeMask =
   node.mask
 
-proc getComponentIds*(node: ArchetypeNode): seq[int] =
+proc getComponentIds*(node: ArchetypeNode): seq[ComponentId] =
   node.componentIds
 
 proc componentCount*(node: ArchetypeNode): int =
@@ -247,8 +244,8 @@ iterator archetypes*(graph: ArchetypeGraph): ArchetypeNode =
       yield node
 
 proc warmupTransitions*(graph: var ArchetypeGraph, 
-                        baseComponents: openArray[int],
-                        transitionComponents: openArray[int]) =
+                        baseComponents: openArray[ComponentId],
+                        transitionComponents: openArray[ComponentId]) =
   var baseNode = graph.findArchetype(baseComponents)
   for comp in transitionComponents:
     discard graph.addComponent(baseNode, comp)
