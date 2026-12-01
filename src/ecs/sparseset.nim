@@ -7,7 +7,7 @@ import std/[assertions]
 {.feature: "staticContracts".}
 
 type
-  CSparseSet*[T: object] = object
+  CSparseSet*[T] = object
     sparse: VSeq[int]                 # Dense position + 1; zero means absent.
     dense: VSeq[T]
     denseIds: seq[uint16]
@@ -20,37 +20,37 @@ type
     denseIds*: seq[uint16]
     actives*: set[uint16]
 
-func initCSparseSet*[T: object](): CSparseSet[T] =
+func initCSparseSet*[T](): CSparseSet[T] =
   result = CSparseSet[T](
     sparse: newVSeq[int](),
     dense: newVSeq[T](),
     denseIds: @[],
     actives: {})
 
-func contains*[T: object](s: CSparseSet[T], i: int): bool
+func contains*[T](s: CSparseSet[T], i: int): bool
     {.ensures: not result or (i >= 0 and i <= high(uint16).int).} =
   if i < 0 or i > high(uint16).int:
     return false
   uint16(i) in s.actives
 
-func denseIndexOf[T: object](s: CSparseSet[T], i: int): int
+func denseIndexOf[T](s: CSparseSet[T], i: int): int
     {.ensures: result >= 0 and result < s.dense.len.} =
   result = s.sparse[i] - 1
   {.assume: result >= 0 and result < s.dense.len.}
 
-func `[]`*[T: object](s: CSparseSet[T], i: int): var T =
+func `[]`*[T](s: CSparseSet[T], i: int): var T =
   s.dense[s.denseIndexOf(i)]
 
-proc rawDenseData*[T: object](s: var CSparseSet[T]): pointer =
+proc rawDenseData*[T](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.dense)
 
-proc rawSparseMap*[T: object](s: var CSparseSet[T]): pointer =
+proc rawSparseMap*[T](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.sparse)
 
-func denseLen*[T: object](s: CSparseSet[T]): int = s.dense.len
-func sparseLen*[T: object](s: CSparseSet[T]): int = s.sparse.len
+func denseLen*[T](s: CSparseSet[T]): int = s.dense.len
+func sparseLen*[T](s: CSparseSet[T]): int = s.sparse.len
 
-func `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
+func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
     {.requires: index >= 0 and index <= high(uint16).int.} =
   if index >= s.sparse.len:
     s.sparse.setLen(index + 1)
@@ -62,9 +62,9 @@ func `[]=`*[T: object](s: var CSparseSet[T], index: int, value: T)
   else:
     s.dense[s.sparse[index] - 1] = value
 
-template len*[T: object](s: CSparseSet[T]): int = s.dense.len
+template len*[T](s: CSparseSet[T]): int = s.dense.len
 
-func unset*[T: object](s: var CSparseSet[T], index: int) =
+func unset*[T: HasDefault](s: var CSparseSet[T], index: int) =
   if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
     let denseIndex = s.sparse[index] - 1
     let last = s.dense.high
@@ -78,7 +78,7 @@ func unset*[T: object](s: var CSparseSet[T], index: int) =
     s.sparse[index] = 0
     s.actives.excl(uint16(index))
 
-func setLen*[T: object and HasDefault](s: var CSparseSet[T], n: int)
+func setLen*[T: HasDefault](s: var CSparseSet[T], n: int)
     {.requires: n >= 0 and n <= high(uint16).int + 1.} =
   check(n >= 0 and n <= high(uint16).int + 1, "CSparseSet length is out of range")
   for i in countdown(s.sparse.high, n):
@@ -87,19 +87,19 @@ func setLen*[T: object and HasDefault](s: var CSparseSet[T], n: int)
     if not s.contains(i):
       s[i] = default(T)
 
-iterator items*[T: object](s: CSparseSet[T]): T =
+iterator items*[T](s: CSparseSet[T]): T =
   for id in s.actives:
     yield s.dense[s.sparse[id.int] - 1]
 
-iterator mitems*[T: object](s: var CSparseSet[T]): var T =
+iterator mitems*[T](s: var CSparseSet[T]): var T =
   for i in 0 ..< s.dense.len:
     yield s.dense[i]
 
-iterator pairs*[T: object](s: CSparseSet[T]): (int, T) =
+iterator pairs*[T](s: CSparseSet[T]): (int, T) =
   for id in s.actives:
     yield (id.int, s.dense[s.sparse[id.int] - 1])
 
-func clear*[T: object](s: var CSparseSet[T]) =
+func clear*[T: HasDefault](s: var CSparseSet[T]) =
   s.dense.setLen(0)
   s.denseIds.setLen(0)
   s.sparse.setLen(0)
