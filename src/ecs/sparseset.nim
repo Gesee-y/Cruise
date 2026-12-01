@@ -40,6 +40,11 @@ func denseIndexOf[T](s: CSparseSet[T], i: int): int
 
 func `[]`*[T](s: CSparseSet[T], i: int): var T =
   s.dense[s.denseIndexOf(i)]
+func getOrDefault*[T: HasDefault](s: CSparseSet[T], i: int, def = default(T)): T =
+  if i in s:
+    return s[i]
+
+  return def
 
 proc rawDenseData*[T](s: var CSparseSet[T]): pointer =
   result = cast[pointer](addr s.dense)
