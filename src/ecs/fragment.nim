@@ -7,6 +7,7 @@ import ./constants, ./checks, ./sparseset, ./hibitset, ./query_filter
 export constants, checks, sparseset, hibitset, query_filter
 import unsafeSeqV3
 
+{.feature: "staticContracts".}
 
 template toSoATuple*[T](ty: typedesc[T], N: static[int] = DEFAULT_BLK_SIZE): typedesc {.requires: N > 0, plugin: "deps/fragment"}
 
