@@ -187,7 +187,7 @@ template changePartition(
   i: EntityId,
   oldArch: ArchetypeId,
   newArch: ArchetypeId
-): (int, uint, uint) =
+): (EntityId, uint, uint) =
   let oldArchIdx = oldArch.int
   let newArchIdx = newArch.int
   check(oldArch.int < table.archGraph.nodes.len,
@@ -278,7 +278,7 @@ template changePartition(
   if isFull(newZone[]):
     newPartition.fill_index += 1
 
-  (last + blast * DEFAULT_BLK_SIZE, new_id, bid)
+  (makeEntityId(last.uint, blast.uint), new_id, bid)
 
 # Batch archetype migration for dense entities.
 # Moves multiple entities while minimizing component copies.

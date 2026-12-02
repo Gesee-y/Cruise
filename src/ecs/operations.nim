@@ -121,7 +121,7 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   # Recycle the stable ID (widx) back to the free list.
   world.free_entities.add(d.widx)
 
-proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: uint16) =
+proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: ArchetypeId) =
   ## Immediately migrates an entity to a new archetype (Dense storage).
   ##
   ## Migration is the process of moving an entity from one memory layout (Archetype A) to another
@@ -157,7 +157,7 @@ proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: uint16) =
 
     # Fix the handle pointers.
     # The handle at the *new* location must point to our entity.
-    world.handles[id+bid*DEFAULT_BLK_SIZE.uint] = world.handles[e.id.toIdx]
+    world.handles[id+bid*DEFAULT_BLK_SIZE.uint] = world.handles[e.id.uint32.toIdx]
 
     # The handle at the *old* location (now occupied by the swapped entity) must point to that entity.
     world.handles[eid+beid*DEFAULT_BLK_SIZE.uint] = world.handles[lst]
@@ -172,10 +172,10 @@ proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: uint16) =
     e.id = newId
     e.archetypeId = archNode
     var ev = world.events
-    ev.emitDenseEntityMigrated(d, oldId, lst.uint, oldArchId, archNode)
+    ev.emitDenseEntityMigrated(d, oldId, lst, oldArchId, archNode)
 
 proc migrateEntity*(world: var ECSWorld, ents: openArray[DenseHandle],
-    archNode: uint16) =
+    archNode: ArchetypeId) =
   ## Batch migration for multiple entities (Dense storage).
   ##
   ## Optimizes moving a group of entities to a new archetype.
@@ -210,7 +210,7 @@ proc addComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[in
   ## - world: The mutable `ECSWorld` instance.
   ## - d: The `DenseHandle` of the entity.
   ## - components: Variadic list of Component IDs to add.
-  var archNode: uint16 = d.obj.archetypeId
+  var archNode = d.obj.archetypeId
   for id in components:
     archNode = world.archGraph.addComponent(archNode, id)
 

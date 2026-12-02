@@ -49,6 +49,9 @@ template `$`*(a: ArchetypeId): string = $uint16(a)
 template `==`*(a, b: EntityId): bool = uint32(a) == uint32(b)
 template `$`*(a: EntityId): string = $uint32(a)
 
+template getDenseMeta*(i: EntityId): (uint, uint) =
+  (i.blockId, i.slotIndex)
+
 template makeEntityId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): EntityId =
   ## Pack a block ID and intra-block slot index into an `EntityId`.
   EntityId((bid.uint32 shl ID_SHIFT) or idx.uint32)

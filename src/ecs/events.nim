@@ -12,34 +12,34 @@ type
     ## Event emitted when a dense entity is destroyed.
     ## `last` represents the last valid dense index before destruction.
     entity*: DenseHandle
-    last*: uint
+    last*: EntityId
     w*: pointer
 
   DenseComponentAddedEvent* = object
     ## Event emitted when one or more components are added to a dense entity.
     entity*: DenseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
   DenseComponentRemovedEvent* = object
     ## Event emitted when one or more components are removed from a dense entity.
     entity*: DenseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
   DenseEntityMigratedEvent* = object
     ## Event emitted when a dense entity migrates between archetypes.
     ## This usually happens after a structural change.
     entity*: DenseHandle
-    oldId*: uint
-    lastId*: uint
-    oldArchetype*: uint16
-    newArchetype*: uint16
+    oldId*: EntityId
+    lastId*: EntityId
+    oldArchetype*: ArchetypeId
+    newArchetype*: ArchetypeId
 
   DenseEntityMigratedBatchEvent* = object
-    ids*: seq[uint32]
-    oldIds*: seq[uint32]
-    newIds*: seq[uint32]
-    oldArchetype*: uint16
-    newArchetype*: uint16
+    ids*: seq[EntityId]
+    oldIds*: seq[EntityId]
+    newIds*: seq[EntityId]
+    oldArchetype*: ArchetypeId
+    newArchetype*: ArchetypeId
 
   SparseEntityCreatedEvent* = object
     ## Event emitted when a sparse entity is created.
@@ -52,12 +52,12 @@ type
   SparseComponentAddedEvent* = object
     ## Event emitted when one or more components are added to a sparse entity.
     entity*: SparseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
   SparseComponentRemovedEvent* = object
     ## Event emitted when one or more components are removed from a sparse entity.
     entity*: SparseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
   DensifiedEvent* = object
     ## Event emitted when a sparse entity is converted into a dense entity.
@@ -71,9 +71,9 @@ type
 
   ArchetypeCreatedEvent* = object
     ## Event emitted when a new archetype is created.
-    archetypeId*: int
+    archetypeId*: ArchetypeId
     mask*: ArchetypeMask
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
 # ################################################################################################# #
 # ######################################## EVENT SYSTEM ########################################### #
@@ -264,27 +264,27 @@ proc emitDenseEntityCreated*(em: var EventManager, entity: DenseHandle) =
     entity: entity,
   ))
 
-proc emitDenseEntityDestroyed*(em: var EventManager, entity: DenseHandle, last:uint, world: pointer) =
+proc emitDenseEntityDestroyed*(em: var EventManager, entity: DenseHandle, last:EntityId, world: pointer) =
   em.denseEntityDestroyed.trigger(DenseEntityDestroyedEvent(
     entity: entity,
     last: last,
     w: world
   ))
 
-proc emitDenseComponentAdded*(em: var EventManager, entity: DenseHandle, componentIds: openArray[int]) =
+proc emitDenseComponentAdded*(em: var EventManager, entity: DenseHandle, componentIds: openArray[ComponentId]) =
   em.denseComponentAdded.trigger(DenseComponentAddedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
   ))
 
-proc emitDenseComponentRemoved*(em: var EventManager, entity: DenseHandle, componentIds: openArray[int]) =
+proc emitDenseComponentRemoved*(em: var EventManager, entity: DenseHandle, componentIds: openArray[ComponentId]) =
   em.denseComponentRemoved.trigger(DenseComponentRemovedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
   ))
 
-proc emitDenseEntityMigrated*(em: var EventManager, entity: DenseHandle, old,lst:uint,
-                             oldArchetype, newArchetype: uint16) =
+proc emitDenseEntityMigrated*(em: var EventManager, entity: DenseHandle, old,lst:EntityId,
+                             oldArchetype, newArchetype: ArchetypeId) =
   em.denseEntityMigrated.trigger(DenseEntityMigratedEvent(
     entity: entity,
     oldId: old,
@@ -293,8 +293,8 @@ proc emitDenseEntityMigrated*(em: var EventManager, entity: DenseHandle, old,lst
     newArchetype: newArchetype
   ))
 
-proc emitDenseEntityMigratedBatch*(em: var EventManager, ids,old,lst:seq[uint32],
-                             oldArchetype, newArchetype: uint16) =
+proc emitDenseEntityMigratedBatch*(em: var EventManager, ids,old,lst:seq[EntityId],
+                             oldArchetype, newArchetype: ArchetypeId) =
   em.denseEntityMigratedBatch.trigger(DenseEntityMigratedBatchEvent(
     ids: ids,
     oldIds: old,
@@ -313,13 +313,13 @@ proc emitSparseEntityDestroyed*(em: var EventManager, entity: SparseHandle) =
     entity: entity,
   ))
 
-proc emitSparseComponentAdded*(em: var EventManager, entity: SparseHandle, componentIds: openArray[int]) =
+proc emitSparseComponentAdded*(em: var EventManager, entity: SparseHandle, componentIds: openArray[ComponentId]) =
   em.sparseComponentAdded.trigger(SparseComponentAddedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
   ))
 
-proc emitSparseComponentRemoved*(em: var EventManager, entity: SparseHandle, componentIds: openArray[int]) =
+proc emitSparseComponentRemoved*(em: var EventManager, entity: SparseHandle, componentIds: openArray[ComponentId]) =
   em.sparseComponentRemoved.trigger(SparseComponentRemovedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
@@ -339,8 +339,8 @@ proc emitSparsified*(em: var EventManager, oldDense: DenseHandle,
     newSparse: newSparse,
   ))
 
-proc emitArchetypeCreated*(em: var EventManager, archetypeId: int,
-                          mask: ArchetypeMask, componentIds: seq[int]) =
+proc emitArchetypeCreated*(em: var EventManager, archetypeId: ArchetypeId,
+                          mask: ArchetypeMask, componentIds: seq[ComponentId]) =
   em.archetypeCreated.trigger(ArchetypeCreatedEvent(
     archetypeId: archetypeId,
     mask: mask,
