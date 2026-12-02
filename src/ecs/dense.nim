@@ -282,7 +282,7 @@ template changePartition(
   ids: openArray[DenseHandle],
   oldArch: uint16,
   newArch: uint16
-):(seq[uint32], seq[uint32], seq[uint32]) =
+):(seq[EntityId], seq[EntityId], seq[EntityId]) =
   check(ids.len > 0, "Batch change with empty handles")
 
   let oldPartition = cast[TablePartition](table.archGraph.nodes[oldArch].partition)
@@ -297,8 +297,8 @@ template changePartition(
   var m = ids.len
   var ofil = oldPartition.fill_index
   var c = 0
-  var toSwap = newSeq[uint32](m)
-  var toAdd  = newSeq[uint32](m)
+  var toSwap = newSeq[EntityId](m)
+  var toAdd  = newSeq[EntityId](m)
 
   # Collect entities to remove from old partition
   while toSwap.len < ids.len:
@@ -365,15 +365,16 @@ template changePartition(
 
   for i in 0..<ids.len:
     var e = ids[i].obj
-    let s = toSwap[i]
-    let a = toAdd[i]
+    let s = toSwap[i].uint32.toIdx
+    let a = toAdd[i].uint32.toIdx
+    let eid = e.id.uint32.toIdx 
 
     eids[i] = e.id
-    table.handles[a.toIdx] = ids[i].widx
-    table.handles[e.id.toIdx] = table.handles[s.toIdx]
-    table.entities[table.handles[s.toIdx]].id = e.id
+    table.handles[a] = ids[i].widx
+    table.handles[eid] = table.handles[s]
+    table.entities[table.handles[s]].id = e.id
 
-    e.id = a
+    e.id = toAdd[i]
     e.archetypeId = newArch
 
   for id in commonComponents:

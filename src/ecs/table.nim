@@ -44,7 +44,7 @@ type
   QueryKey* = tuple[incl: ArchetypeMask, excl: ArchetypeMask]
   QueryCacheEntry* = object
     version*: int
-    archs: seq[uint16]
+    archs: seq[ArchetypeId]
 
   ECSWorld* = ref object
     ## The main object representing the ECSWorld.
@@ -104,7 +104,7 @@ proc clearEntities*(w: var ECSWorld, max_entities:int=100) =
     entry.raw.clear()
 
   w.entities = newSeq[Entity](max_entities)
-  w.free_list = newSeq[uint32](max_entities div 2)
+  w.free_list = newSeq[EntityId](max_entities div 2)
   w.free_entities = newSeq[uint32](max_entities div 2)
   w.generations = newSeq[uint16](max_entities)
   w.sparse_gens = newSeq[uint16](max_entities)

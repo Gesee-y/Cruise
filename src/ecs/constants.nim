@@ -43,7 +43,6 @@ type
   EntityId* = distinct uint32
 
 template `==`*(a, b: EntityId): bool = uint32(a) == uint32(b)
-template `!=`*(a, b: EntityId): bool = uint32(a) != uint32(b)
 template `$`*(a: EntityId): string = $uint32(a)
 
 template makeEntityId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): EntityId =

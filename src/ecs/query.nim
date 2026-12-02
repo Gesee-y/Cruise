@@ -221,7 +221,7 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
     let maskCount = ((DEFAULT_BLK_SIZE-1) shr L0_SHIFT) + 1
     var res = newSeq[BitBlock](maskCount)
 
-    var matchedArchs: seq[uint16] = @[]
+    var matchedArchs: seq[ArchetypeId] = @[]
     if sig.expr == nil:
       let key: QueryKey = (sig.includeMask, sig.excludeMask)
       if not world.queryCache.hasKey(key):
@@ -244,10 +244,11 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
         if matchesArchetype(sig, archNode.mask):
           matchedArchs.add(archNode.id)
 
-    for archID in matchedArchs:
+    for archId in matchedArchs:
       # matchedArchs only collects IDs from world.archGraph.archetypes
-      {.assume: uint64(archID) < uint64(world.archGraph.nodes.len).}
-      let part = world.archGraph.nodes[archID].partition
+      {.assume: uint64(archId) < uint64(world.archGraph.nodes.len).}
+      let archIdx = archId.int
+      let part = world.archGraph.nodes[archIdx].partition
       if part != nil:
         for zi in 0 ..< part.zones.len:
           let zone = part.zones[zi]
@@ -322,8 +323,8 @@ proc denseQueryCache*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): DenseQ
     cacheEntry.version = world.archGraph.nodes.len
 
   for id in cacheEntry.archs:
-    if world.archGraph.nodes[id].partition != nil:
-      result.part.add(world.archGraph.nodes[id].partition)
+    if world.archGraph.nodes[id.int].partition != nil:
+      result.part.add(world.archGraph.nodes[id.int].partition)
 
 iterator items*(qr:DenseQueryResult):(int, HSlice[int, int]) =
   ## Iterator for the cached `DenseQueryResult`.
@@ -574,7 +575,7 @@ proc query*(world: ECSWorld, compId: int): QuerySignature[tuple[]] =
 
 proc get*(qf: QueryFilter, d: DenseHandle): bool =
   ## Dense handle membership check
-  qf.dGet(d.obj.id.toIdx)
+  qf.dGet(d.obj.id.uint32.toIdx)
 
 proc get*(qf: QueryFilter, s: SparseHandle): bool =
   ## Sparse handle membership check
@@ -582,7 +583,7 @@ proc get*(qf: QueryFilter, s: SparseHandle): bool =
 
 proc set*(qf: var QueryFilter, d: DenseHandle) =
   ## Insert dense handle into query filter
-  qf.dSet(d.obj.id.toIdx)
+  qf.dSet(d.obj.id.uint32.toIdx)
 
 proc set*(qf: var QueryFilter, s: SparseHandle) =
   ## Insert sparse handle into query filter
@@ -590,7 +591,7 @@ proc set*(qf: var QueryFilter, s: SparseHandle) =
 
 proc unset*(qf: var QueryFilter, d: DenseHandle) =
   ## Remove dense handle from query filter
-  qf.dUnset(d.obj.id.toIdx)
+  qf.dUnset(d.obj.id.uint32.toIdx)
 
 proc unset*(qf: var QueryFilter, s: SparseHandle) =
   ## Remove sparse handle from query filter

@@ -29,6 +29,7 @@ type
     lastNode: ArchetypeId
     version: int
 
+template `==`*(a, b: ArchetypeId): bool = uint16(a) == uint16(b)
 proc addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref.}: CSparseSet[set[ComponentId]]) =
   for c in comps:
     if not m.hasComponent(c):
@@ -263,7 +264,7 @@ proc `$`*(node: ArchetypeNode): string =
 
 iterator archetypes*(graph: ArchetypeGraph): ArchetypeNode =
   for i, node in uncheckedBorrow(graph).nodes:
-    if node.id > 0 or i == 0:
+    if node.id.int > 0 or i == 0:
       yield node
 
 proc warmupTransitions*(graph: var ArchetypeGraph, 

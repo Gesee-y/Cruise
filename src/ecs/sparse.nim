@@ -15,7 +15,7 @@ template activateComponentsSparse(table: var ECSWorld, id: EntityId, components:
   for m in components:
     var mask = m
     while mask != 0:
-      let cid = countTrailingZeroBits(mask)
+      let cid = trailingZeroBits(mask)
       let entry = table.registry.entries[cid]
       entry.raw.activateSparseBit(id)
       mask = mask and (mask - 1)
@@ -40,7 +40,7 @@ template deactivateComponentsSparse(table: var ECSWorld, id: EntityId, component
   for m in components:
     var mask = m
     while mask != 0:
-      let cid = countTrailingZeroBits(mask)
+      let cid = trailingZeroBits(mask)
       let entry = table.registry.entries[cid]
       entry.raw.deactivateSparseBit(id)
       mask = mask and (mask - 1)
@@ -138,7 +138,7 @@ proc overrideComponents(table: var ECSWorld, i, j: EntityId, components: Archety
   for m in components:
     var mask = m
     while mask != 0:
-      let id = countTrailingZeroBits(mask)
+      let id = trailingZeroBits(mask)
       let entry = table.registry.entries[id]
       entry.raw.overrideVals(i, j)
       mask = mask and (mask - 1)
