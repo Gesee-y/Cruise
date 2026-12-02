@@ -203,7 +203,7 @@ func clearRaw*(s: var RawSparseSet) =
     s.sparse.setLen(0)
     s.actives = {}
 
-func getDensePtrRaw*(s: var RawSparseSet, blockId: int, stride: int): pointer {.inline, requires: blockId >= 0 and 
+func getDensePtrRaw*(s: RawSparseSet, blockId: int, stride: int): pointer {.inline, requires: blockId >= 0 and 
     blockId < s.sparse.len and stride >= 0.} =
   {.cast(noSideEffect).}:
     let denseIdx = max(0, s.sparse[blockId] - 1)

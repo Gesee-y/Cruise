@@ -230,7 +230,7 @@ func getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault,
   result.configureRawLayout(blockValue, component)
   result.configureSparseRawLayout(sparseValue, component)
 
-func getBlockRaw(s: var RawSparseSet, blockId, stride, offset: int): pointer {.inline, 
+func getBlockRaw(s: RawSparseSet, blockId, stride, offset: int): pointer {.inline, 
     requires: blockId >= 0 and stride >= 0 and offset >= 0.} =
   {.cast(noSideEffect).}:
     # Can't be proved at call site because of pointers
@@ -390,7 +390,8 @@ proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[EntityId]) 
     if raw.sparseMaskPtr[].hasL0(bid) and raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
       raw.freeSparseBlock(bid)
 
-proc getSparsePhysIdx(toSparse: seq[int], sbid: int): int {.inline, requires: sbid >= 0 and sbid < toSparse.len.} =
+proc getSparsePhysIdx(toSparse: seq[int], sbid: int): int {.inline, requires: sbid >= 0.} =
+  {.assume: sbid < toSparse.len.}
   return toSparse[sbid] - 1
 
 proc overrideVals*(raw: RawFragmentInterface, dst, src: EntityId) =
@@ -408,9 +409,9 @@ proc overrideDS*(raw: RawFragmentInterface, dst, src: EntityId) =
   let dstIndex = dst.slotIndex.int
   let sbid = src.blockId.int
   let si = src.slotIndex.int
-  {.assume: sbid >= 0 and sbid < raw.toSparsePtr[].len.} # src is an allocated sparse EntityId
+  {.assume: sbid >= 0.} # src is an allocated sparse EntityId, can only be greater than 0
   let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
-  assert physIdx >= 0, "Failed to get sparse block for override between sparse and dense entity."
+  assert physIdx >= 0, "Failed to get sparse block for override between dense and sparse entity."
   {.assume: physIdx >= 0.}
 
   let dstPtr = raw.getBlock(dstBlock)
@@ -424,13 +425,14 @@ proc overrideSD*(raw: RawFragmentInterface, dst, src: EntityId) =
   let srcIndex = src.slotIndex.int
   let sbid = dst.blockId.int
   let si = dst.slotIndex.int
-  {.assume: sbid >= 0 and sbid < raw.toSparsePtr[].len.} # dst is an allocated sparse EntityId
+  {.assume: sbid >= 0.} # dst is an allocated sparse EntityId
   let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
+  assert physIdx >= 0, "Failed to get sparse block for override between sparse and dense entity."
+  {.assume: physIdx >= 0.}
   let dstPtr = raw.getSparseBlock(physIdx)
   let srcPtr = raw.getBlock(srcBlock)
-  if dstPtr != nil and srcPtr != nil:
-    copySlotBetween(raw.sparseLayout, dstPtr, si,
-      raw.layout, srcPtr, srcIndex)
+  copySlotBetween(raw.sparseLayout, dstPtr, si,
+    raw.layout, srcPtr, srcIndex)
 
 proc overrideValsBatch*(raw: RawFragmentInterface, ids: openArray[EntityId],
     swapIds, addIds: openArray[EntityId]) =
@@ -548,16 +550,16 @@ template overrideVals[N: static int, P: static bool, B: object](b: var SoAFragme
   b[i] = value
 
 proc overrideValsBatch*[N: static[int], P: static[bool], B: object and HasDefault, T, S: AllFragment[B] and HasLayoutConfig](f: var FragmentArray[N, P, B, T, S],
-    ids, swapIds, addIds: seq[uint32]) =
+    ids, swapIds, addIds: seq[EntityId]) =
   assert ids.len == swapIds.len and ids.len == addIds.len
   when supportsCopyMem(B):
     f.getRawInterface().overrideValsBatch(ids, swapIds, addIds)
   else:
     for i in 0 ..< ids.len:
-      let incoming = f[ids[i].uint]
-      let displaced = f[swapIds[i].uint]
-      f[addIds[i].uint] = incoming
-      f[ids[i].uint] = displaced
+      let incoming = f[ids[i]]
+      let displaced = f[swapIds[i]]
+      f[addIds[i]] = incoming
+      f[ids[i]] = displaced
 
 template overrideVals*(f, archId, ents, ids, toSwap, toAdd: untyped) =
   ## Redirect to the aggressive batch macro.
