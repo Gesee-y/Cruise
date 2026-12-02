@@ -4,14 +4,14 @@ import ./test_support
 test "archetype graph initializes with root only":
   let g = initArchetypeGraph()
 
-  check g.root == 0
-  check g.getNode(g.root).id == 0
+  check g.root == 0.ArchetypeId
+  check g.getNode(g.root).id == 0.ArchetypeId
   check g.getNode(g.root).componentCount == 0
   check g.nodeCount == 1
 
 test "add single component creates new node":
   var g = initArchetypeGraph()
-  let n1 = g.addComponent(g.root, 1)
+  let n1 = g.addComponent(g.root, 1.ComponentId)
 
   check n1 != g.root
   check g.getNode(n1).componentCount == 1
@@ -20,7 +20,7 @@ test "add single component creates new node":
 
 test "adding same component twice does not create new node":
   var g = initArchetypeGraph()
-  let n1 = g.addComponent(g.root, 1)
+  let n1 = g.addComponent(g.root, 1.ComponentId)
   let n2 = g.addComponent(g.root, 1)
 
   check n1 == n2
@@ -60,8 +60,8 @@ test "edges and removeEdges are consistent":
   let b = g.addComponent(a, 2)
 
   check g.getNode(a).hasEdge(2)
-  check g.getNode(a).getEdge(2).uint16 == b
-  check g.getNode(b).getRemoveEdge(2).uint16 == a
+  check g.getNode(a).getEdge(2) == b
+  check g.getNode(b).getRemoveEdge(2) == a
 
 test "findArchetypeFast cache works":
   var g = initArchetypeGraph()

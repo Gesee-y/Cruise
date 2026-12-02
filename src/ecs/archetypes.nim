@@ -241,10 +241,10 @@ func componentCount*(node: ArchetypeNode): int =
 func nodeCount*(graph: ArchetypeGraph): int =
   graph.nodes.len
 
-func getNode*(graph: ArchetypeGraph, id: uint16): ArchetypeNode =
+func getNode*(graph: ArchetypeGraph, id: ArchetypeId): ArchetypeNode =
   # Caller passes a valid node ID created by this ArchetypeGraph
-  {.assume: uint64(id) < uint64(graph.nodes.len).}
-  graph.nodes[id]
+  #{.assume: uint64(id) < uint64(graph.nodes.len).}
+  graph.nodes[id.int]
 
 {.pop.}
 
