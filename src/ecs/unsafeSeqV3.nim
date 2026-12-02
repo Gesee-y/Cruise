@@ -197,7 +197,12 @@ proc unsafeSetAndZero*(v: pointer, i: int, source: ptr byte, stride: int) {.requ
   zeroMem(source, stride)
 
 func add*[T: HasDefault](s: var VSeq[T], v: T) =
-  s.grow(s.len+1)
+  let newLen = s.len + 1
+  # Adding 1 element to a VSeq will not overflow 64-bit int
+  {.assume: s.len <= newLen.}
+  s.grow(newLen)
+  # grow(s.len + 1) with s.len >= 0 guarantees s.len >= 1
+  {.assume: s.len >= 1.}
   s[s.len-1] = v
 
 func add*[T: HasDefault](s: var VSeq[T], v: seq[T]) =

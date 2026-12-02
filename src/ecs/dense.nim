@@ -8,7 +8,9 @@ proc createPartition(table: var ECSWorld, arch: uint16): TablePartition =
   var part = table.archGraph.nodes[arch].partition
   if part == nil:
     result = TablePartition()
-    result.components = cast[seq[int]](table.archGraph.nodes[arch].componentIds)
+    result.components = @[]
+    for cid in table.archGraph.nodes[arch].componentIds:
+      result.components.add(cid.int)
     table.archGraph.nodes[arch].partition = result
   else:
     result = part

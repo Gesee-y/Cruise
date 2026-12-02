@@ -121,7 +121,11 @@ proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
   ## Returns an integer subscription ID that can be used to unsubscribe.
   if pool.freeSlots.len > 0:
     result = pool.freeSlots.pop()
+    # freeSlots only stores indices previously allocated in pool.callbacks/pool.active
+    {.assume: result >= 0 and result < pool.callbacks.len and result < pool.active.len.}
     pool.callbacks[result] = callback
+    # pool.active has the same length as pool.callbacks
+    {.assume: result >= 0 and result < pool.active.len.}
     pool.active[result] = true
   else:
     result = pool.callbacks.len
@@ -131,13 +135,19 @@ proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
 proc unsubscribe*[T](pool: var EventPool[T], id: int) =
   ## Unsubscribe a callback using its subscription ID.
   if id >= 0 and id < pool.callbacks.len:
+    # pool.active and pool.callbacks are always grown/cleared in lockstep
+    {.assume: id < pool.active.len.}
     pool.active[id] = false
     pool.freeSlots.add(id)
 
 proc trigger*[T](pool: var EventPool[T], event: T) =
   ## Trigger an event and notify all subscribed callbacks.
   for i in 0 ..< pool.callbacks.len:
+    # pool.active and pool.callbacks always have the same length
+    {.assume: i < pool.active.len.}
     if pool.active[i]:
+      # Callback invocation does not shrink pool.callbacks
+      {.assume: i < pool.callbacks.len.}
       pool.callbacks[i](event)
 
 proc clear*[T](pool: var EventPool[T]) =

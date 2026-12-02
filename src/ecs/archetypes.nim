@@ -64,7 +64,8 @@ proc isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
 
   return true
 
-proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): uint16 {.inline.} =
+proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): uint16
+    {.inline, ensures: uint64(result) < uint64(graph.nodes.len).} =
   check(graph.nodes.len < int(high(uint16)),
     "createNode: archetype count has reached the uint16 maximum (" & $high(uint16) &
     "). Cannot create more archetypes. The ECS supports at most 65 535 distinct " &
@@ -91,27 +92,40 @@ proc createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): uin
   if id >= graph.nodes.len:
     graph.nodes.setLen(id+1)
 
+  # id is either < old graph.nodes.len or graph.nodes was just resized to id + 1
+  {.assume: id >= 0 and id < graph.nodes.len.}
   graph.nodes[id] = res
   graph.maskToId[mask] = id.uint16
   graph.version += 1
-  id.uint16
+  result = id.uint16
+  {.assume: uint64(result) < uint64(graph.nodes.len).}
 
-proc initArchetypeGraph*(): ArchetypeGraph =
+proc initArchetypeGraph*(): ArchetypeGraph
+    {.ensures: uint64(result.root) < uint64(result.nodes.len).} =
   var emptyMask = default(ArchetypeMask)
   new(result)
   discard result.createNode(emptyMask, 0)
+  # Root node 0 was just created by createNode(emptyMask, 0)
+  {.assume: uint64(result.root) < uint64(result.nodes.len).}
 
 proc addComponent*(graph: var ArchetypeGraph, 
                    node: uint16, 
                    comp: ComponentId): uint16 {.inline.} =
+  # Caller passes a valid node ID created by this ArchetypeGraph
+  {.assume: uint64(node) < uint64(graph.nodes.len).}
   if graph.nodes[node].hasEdge(comp):
-    return getEdge(graph.nodes[node], comp).uint16
+    result = getEdge(graph.nodes[node], comp).uint16
+    # Cached edge targets in ArchetypeNode always refer to previously created nodes
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
+    return result
   
   var newMask = graph.nodes[node].mask.withComponent(comp)
   newMask.addRequired(graph.requiredComps[comp], graph.requiredComps)
   
   if newMask in graph.maskToId:
     result = graph.maskToId.getOrDefault(newMask)
+    # maskToId only stores IDs of existing nodes in graph.nodes
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
   else:
     result = graph.createNode(newMask)
 
@@ -124,6 +138,8 @@ proc addComponent*(graph: var ArchetypeGraph,
     else:
       remNode = graph.createNode(newMask)
   
+  # node and result are valid indices in graph.nodes (createNode only grows graph.nodes)
+  {.assume: uint64(node) < uint64(graph.nodes.len) and uint64(result) < uint64(graph.nodes.len).}
   graph.nodes[node].setEdgePtr(comp, result)
   graph.nodes[result].setRemoveEdgePtr(comp, remNode)
   graph.nodes[node].lastEdge = comp
@@ -140,6 +156,8 @@ proc addComponent*(graph: var ArchetypeGraph,
 proc removeComponent*(graph: var ArchetypeGraph, 
                       node: uint16, 
                       comp: ComponentId): uint16 {.inline.} =
+  # Caller passes a valid node ID created by this ArchetypeGraph
+  {.assume: uint64(node) < uint64(graph.nodes.len).}
   checkWarn(graph.nodes[node].mask.hasComponent(comp),
     "removeComponent: archetype id=" & $node &
     " does not have component ID=" & $comp &
@@ -149,16 +167,22 @@ proc removeComponent*(graph: var ArchetypeGraph,
   if res > 0:
     result = res.uint16
     graph.nodes[node].lastRemEdge = comp
+    # Cached removeEdge targets always refer to existing nodes in graph.nodes
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
     return result
   
   let newMask = graph.nodes[node].mask.withoutComponent(comp)
   
   if newMask in graph.maskToId:
     result = graph.maskToId.getOrDefault(newMask)
+    # maskToId only stores IDs of existing nodes in graph.nodes
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
   else:
     assert graph.isValidMask(newMask), "Cannot remove components because some still require it."
     result = graph.createNode(newMask)
   
+  # node and result are valid indices in graph.nodes
+  {.assume: uint64(node) < uint64(graph.nodes.len) and uint64(result) < uint64(graph.nodes.len).}
   graph.nodes[node].setRemoveEdgePtr(comp, result)
   graph.nodes[result].setEdgePtr(comp, node)
   graph.nodes[node].lastRemEdge = comp
@@ -173,25 +197,32 @@ proc removeComponent*(graph: var ArchetypeGraph,
   return res
 
 proc findArchetype*(graph: var ArchetypeGraph, 
-                    mask: ArchetypeMask): uint16 =
+                    mask: ArchetypeMask): uint16
+    {.ensures: uint64(result) < uint64(graph.nodes.len).} =
   if mask in graph.maskToId:
-    return graph.maskToId.getOrDefault(mask)
+    result = graph.maskToId.getOrDefault(mask)
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
+    return result
 
   var m = mask
   for c in mask.getComponents():
     m.addRequired(graph.requiredComps[c], graph.requiredComps)
   if m in graph.maskToId:
-    return graph.maskToId.getOrDefault(m)
+    result = graph.maskToId.getOrDefault(m)
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
+    return result
 
   return graph.createNode(m)
 
 proc findArchetype*(graph: var ArchetypeGraph, 
-                    components: openArray[ComponentId]): uint16 =
+                    components: openArray[ComponentId]): uint16
+    {.ensures: uint64(result) < uint64(graph.nodes.len).} =
   let mask = maskOf(components)
   return graph.findArchetype(mask)
 
 proc findArchetype*(graph: var ArchetypeGraph, 
-                    components: openArray[int]): uint16 =
+                    components: openArray[int]): uint16
+    {.ensures: uint64(result) < uint64(graph.nodes.len).} =
   var mask: ArchetypeMask = default(ArchetypeMask)
   for id in components:
     if id >= 0 and id < MAX_COMPONENTS:
@@ -199,9 +230,13 @@ proc findArchetype*(graph: var ArchetypeGraph,
   return graph.findArchetype(mask)
 
 proc findArchetypeFast*(graph: var ArchetypeGraph, 
-                        mask: ArchetypeMask): uint16 {.inline.} =
+                        mask: ArchetypeMask): uint16
+    {.inline, ensures: uint64(result) < uint64(graph.nodes.len).} =
   if graph.lastMask == mask and graph.lru_active:
-    return graph.lastNode
+    result = graph.lastNode
+    # LRU cache only stores IDs returned by findArchetype
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
+    return result
   
   let idPtr = graph.maskToId.getOrDefault(mask, uint16.high)
   graph.lru_active = true
@@ -209,6 +244,8 @@ proc findArchetypeFast*(graph: var ArchetypeGraph,
     result = idPtr
     graph.lastMask = mask
     graph.lastNode = result
+    # maskToId only stores IDs of existing nodes in graph.nodes
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
   else:
     result = graph.findArchetype(mask)
 
@@ -231,6 +268,11 @@ proc componentCount*(node: ArchetypeNode): int =
 
 proc nodeCount*(graph: ArchetypeGraph): int =
   graph.nodes.len
+
+proc getNode*(graph: ArchetypeGraph, id: uint16): ArchetypeNode =
+  # Caller passes a valid node ID created by this ArchetypeGraph
+  {.assume: uint64(id) < uint64(graph.nodes.len).}
+  graph.nodes[id]
 
 {.pop.}
 

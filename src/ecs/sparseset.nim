@@ -22,7 +22,7 @@ type
     actives*: set[uint16]
     free*: seq[int]
 
-const MAX_SIZE = high(uint16).int
+const MAX_SIZE* = high(uint16).int
 
 func initCSparseSet*[T](): CSparseSet[T] =
   result = CSparseSet[T](
@@ -48,6 +48,8 @@ func `[]`*[T](s: CSparseSet[T], i: int): var T {.requires: i >= 0 and i < s.spar
   s.dense[s.denseIndexOf(i)]
 func getOrDefault*[T: HasDefault](s: CSparseSet[T], i: int, def = default(T)): T =
   if i in s:
+    # An active element in `s.actives` always had `s.sparse` grown to at least `i + 1` on insertion
+    {.assume: i >= 0 and i < s.sparse.len.}
     return s[i]
 
   return def
@@ -65,15 +67,21 @@ func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
     {.requires: index >= 0 and index <= MAX_SIZE.} =
   if index >= s.sparse.len:
     s.sparse.setLen(index + 1)
+  # Either index < s.sparse.len initially or setLen(index + 1) just resized s.sparse to index + 1
+  {.assume: index < s.sparse.len.}
   if s.sparse[index] == 0:
     var id = s.dense.len
     if s.free.len > 0: 
       id = s.free.pop()
+      # Except the user explicitly tempered with the integrity of the sparse set
+      {.assume: id > 0.}
 
-    s.sparse[index] = id
     s.dense.add(value)
     s.denseIds.add(uint16(index))
     s.actives.incl(uint16(index))
+    # s.dense.add does not shrink s.sparse, so index < s.sparse.len still holds
+    {.assume: index < s.sparse.len.}
+    s.sparse[index] = id
   else:
     s.dense[s.sparse[index] - 1] = value
 
@@ -136,7 +144,8 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
       
       if s.free.len > 0:
         denseIdx = s.free.pop()
-        {.assume: denseIdx >= 0.}
+        {.assume: denseIdx >= 0 and denseIdx < MAX_SIZE.}
+      
       if denseIdx >= cap:
         let newLen = denseIdx + 1
 
@@ -157,7 +166,7 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
       # So it's safe to assume `index` < `s.sparse.len` still hold
       {.assume: index < s.sparse.len.}
       s.sparse[index] = denseIdx + 1
-      s.denseIds.add(uint16(index))
+      s.denseIds[id] = (uint16(index))
       s.actives.incl(uint16(index))
     else:
       let denseIdx = s.sparse[index] - 1

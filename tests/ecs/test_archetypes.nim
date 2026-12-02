@@ -5,8 +5,8 @@ test "archetype graph initializes with root only":
   let g = initArchetypeGraph()
 
   check g.root == 0
-  check g.nodes[g.root].id == 0
-  check g.nodes[g.root].componentCount == 0
+  check g.getNode(g.root).id == 0
+  check g.getNode(g.root).componentCount == 0
   check g.nodeCount == 1
 
 test "add single component creates new node":
@@ -14,8 +14,8 @@ test "add single component creates new node":
   let n1 = g.addComponent(g.root, 1)
 
   check n1 != g.root
-  check g.nodes[n1].componentCount == 1
-  check g.nodes[n1].getComponentIds() == @[1.ComponentId]
+  check g.getNode(n1).componentCount == 1
+  check g.getNode(n1).getComponentIds() == @[1.ComponentId]
   check g.nodeCount == 2
 
 test "adding same component twice does not create new node":
@@ -33,7 +33,7 @@ test "component order does not create duplicate archetypes":
   let b = g.findArchetype([2.ComponentId, 1.ComponentId])
 
   check a == b
-  check g.nodes[a].componentCount == 2
+  check g.getNode(a).componentCount == 2
   check g.nodeCount == 2  # {}, {1,2}, The graph create only the immediate node, not the in betweens
 
 test "remove component returns to previous archetype":
@@ -42,8 +42,8 @@ test "remove component returns to previous archetype":
   let a = g.findArchetype([1.ComponentId, 2.ComponentId])
   let b = g.removeComponent(a, 2)
 
-  check g.nodes[b].componentCount == 1
-  check g.nodes[b].getComponentIds() == @[1.ComponentId]
+  check g.getNode(b).componentCount == 1
+  check g.getNode(b).getComponentIds() == @[1.ComponentId]
 
 test "add then remove returns same node":
   var g = initArchetypeGraph()
@@ -59,9 +59,9 @@ test "edges and removeEdges are consistent":
   let a = g.findArchetype([1.ComponentId])
   let b = g.addComponent(a, 2)
 
-  check g.nodes[a].hasEdge(2)
-  check g.nodes[a].getEdge(2).uint16 == b
-  check g.nodes[b].getRemoveEdge(2).uint16 == a
+  check g.getNode(a).hasEdge(2)
+  check g.getNode(a).getEdge(2).uint16 == b
+  check g.getNode(b).getRemoveEdge(2).uint16 == a
 
 test "findArchetypeFast cache works":
   var g = initArchetypeGraph()
@@ -91,7 +91,7 @@ test "warmupTransitions creates all edges":
   let base = g.findArchetype([1.ComponentId])
 
   for c in [2,3,4]:
-    check g.nodes[base.int].hasEdge(c)
+    check g.getNode(base.int).hasEdge(c)
 
 test "graph contains all subsets":
   var g = initArchetypeGraph()

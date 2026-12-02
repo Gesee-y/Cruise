@@ -158,7 +158,7 @@ func buildQuerySignature[T: tuple](world: ECSWorld, components: seq[QueryCompone
     let layer = comp.id div (sizeof(uint) * 8)
     let bitPos = comp.id mod (sizeof(uint) * 8)
 
-    if layer < MAX_COMPONENT_LAYER:
+    if layer >= 0 and layer < MAX_COMPONENT_LAYER:
       case comp.op
       of qInclude:
         # Set the bit in the include mask.
@@ -245,6 +245,8 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
           matchedArchs.add(archNode.id)
 
     for archID in matchedArchs:
+      # matchedArchs only collects IDs from world.archGraph.archetypes
+      {.assume: uint64(archID) < uint64(world.archGraph.nodes.len).}
       let part = world.archGraph.nodes[archID].partition
       if part != nil:
         for zi in 0 ..< part.zones.len:
@@ -254,28 +256,40 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
 
             # Reset mask to all-1s for each zone
             for k in 0..<maskCount:
+              # res was allocated with newSeq[BitBlock](maskCount)
+              {.assume: k >= 0 and k < res.len.}
               res[k] = 0'u - 1
 
             for i in 0..<max(mlen, nmlen):
               masked = true
               if i < mlen:
+                # i < mlen == sig.modified.len and sig.modified only stores registered component IDs
+                {.assume: i >= 0 and i < sig.modified.len and sig.modified[i] >= 0 and sig.modified[i] < world.registry.entries.len.}
                 let entry = world.registry.entries[sig.modified[i]]
                 let incl = entry.raw.getChangeMask().dLayer
                 if incl.getL1(zone.block_idx) == 0: break inner
                 for j in 0..<maskCount:
+                  # res was allocated with newSeq[BitBlock](maskCount)
+                  {.assume: j >= 0 and j < res.len.}
                   res[j] = res[j] and incl.getL0(zone.block_idx*sizeof(uint)*8 + j)
 
               if i < nmlen:
+                # i < nmlen == sig.notModified.len and sig.notModified only stores registered component IDs
+                {.assume: i >= 0 and i < sig.notModified.len and sig.notModified[i] >= 0 and sig.notModified[i] < world.registry.entries.len.}
                 let entry = world.registry.entries[sig.notModified[i]]
                 let excl = entry.raw.getChangeMask().dLayer
                 if not excl.getL1(zone.block_idx) == 0: break inner
                 for j in 0..<maskCount:
+                  # res was allocated with newSeq[BitBlock](maskCount)
+                  {.assume: j >= 0 and j < res.len.}
                   res[j] = res[j] and not excl.getL0(zone.block_idx*sizeof(uint)*8 + j)
 
             for qf in sig.filters:
               masked = true
               if qf.dLayer.getL1(zone.block_idx) == 0: break inner
               for i in 0..<maskCount:
+                # res was allocated with newSeq[BitBlock](maskCount)
+                {.assume: i < res.len.}
                 res[i] = res[i] and qf.dLayer.getL0(zone.block_idx*sizeof(uint)*8 + i)
 
             if masked:
@@ -424,24 +438,31 @@ iterator sparseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, 
         of qExclude: excludeIds.add(comp.id)
 
       if includeIds.len > 0:
-        # Iterate through chunks with entities
+        # Iterate through chunks with entities; includeIds/excludeIds/modified/notModified hold registered IDs
+        {.assume: includeIds.len > 0 and includeIds[0] >= 0 and includeIds[0] < world.registry.entries.len.}
         let entry = world.registry.entries[includeIds[0]]
         var res = entry.raw.getSparseMask()[]
 
-        for compId in includeIds[1..^1]:
+        for idx in 1 ..< includeIds.len:
+          {.assume: idx >= 0 and idx < includeIds.len.}
+          let compId = includeIds[idx]
+          {.assume: compId >= 0 and compId < world.registry.entries.len.}
           let entry = world.registry.entries[compId]
           res.andi entry.raw.getSparseMask()[]
 
         for compId in excludeIds:
+          {.assume: compId >= 0 and compId < world.registry.entries.len.}
           let entry = world.registry.entries[compId]
           res.andNoti(entry.raw.getSparseMask()[])
 
         for compId in sig.modified:
+          {.assume: compId >= 0 and compId < world.registry.entries.len.}
           let entry = world.registry.entries[compId]
           var sLayer = entry.raw.getChangeMask().sLayer
           res.andi sLayer
 
         for compId in sig.notModified:
+          {.assume: compId >= 0 and compId < world.registry.entries.len.}
           let entry = world.registry.entries[compId]
           var sLayer = entry.raw.getChangeMask().sLayer
           res.andNoti(sLayer)

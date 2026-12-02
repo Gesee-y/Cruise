@@ -29,7 +29,7 @@ proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], compone
 
 # Deactivates a set of components for a single sparse entity index.
 # This does NOT reclaim entity IDs, only clears component ownership.
-template deactivateComponentsSparse(table: var ECSWorld, i:int, components:openArray[int | ComponentId]) =
+template deactivateComponentsSparse(table: var ECSWorld, i:int, components:openArray[ComponentId]) =
   for id in components:
     let entry = table.registry.entries[id.int]
     entry.raw.deactivateSparseBit(i.uint)

@@ -271,10 +271,14 @@ include "operations.nim"
 
 proc clearDenseChanges*(w: var ECSWorld) =
   for i in 0 ..< w.registry.entries.len:
+    # `clearDenseChanges` on an entry only mutates its change filter, not `w.registry.entries`
+    {.assume: i >= 0 and i < w.registry.entries.len.}
     w.registry.entries[i].raw.clearDenseChanges()
 
 proc clearSparseChanges*(w: var ECSWorld) =
   for i in 0 ..< w.registry.entries.len:
+    # `clearSparseChanges` on an entry only mutates its change filter, not `w.registry.entries`
+    {.assume: i >= 0 and i < w.registry.entries.len.}
     w.registry.entries[i].raw.clearSparseChanges()
 
 proc clearChanges*(w: var ECSWorld) =

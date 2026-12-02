@@ -97,6 +97,8 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
 
   # Remove the entity's data row from its archetype block.
   # Returns the index of the last row that was swapped into the deleted position ('l').
+  # d is a live DenseHandle, so d.widx < world.entities.len and d.widx < world.generations.len
+  {.assume: d.widx.int < world.entities.len and d.widx.int < world.generations.len.}
   let l = deleteRow(world, e.id, e.archetypeId)
   var ev = world.events
   ev.emitDenseEntityDestroyed(d, l, cast[pointer](world))
@@ -104,9 +106,13 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   # Update the handle lookup table.
   # The handle at the deleted entity's position now points to the entity that was moved.
   let (bid, id) = e.id.getDenseMeta
+  # Both the deleted slot (id + bid*DEFAULT_BLK_SIZE) and swapped slot `l` are within allocated handles,
+  # and handles[l] points to a valid entity index in world.entities
+  {.assume: l < world.handles.len.uint and (id + bid*DEFAULT_BLK_SIZE.uint) < world.handles.len.uint.}
   world.handles[id + bid*DEFAULT_BLK_SIZE.uint] = world.handles[l]
 
   # Update the ID of the moved entity so it matches its new memory location.
+  {.assume: world.handles[l].int < world.entities.len.}
   world.entities[world.handles[l]].id = e.id
 
   # Increment the generation to mark the old ID as "dead" and invalidate handles.
@@ -399,14 +405,18 @@ proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: uint16) =
     "migrateEntity: stale sparse handle.")
   check(newArch < w.archGraph.nodes.len.uint16,
     "migrateEntity: target archetype ID is out of bounds.")
+  # s.id, oldArch, and newArch were validated by the checks above
+  {.assume: uint64(s.id) < uint64(w.sparse_arch.len) and uint64(newArch) < uint64(w.archGraph.nodes.len).}
   let oldArch = w.sparse_arch[s.id]
   if newArch == oldArch: return
 
+  {.assume: uint64(oldArch) < uint64(w.archGraph.nodes.len).}
   let oldMask = w.archGraph.nodes[oldArch].mask
   let newMask = w.archGraph.nodes[newArch].mask
   let toActivate = newMask and not oldMask
   let toDeactivate = oldMask and not newMask
 
+  {.assume: s.id.int >= 0.}
   w.deactivateComponentsSparse(s.id.int, toDeactivate)
   w.sparse_arch[s.id] = newArch
   w.activateComponentsSparse(s.id.int, toActivate)
@@ -431,12 +441,18 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
   ## - s: The `SparseHandle` to convert.
   ##
   var d = world.createDenseEntity(0'u16)
-  world.migrateEntity(d, world.sparse_arch[s.id])
+  # s.id is a live sparse handle within sparse_arch and references a valid archetype node
+  {.assume: uint64(s.id) < uint64(world.sparse_arch.len).}
+  let sArch = world.sparse_arch[s.id]
+  {.assume: uint64(sArch) < uint64(world.archGraph.nodes.len).}
+  world.migrateEntity(d, sArch)
 
   # Iterate through the component mask to find active components.
-  let comps = world.archGraph.nodes[world.sparse_arch[s.id]].componentIds
+  let comps = world.archGraph.nodes[sArch].componentIds
   for ci in 0 ..< comps.len:
+    {.assume: ci >= 0 and ci < comps.len.}
     let id = comps[ci]
+    {.assume: id.int >= 0 and id.int < world.registry.entries.len.}
     var entry = world.registry.entries[id]
 
     # Invoke the specific copy operation (Sparse to Dense).
@@ -456,12 +472,18 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   ## - world: The mutable `ECSWorld` instance.
   ## - d: The `DenseHandle` to convert.
   ##
-  var comps = world.archGraph.nodes[d.obj.archetypeId].componentIds
+  # d is a live DenseHandle pointing to a valid entity and archetype node
+  {.assume: uint64(d.widx) < uint64(world.entities.len).}
+  let dArch = d.obj.archetypeId
+  {.assume: uint64(dArch) < uint64(world.archGraph.nodes.len).}
+  var comps = world.archGraph.nodes[dArch].componentIds
   var s = world.createSparseEntity(0'u16)
-  world.migrateEntity(s, d.obj.archetypeId)
+  world.migrateEntity(s, dArch)
 
   # Iterate through the component mask.
   for id in comps:
+    # Archetype componentIds only contain registered component IDs
+    {.assume: id.int >= 0 and id.int < world.registry.entries.len.}
     var entry = world.registry.entries[id]
 
     # Invoke the specific copy operation (Dense to Sparse).
@@ -470,6 +492,8 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   # Cleanup the original Dense entity.
   var ev = world.events
   ev.emitSparsified(d, s)
+  # d.widx remains valid until deleteEntity(d) completes
+  {.assume: uint64(d.widx) < uint64(world.entities.len).}
   world.deleteEntity(d)
 
   return s

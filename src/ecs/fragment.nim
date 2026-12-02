@@ -144,17 +144,18 @@ template ticks*[N: static int, P: static bool, B: object](b: SoAFragment[N, P, B
 template ticks*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): var array[N, uint64] = b.ticks
 
 func setFragmentTick*[N: static int, P: static bool, B: object](
-    b: var SoAFragment[N, P, B], i: int, tick: uint64) =
+    b: var SoAFragment[N, P, B], i: int, tick: uint64) {.requires: i >= 0 and i < b.ticks.len.} =
   b.ticks[i] = tick
 
 func setFragmentTick*[N: static int, P: static bool, B: object](
-    b: var VecFragment[N, P, B], i: int, tick: uint64) =
+    b: var VecFragment[N, P, B], i: int, tick: uint64) {.requires: i >= 0 and i < b.ticks.len.} =
   b.ticks[i] = tick
+
 proc rawAddress(p: pointer, byteOffset: int): pointer {.inline.} =
   cast[pointer](cast[uint](p) + byteOffset.uint)
 
-proc makeObjectTypeLayout[T: tuple, B: object](columns: var T, value: var B,
-    blockSize: int): ObjectTypeLayout =
+func makeObjectTypeLayout[T: tuple, B: object](columns: var T, value: var B,
+    blockSize: int): ObjectTypeLayout {.requires: blockSize >= 0.} =
   result = ObjectTypeLayout(size: sizeof(B))
   let columnsBase = cast[uint](addr columns)
   for name, column in fieldPairs(columns):
@@ -165,14 +166,14 @@ proc makeObjectTypeLayout[T: tuple, B: object](columns: var T, value: var B,
     result.aosOffsets.add((cast[uint](unsafeAddr field) - valueBase).int)
   result.nFields = result.offsets.len
 
-proc makeAoSTypeLayout[B: object](blockSize: int): ObjectTypeLayout =
+func makeAoSTypeLayout[B: object](blockSize: int): ObjectTypeLayout =
   result.nFields = 1
   result.size = sizeof(B)
   result.offsets = @[0]
   result.strides = @[sizeof(B)]
   result.aosOffsets = @[0]
 
-proc configureRawLayout*[N: static int, P: static bool, B: object](
+func configureRawLayout*[N: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, blockValue: var SoAFragment[N, P, B],
     component: var B) =
   raw.layout = makeObjectTypeLayout(blockValue.data, component, N)
@@ -180,7 +181,7 @@ proc configureRawLayout*[N: static int, P: static bool, B: object](
   raw.blockDataOffset = (cast[uint](addr blockValue.data) -
     cast[uint](addr blockValue)).int
 
-proc configureRawLayout*[N: static int, P: static bool, B: object](
+func configureRawLayout*[N: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, blockValue: var VecFragment[N, P, B],
     component: var B) =
   raw.layout = makeAoSTypeLayout[B](N)
@@ -188,7 +189,7 @@ proc configureRawLayout*[N: static int, P: static bool, B: object](
   raw.blockDataOffset = (cast[uint](addr blockValue.data) -
     cast[uint](addr blockValue)).int
 
-proc configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
+func configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, sparseValue: var SoAFragment[Slen, P, B],
     component: var B) =
   raw.sparseLayout = makeObjectTypeLayout(sparseValue.data, component, Slen)
@@ -196,7 +197,7 @@ proc configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
   raw.sparseDataOffset = (cast[uint](addr sparseValue.data) -
     cast[uint](addr sparseValue)).int
 
-proc configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
+func configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, sparseValue: var VecFragment[Slen, P, B],
     component: var B) =
   raw.sparseLayout = makeAoSTypeLayout[B](Slen)
@@ -204,7 +205,7 @@ proc configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
   raw.sparseDataOffset = (cast[uint](addr sparseValue.data) -
     cast[uint](addr sparseValue)).int
 
-proc getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault, T, S: AllFragment[B] and HasLayoutConfig](
+func getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault, T, S: AllFragment[B] and HasLayoutConfig](
     f: var FragmentArray[N, P, B, T, S]): RawFragmentInterface =
   ## Build a type-erased view over a FragmentArray without function pointers.
   when not supportsCopyMem(B):
@@ -229,16 +230,22 @@ proc getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault,
   result.configureRawLayout(blockValue, component)
   result.configureSparseRawLayout(sparseValue, component)
 
-proc getBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline.} =
-  rawAddress(raw.blocksPtr[].getDensePtrRaw(blockId, raw.blockStride), raw.blockDataOffset)
+func getBlockRaw(s: var RawSparseSet, blockId, stride, offset: int): pointer {.inline, 
+    requires: blockId >= 0 and blockId < s.sparse.len and stride >= 0.} =
+  {.cast(noSideEffect).}:
+    rawAddress(s.getDensePtrRaw(blockId, stride), offset)
 
-proc getSparseBlock*(raw: RawFragmentInterface, physIdx: int): pointer {.inline.} =
-  rawAddress(raw.sparsePtr[].getDensePtrRaw(physIdx, raw.sparseStride), raw.sparseDataOffset)
+func getBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline.} =
+  getBlockRaw(raw.blocksPtr[], blockId, raw.blockStride, raw.blockDataOffset)
+
+func getSparseBlock*(raw: RawFragmentInterface, physIdx: int): pointer {.inline.} =
+  getBlockRaw(raw.sparsePtr[], physIdx, raw.sparseStride, raw.sparseDataOffset)
 
 proc copySlotBetween*(dstLayout: ObjectTypeLayout, dst: pointer, dstIndex: int,
-    srcLayout: ObjectTypeLayout, src: pointer, srcIndex: int) {.inline.} =
+    srcLayout: ObjectTypeLayout, src: pointer, srcIndex: int) {.inline, requires: dstIndex >= 0 and srcIndex >= 0.} =
   assert dstIndex >= 0 and srcIndex >= 0
-  for field in 0 ..< dstLayout.nFields:
+  let n = min(dstLayout.nFields, min(dstLayout.strides.len, min(dstLayout.offsets.len, srcLayout.offsets.len)))
+  for field in 0 ..< n:
     let stride = dstLayout.strides[field]
     copyMem(rawAddress(dst, dstLayout.offsets[field] + dstIndex * stride),
       rawAddress(src, srcLayout.offsets[field] + srcIndex * stride), stride)
@@ -250,7 +257,8 @@ proc copySlotDenseDense*(layout: ObjectTypeLayout, dst, src: pointer,
 proc writeAosToDense*(layout: ObjectTypeLayout, dst: pointer, index: int,
     src: pointer) =
   assert index >= 0
-  for field in 0 ..< layout.nFields:
+  let n = min(layout.nFields, min(layout.strides.len, min(layout.offsets.len, layout.aosOffsets.len)))
+  for field in 0 ..< n:
     let stride = layout.strides[field]
     copyMem(rawAddress(dst, layout.offsets[field] + index * stride),
       rawAddress(src, layout.aosOffsets[field]), stride)
@@ -258,70 +266,92 @@ proc writeAosToDense*(layout: ObjectTypeLayout, dst: pointer, index: int,
 proc readAosFromDense*(layout: ObjectTypeLayout, dst: pointer, src: pointer,
     index: int) =
   assert index >= 0
-  for field in 0 ..< layout.nFields:
+  let n = min(layout.nFields, min(layout.strides.len, min(layout.offsets.len, layout.aosOffsets.len)))
+  for field in 0 ..< n:
     let stride = layout.strides[field]
     copyMem(rawAddress(dst, layout.aosOffsets[field]),
       rawAddress(src, layout.offsets[field] + index * stride), stride)
 
 proc resize*(raw: RawFragmentInterface, n: int) =
   check(n >= 0, "Can't resize to negative size. Got " & $n)
-  raw.blocksPtr[].setLenRaw(n, raw.blockStride)
-  raw.blkTicksPtr[].setLen(n)
+  if n >= 0 and n <= MAX_SIZE and raw.blockStride >= 0:
+    raw.blocksPtr[].setLenRaw(n, raw.blockStride)
+    raw.blkTicksPtr[].setLen(n)
 
 proc newBlockAt*(raw: RawFragmentInterface, i: int) =
   check(i >= 0, "newBlockAt: block index cannot be negative (got " & $i & ").")
   checkWarn(i < 65535,
     "newBlockAt: block index=" & $i & " is unusually large.")
-  raw.blocksPtr[].ensureSlotZeroed(i, raw.blockStride)
-  if i >= raw.blkTicksPtr[].len:
-    raw.blkTicksPtr[].setLen(i + 1)
+  if i >= 0 and i < MAX_SIZE and raw.blockStride >= 0:
+    raw.blocksPtr[].ensureSlotZeroed(i, raw.blockStride)
+    if i >= raw.blkTicksPtr[].len:
+      raw.blkTicksPtr[].setLen(i + 1)
+
+proc ensureSparseBlockImpl(toSparse: var seq[int], freeBlocks: var seq[int],
+    sparseTicks: var seq[uint64], sparse: var RawSparseSet,
+    sparseMask: var HiBitSetType, i: int, m: uint, sparseStride: int) =
+  if i >= 0:
+    if i >= toSparse.len:
+      toSparse.setLen(i + 1)
+    if i < toSparse.len and toSparse[i] == 0:
+      var val: int
+      if freeBlocks.len > 0:
+        val = freeBlocks.pop()
+      else:
+        val = sparseTicks.len + 1
+        sparseTicks.setLen(sparseTicks.len + 1)
+      if i < toSparse.len:
+        toSparse[i] = val
+      let physIdx = val - 1
+      if physIdx >= 0 and physIdx < MAX_SIZE and sparseStride >= 0:
+        sparse.ensureSlotZeroed(physIdx, sparseStride)
+    sparseMask.setL0Block(i, m.BitBlock)
 
 proc newSparseBlock*(raw: RawFragmentInterface, offset: int, m: uint) =
   let i = offset shr BIT_DIVIDER
-  if i >= raw.toSparsePtr[].len:
-    raw.toSparsePtr[].setLen(i + 1)
-  if raw.toSparsePtr[][i] == 0:
-    if raw.freeBlocksPtr[].len > 0:
-      raw.toSparsePtr[][i] = raw.freeBlocksPtr[].pop()
-    else:
-      raw.toSparsePtr[][i] = raw.sparseTicksPtr[].len + 1
-      raw.sparseTicksPtr[].setLen(raw.sparseTicksPtr[].len + 1)
-    raw.sparsePtr[].ensureSlotZeroed(raw.toSparsePtr[][i] - 1, raw.sparseStride)
-  raw.sparseMaskPtr[].setL0Block(i, m.BitBlock)
+  ensureSparseBlockImpl(raw.toSparsePtr[], raw.freeBlocksPtr[],
+    raw.sparseTicksPtr[], raw.sparsePtr[], raw.sparseMaskPtr[],
+    i, m, raw.sparseStride)
 
 proc newSparseBlocks*(raw: RawFragmentInterface, offset: int, masks: openArray[uint]) =
-  let base = offset shr BIT_DIVIDER
-  for c in 0 ..< masks.len:
-    let m = masks[c]
-    let i = base + c
-    if i >= raw.toSparsePtr[].len:
-      raw.toSparsePtr[].setLen(i + 1)
-    if raw.toSparsePtr[][i] == 0:
-      if raw.freeBlocksPtr[].len > 0:
-        raw.toSparsePtr[][i] = raw.freeBlocksPtr[].pop()
-      else:
-        raw.toSparsePtr[][i] = raw.sparseTicksPtr[].len + 1
-        raw.sparseTicksPtr[].setLen(raw.sparseTicksPtr[].len + 1)
-      raw.sparsePtr[].ensureSlotZeroed(raw.toSparsePtr[][i] - 1, raw.sparseStride)
-    raw.sparseMaskPtr[].setL0Block(i, m.BitBlock)
+  var i = offset shr BIT_DIVIDER
+  for m in masks:
+    ensureSparseBlockImpl(raw.toSparsePtr[], raw.freeBlocksPtr[],
+      raw.sparseTicksPtr[], raw.sparsePtr[], raw.sparseMaskPtr[],
+      i, m, raw.sparseStride)
+    inc i
+
+proc freeSparseBlockImpl(toSparse: var seq[int], freeBlocks: var seq[int],
+    sparse: var RawSparseSet, sparseMask: var HiBitSetType,
+    i, sparseStride: int) =
+  if i >= 0 and i < toSparse.len and toSparse[i] != 0:
+    let val = toSparse[i]
+    toSparse[i] = 0
+    freeBlocks.add(val)
+    let physIdx = val - 1
+    if physIdx >= 0 and physIdx < MAX_SIZE and sparseStride >= 0:
+      sparse.unsetRaw(physIdx, sparseStride)
+    sparseMask.setL0Block(i, 0'u.BitBlock)
 
 proc freeSparseBlock*(raw: RawFragmentInterface, i: int) =
-  if i < raw.toSparsePtr[].len and raw.toSparsePtr[][i] != 0:
-    raw.freeBlocksPtr[].add(raw.toSparsePtr[][i])
-    raw.sparsePtr[].unsetRaw(raw.toSparsePtr[][i] - 1, raw.sparseStride)
-    raw.toSparsePtr[][i] = 0
-    raw.sparseMaskPtr[].setL0Block(i, 0'u.BitBlock)
+  freeSparseBlockImpl(raw.toSparsePtr[], raw.freeBlocksPtr[],
+    raw.sparsePtr[], raw.sparseMaskPtr[], i, raw.sparseStride)
+
+proc hasSparseSlot(toSparse: seq[int], bid: int): bool {.inline.} =
+  if bid >= 0 and bid < toSparse.len:
+    return toSparse[bid] != 0
+  false
 
 proc activateSparseBit*(raw: RawFragmentInterface, i: uint) =
-  let bid = i shr BIT_DIVIDER
-  if bid.int >= raw.toSparsePtr[].len or raw.toSparsePtr[][bid] == 0:
+  let bid = (i shr BIT_DIVIDER).int
+  if not hasSparseSlot(raw.toSparsePtr[], bid):
     raw.newSparseBlock(i.int, 0'u)
   raw.sparseMaskPtr[].set(i.int)
 
 proc activateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
   for i in idxs:
-    let bid = i shr BIT_DIVIDER
-    if bid.int >= raw.toSparsePtr[].len or raw.toSparsePtr[][bid] == 0:
+    let bid = (i shr BIT_DIVIDER).int
+    if not hasSparseSlot(raw.toSparsePtr[], bid):
       raw.newSparseBlock(i.int, 0'u)
   raw.sparseMaskPtr[].setBatch(@idxs)
 
@@ -338,33 +368,46 @@ proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
     if raw.sparseMaskPtr[].hasL0(bid) and raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
       raw.freeSparseBlock(bid)
 
+proc getSparsePhysIdx(toSparse: seq[int], sbid: int): int {.inline.} =
+  if sbid >= 0 and sbid < toSparse.len:
+    return toSparse[sbid] - 1
+  -1
+
 proc overrideVals*(raw: RawFragmentInterface, dst, src: uint32) =
-  let dstBlock = dst shr ID_SHIFT
+  let dstBlock = (dst shr ID_SHIFT).int
   let dstIndex = dst and ID_MASK.uint32
-  let srcBlock = src shr ID_SHIFT
+  let srcBlock = (src shr ID_SHIFT).int
   let srcIndex = src and ID_MASK.uint32
-  raw.layout.copySlotDenseDense(raw.getBlock(dstBlock.int),
-    raw.getBlock(srcBlock.int), dstIndex.int, srcIndex.int)
+  let dstPtr = raw.getBlock(dstBlock)
+  let srcPtr = raw.getBlock(srcBlock)
+  if dstPtr != nil and srcPtr != nil:
+    raw.layout.copySlotDenseDense(dstPtr, srcPtr, dstIndex.int, srcIndex.int)
 
 proc overrideDS*(raw: RawFragmentInterface, dst, src: uint32) =
   ## Copy from sparse slot `src` to dense slot `dst`.
-  let dstBlock = dst shr ID_SHIFT
+  let dstBlock = (dst shr ID_SHIFT).int
   let dstIndex = dst and ID_MASK.uint32
-  let sbid = src shr BIT_DIVIDER
+  let sbid = (src shr BIT_DIVIDER).int
   let si = src and BIT_REMAINDER.uint32
-  let physIdx = raw.toSparsePtr[][sbid] - 1
-  copySlotBetween(raw.layout, raw.getBlock(dstBlock.int), dstIndex.int,
-    raw.sparseLayout, raw.getSparseBlock(physIdx), si.int)
+  let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
+  let dstPtr = raw.getBlock(dstBlock)
+  let srcPtr = raw.getSparseBlock(physIdx)
+  if dstPtr != nil and srcPtr != nil:
+    copySlotBetween(raw.layout, dstPtr, dstIndex.int,
+      raw.sparseLayout, srcPtr, si.int)
 
 proc overrideSD*(raw: RawFragmentInterface, dst, src: uint32) =
   ## Copy from dense slot `src` to sparse slot `dst`.
-  let srcBlock = src shr ID_SHIFT
+  let srcBlock = (src shr ID_SHIFT).int
   let srcIndex = src and ID_MASK.uint32
-  let sbid = dst shr BIT_DIVIDER
+  let sbid = (dst shr BIT_DIVIDER).int
   let si = dst and BIT_REMAINDER.uint32
-  let physIdx = raw.toSparsePtr[][sbid] - 1
-  copySlotBetween(raw.sparseLayout, raw.getSparseBlock(physIdx), si.int,
-    raw.layout, raw.getBlock(srcBlock.int), srcIndex.int)
+  let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
+  let dstPtr = raw.getSparseBlock(physIdx)
+  let srcPtr = raw.getBlock(srcBlock)
+  if dstPtr != nil and srcPtr != nil:
+    copySlotBetween(raw.sparseLayout, dstPtr, si.int,
+      raw.layout, srcPtr, srcIndex.int)
 
 proc overrideValsBatch*(raw: RawFragmentInterface, ids: openArray[uint32],
     swapIds, addIds: openArray[uint32]) =
@@ -385,11 +428,14 @@ proc clearDenseChanges*(raw: RawFragmentInterface) {.inline.} =
 proc clearSparseChanges*(raw: RawFragmentInterface) {.inline.} =
   raw.changeFilterPtr[].sLayer.clear()
 
+proc zeroTicks(ticks: var seq[uint64]) =
+  for i in 0 ..< ticks.len:
+    ticks[i] = 0
+
 proc clear*(raw: RawFragmentInterface) =
   raw.clearDenseChanges()
   raw.clearSparseChanges()
-  for i in 0 ..< raw.blkTicksPtr[].len:
-    raw.blkTicksPtr[][i] = 0
+  zeroTicks(raw.blkTicksPtr[])
   raw.blocksPtr[].clearRaw()
   raw.sparsePtr[].clearRaw()
   raw.toSparsePtr[].setLen(0)
