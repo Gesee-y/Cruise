@@ -346,39 +346,45 @@ proc hasSparseSlot(toSparse: seq[int], bid: int): bool {.inline.} =
     return toSparse[bid] != 0
   false
 
-proc activateSparseBit*(raw: RawFragmentInterface, i: uint) =
-  let bid = (i shr BIT_DIVIDER).int
-  let idx = i.int
+proc activateSparseBit*(raw: RawFragmentInterface, id: EntityId) =
+  let bid = id.blockId.int
+  let idx = id.toSparseIdx.int
 
-  assert idx >= 0, "Index wrapped during sparse bit activation, got: " & $i & " which became " & $idx
+  assert idx >= 0, "Index wrapped during sparse bit activation, got: " & $id & " which became " & $idx
   {.assume: idx >= 0.}
   if not hasSparseSlot(raw.toSparsePtr[], bid):
     raw.newSparseBlock(idx, 0'u)
 
   raw.sparseMaskPtr[].set(idx)
 
-proc activateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
-  for i in idxs:
-    let bid = (i shr BIT_DIVIDER).int
+proc activateSparseBit*(raw: RawFragmentInterface, idxs: openArray[EntityId]) =
+  var linIdxs = newSeqOfCap[uint](idxs.len)
+  for id in idxs:
+    let bid = id.blockId.int
+    let lin = id.toSparseIdx
     if not hasSparseSlot(raw.toSparsePtr[], bid):
-      raw.newSparseBlock(i.int, 0'u)
-  raw.sparseMaskPtr[].setBatch(@idxs)
+      raw.newSparseBlock(lin.int, 0'u)
+    linIdxs.add(lin)
+  raw.sparseMaskPtr[].setBatch(linIdxs)
 
-proc deactivateSparseBit*(raw: RawFragmentInterface, i: uint) =
-  let idx = i.int
-  
-  assert idx >= 0, "Index wrapped during sparse bit deactivation, got: " & $i & " which became " & $idx
+proc deactivateSparseBit*(raw: RawFragmentInterface, id: EntityId) =
+  let idx = id.toSparseIdx.int
+
+  assert idx >= 0, "Index wrapped during sparse bit deactivation, got: " & $id & " which became " & $idx
   {.assume: idx >= 0.}
   raw.sparseMaskPtr[].unset(idx)
-  let bid = idx shr BIT_DIVIDER
+  let bid = id.blockId.int
   if raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
     raw.freeSparseBlock(bid)
 
-proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
-  raw.sparseMaskPtr[].unsetBatch(@idxs)
-  for i in idxs:
-    let bid = i.int shr BIT_DIVIDER
-    assert bid >= 0, "Index wrapped during sparse bit deactivation, got: " & $i & " which became " & $(i.int)
+proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[EntityId]) =
+  var linIdxs = newSeqOfCap[uint](idxs.len)
+  for id in idxs:
+    linIdxs.add(id.toSparseIdx)
+  raw.sparseMaskPtr[].unsetBatch(linIdxs)
+  for id in idxs:
+    let bid = id.blockId.int
+    assert bid >= 0, "Index wrapped during sparse bit deactivation, got: " & $id
     {.assume: bid >= 0.}
 
     if raw.sparseMaskPtr[].hasL0(bid) and raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
@@ -387,47 +393,51 @@ proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
 proc getSparsePhysIdx(toSparse: seq[int], sbid: int): int {.inline, requires: sbid >= 0 and sbid < toSparse.len.} =
   return toSparse[sbid] - 1
 
-proc overrideVals*(raw: RawFragmentInterface, dst, src: uint32) =
-  let dstBlock = (dst shr ID_SHIFT).int
-  let dstIndex = dst and ID_MASK.uint32
-  let srcBlock = (src shr ID_SHIFT).int
-  let srcIndex = src and ID_MASK.uint32
+proc overrideVals*(raw: RawFragmentInterface, dst, src: EntityId) =
+  let dstBlock = dst.blockId.int
+  let dstIndex = dst.slotIndex.int
+  let srcBlock = src.blockId.int
+  let srcIndex = src.slotIndex.int
   let dstPtr = raw.getBlock(dstBlock)
   let srcPtr = raw.getBlock(srcBlock)
-  raw.layout.copySlotDenseDense(dstPtr, srcPtr, dstIndex.int, srcIndex.int)
+  raw.layout.copySlotDenseDense(dstPtr, srcPtr, dstIndex, srcIndex)
 
-proc overrideDS*(raw: RawFragmentInterface, dst, src: uint32) =
-  ## Copy from sparse slot `src` to dense slot `dst`.
-  let dstBlock = (dst shr ID_SHIFT).int
-  let dstIndex = int(dst and ID_MASK.uint32)
-  let sbid = (src shr BIT_DIVIDER).int
-  let si = src and BIT_REMAINDER.uint32
+proc overrideDS*(raw: RawFragmentInterface, dst, src: EntityId) =
+  ## Copy from sparse slot `src` to dense slot `dst` using the shared EntityId layout.
+  let dstBlock = dst.blockId.int
+  let dstIndex = dst.slotIndex.int
+  let sbid = src.blockId.int
+  let si = src.slotIndex.int
+  {.assume: sbid >= 0 and sbid < raw.toSparsePtr[].len.} # src is an allocated sparse EntityId
   let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
   assert physIdx >= 0, "Failed to get sparse block for override between sparse and dense entity."
   {.assume: physIdx >= 0.}
 
   let dstPtr = raw.getBlock(dstBlock)
   let srcPtr = raw.getSparseBlock(physIdx)
-  copySlotBetween(raw.layout, dstPtr, dstIndex.int,
-    raw.sparseLayout, srcPtr, si.int)
+  copySlotBetween(raw.layout, dstPtr, dstIndex,
+    raw.sparseLayout, srcPtr, si)
 
-proc overrideSD*(raw: RawFragmentInterface, dst, src: uint32) =
-  ## Copy from dense slot `src` to sparse slot `dst`.
-  let srcBlock = (src shr ID_SHIFT).int
-  let srcIndex = src and ID_MASK.uint32
-  let sbid = (dst shr BIT_DIVIDER).int
-  let si = dst and BIT_REMAINDER.uint32
+proc overrideSD*(raw: RawFragmentInterface, dst, src: EntityId) =
+  ## Copy from dense slot `src` to sparse slot `dst` using the shared EntityId layout.
+  let srcBlock = src.blockId.int
+  let srcIndex = src.slotIndex.int
+  let sbid = dst.blockId.int
+  let si = dst.slotIndex.int
+  {.assume: sbid >= 0 and sbid < raw.toSparsePtr[].len.} # dst is an allocated sparse EntityId
   let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
   let dstPtr = raw.getSparseBlock(physIdx)
   let srcPtr = raw.getBlock(srcBlock)
   if dstPtr != nil and srcPtr != nil:
-    copySlotBetween(raw.sparseLayout, dstPtr, si.int,
-      raw.layout, srcPtr, srcIndex.int)
+    copySlotBetween(raw.sparseLayout, dstPtr, si,
+      raw.layout, srcPtr, srcIndex)
 
-proc overrideValsBatch*(raw: RawFragmentInterface, ids: openArray[uint32],
-    swapIds, addIds: openArray[uint32]) =
+proc overrideValsBatch*(raw: RawFragmentInterface, ids: openArray[EntityId],
+    swapIds, addIds: openArray[EntityId]) =
   assert ids.len == swapIds.len and ids.len == addIds.len
   for i in 0 ..< ids.len:
+    # Loop bound 0 ..< ids.len and equal-length precondition guarantee valid indices
+    {.assume: i >= 0 and i < ids.len and i < swapIds.len and i < addIds.len.}
     raw.overrideVals(addIds[i], ids[i])
     raw.overrideVals(ids[i], swapIds[i])
 
@@ -731,6 +741,26 @@ func `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i
       "is out of bound for block of size " & $N)
 
   blk.data[i]
+
+func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],
+    i: EntityId): B =
+  ## Read a value using a packed `EntityId`.
+  let blk = i.blockId.int
+  let idx = i.slotIndex.int
+
+  check(f.blocks.contains(blk), "Invalid access. " & $blk &
+      "is out of bound. The component only has " & $(f.blocks.len) & "blocks")
+  f.blocks[blk][idx]
+
+func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: EntityId, v: B) =
+  ## Write a value using a packed `EntityId`.
+  let blk = i.blockId.int
+  let idx = i.slotIndex.int
+
+  check(f.blocks.contains(blk), "Invalid access. Trying to access missing block at " & $blk)
+
+  when P: setChanged(f, i.toDenseIdx)
+  f.blocks[blk][idx] = v
 
 func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],
     i: uint): B =

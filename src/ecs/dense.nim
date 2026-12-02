@@ -136,7 +136,7 @@ proc allocateEntity(
 
 # Deletes a dense entity row.
 # Performs swap-remove within the archetype partition.
-proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
+proc deleteRow(table: var ECSWorld, i: EntityId, arch: uint16): uint =
   result = 0'u
   check(arch.int < table.archGraph.nodes.len,
     "deleteRow: archetypeId=" & $arch & " is out of bounds (nodes.len=" &
@@ -163,7 +163,7 @@ proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
 
   let last = zone.r.e - 1
   let bid = zone.block_idx.uint
-  let lid = makeId(bid,last)
+  let lid = makeEntityId(bid, last)
 
   # Move last entity into the deleted slot
   if lid != i:
@@ -171,7 +171,7 @@ proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
       let id = partition.components[ci]
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
-        entry.raw.overrideVals(i.uint32, lid.uint32)
+        entry.raw.overrideVals(i, lid)
 
   zone.r.e -= 1
   result = last.uint + bid * DEFAULT_BLK_SIZE.uint
@@ -181,7 +181,7 @@ proc deleteRow(table: var ECSWorld, i: uint, arch: uint16): uint =
 # (old swapped entity id, new offset, new block id)
 template changePartition(
   table: var ECSWorld,
-  i: uint,
+  i: EntityId,
   oldArch: uint16,
   newArch: uint16
 ): (int, uint, uint) =
@@ -237,36 +237,36 @@ template changePartition(
   let oldMask = oldNode.mask
   let newMask = table.archGraph.nodes[newArch].mask
   let intersection = oldMask and newMask
-  let destBase = makeId(bid, new_id)
+  let destBase = makeEntityId(bid, new_id)
 
   if intersection == oldMask:
     # Fast Path: New archetype contains all old components (e.g. addComponent)
     for id in oldNode.componentIds:
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
-        entry.raw.overrideVals(destBase, i.uint32)
+        entry.raw.overrideVals(destBase, i)
   elif intersection == newMask:
     # Fast Path: Old archetype contains all new components (e.g. removeComponent)
     for id in uncheckedBorrow(table.archGraph).nodes[newArch].componentIds:
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
-        entry.raw.overrideVals(destBase, i.uint32)
+        entry.raw.overrideVals(destBase, i)
   else:
     # Slow Path: Partial intersection (unlikely for direct edges)
     for id in oldNode.componentIds:
       if id < table.registry.entries.len:
         if newMask.hasComponent(id):
           let entry = table.registry.entries[id]
-          entry.raw.overrideVals(destBase, i.uint32)
+          entry.raw.overrideVals(destBase, i)
 
   # Fix swap-remove in source partition
-  if (i and ID_MASK.uint).int != last:
+  if i.slotIndex.int != last:
     for id in oldNode.componentIds:
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
         entry.raw.overrideVals(
-          i.uint32,
-          makeId(blast, last)
+          i,
+          makeEntityId(blast, last)
         )
 
   newZone.r.e += 1
@@ -361,7 +361,7 @@ template changePartition(
   let oldMask = table.archGraph.nodes[oldArch].mask
   let commonMask = oldMask and table.archGraph.nodes[newArch].mask
   let commonComponents = commonMask.getComponents()
-  var eids = newSeq[uint32](ids.len)
+  var eids = newSeq[EntityId](ids.len)
 
   for i in 0..<ids.len:
     var e = ids[i].obj

@@ -578,7 +578,7 @@ proc get*(qf: QueryFilter, d: DenseHandle): bool =
 
 proc get*(qf: QueryFilter, s: SparseHandle): bool =
   ## Sparse handle membership check
-  qf.sGet(s.id)
+  qf.sGet(s.id.toSparseIdx)
 
 proc set*(qf: var QueryFilter, d: DenseHandle) =
   ## Insert dense handle into query filter
@@ -586,15 +586,15 @@ proc set*(qf: var QueryFilter, d: DenseHandle) =
 
 proc set*(qf: var QueryFilter, s: SparseHandle) =
   ## Insert sparse handle into query filter
-  qf.sSet(s.id)
+  qf.sSet(s.id.toSparseIdx)
 
 proc unset*(qf: var QueryFilter, d: DenseHandle) =
   ## Remove dense handle from query filter
-  qf.dUnset(d.obj.id)
+  qf.dUnset(d.obj.id.toIdx)
 
 proc unset*(qf: var QueryFilter, s: SparseHandle) =
   ## Remove sparse handle from query filter
-  qf.sUnset(s.id)
+  qf.sUnset(s.id.toSparseIdx)
 
 # ################################################################################################################################### #
 # ###################################################### Typed QueryExpr API ######################################################## #

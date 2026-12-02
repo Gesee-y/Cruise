@@ -11,7 +11,7 @@ type
     ##
     ## This struct is the low-level metadata stored in the world's entity list.
     ## It contains the raw IDs required to locate the entity's component data in memory.
-    id*:uint32
+    id*: EntityId
     archetypeId* {.align: 4.}:uint16
 
 # ################################################################################################################################################## #

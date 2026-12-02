@@ -4,56 +4,57 @@
 
 # Activates a set of components for a single sparse entity index.
 # This marks the entity as owning those components without allocating dense storage.
-template activateComponentsSparse(table: var ECSWorld, i:int, components:openArray[int]) =
-  for id in components:
-    let entry = table.registry.entries[id]
-    entry.raw.activateSparseBit(i.uint)
+template activateComponentsSparse(table: var ECSWorld, id: EntityId, components:openArray[int]) =
+  for cid in components:
+    let entry = table.registry.entries[cid]
+    entry.raw.activateSparseBit(id)
 
 # Activates components described by an archetype mask.
 # Uses bit iteration for fast traversal of active component IDs.
-template activateComponentsSparse(table: var ECSWorld, i:int, components:ArchetypeMask) =
+template activateComponentsSparse(table: var ECSWorld, id: EntityId, components:ArchetypeMask) =
   for m in components:
     var mask = m
     while mask != 0:
-      let id = countTrailingZeroBits(mask)
-      let entry = table.registry.entries[id]
-      entry.raw.activateSparseBit(i.uint)
+      let cid = countTrailingZeroBits(mask)
+      let entry = table.registry.entries[cid]
+      entry.raw.activateSparseBit(id)
       mask = mask and (mask - 1)
 
 # Batch version of sparse activation.
 # Efficiently activates the same set of components for multiple entity indices.
-proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], components:openArray[int]) =
-  for id in components:
-    let entry = table.registry.entries[id]
+proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[EntityId], components:openArray[int]) =
+  for cid in components:
+    let entry = table.registry.entries[cid]
     entry.raw.activateSparseBit(idxs)
 
 # Deactivates a set of components for a single sparse entity index.
 # This does NOT reclaim entity IDs, only clears component ownership.
-template deactivateComponentsSparse(table: var ECSWorld, i:int, components:openArray[ComponentId]) =
-  for id in components:
-    let entry = table.registry.entries[id.int]
-    entry.raw.deactivateSparseBit(i.uint)
+template deactivateComponentsSparse(table: var ECSWorld, id: EntityId, components:openArray[ComponentId]) =
+  for cid in components:
+    let entry = table.registry.entries[cid.int]
+    entry.raw.deactivateSparseBit(id)
 
 # Deactivates components described by an archetype mask.
 # Uses bit iteration for fast traversal of active component IDs.
-template deactivateComponentsSparse(table: var ECSWorld, i:int, components:ArchetypeMask) =
+template deactivateComponentsSparse(table: var ECSWorld, id: EntityId, components:ArchetypeMask) =
   for m in components:
     var mask = m
     while mask != 0:
-      let id = countTrailingZeroBits(mask)
-      let entry = table.registry.entries[id]
-      entry.raw.deactivateSparseBit(i.uint)
+      let cid = countTrailingZeroBits(mask)
+      let entry = table.registry.entries[cid]
+      entry.raw.deactivateSparseBit(id)
       mask = mask and (mask - 1)
 
 proc allocateSparseEntity*(
   table: ECSWorld,
   compIds: openArray[ComponentId]
-): uint32 =
+): EntityId =
   if table.free_list.len > 0:
     result = table.free_list.pop()
     for cid in compIds:
-      table.registry.entries[cid].raw.activateSparseBit(result.uint)
+      table.registry.entries[cid].raw.activateSparseBit(result)
   else:
+    let blkId = table.max_index shr BIT_DIVIDER
     for cid in compIds:
       table.registry.entries[cid].raw.newSparseBlock(table.max_index, 1'u)
 
@@ -61,9 +62,9 @@ proc allocateSparseEntity*(
     let curLen = table.free_list.len
     table.free_list.setLen(curLen + count)
     for i in 0..<count:
-      table.free_list[curLen + i] = (table.max_index + 1 + i).uint32
+      table.free_list[curLen + i] = makeEntityId(blkId, 1 + i)
 
-    result = table.max_index.uint32
+    result = makeEntityId(blkId, 0)
     checkWarn(table.max_index < int(high(uint32)) - UINT_BITS * 100,
       "allocateSparseEntity: sparse entity pool nearing uint32 limit " &
       "(max_index=" & $table.max_index & "). " &
@@ -73,22 +74,22 @@ proc allocateSparseEntity*(
     table.sparse_arch.setLen(table.max_index)
 
     for cid in compIds:
-      table.registry.entries[cid].raw.activateSparseBit(result.uint)
+      table.registry.entries[cid].raw.activateSparseBit(result)
 
 proc allocateSparseEntities*(
   table: ECSWorld,
   count: int,
   compIds: openArray[ComponentId]
-): seq[Range] =
-  result = newSeqOfCap[Range](count shr BIT_DIVIDER + 1)
+): seq[EntityId] =
+  result = newSeqOfCap[EntityId](count)
   var free_cursor = table.free_list.len - 1
-  var toActivate  = newSeqOfCap[uint](count)
+  var toActivate  = newSeqOfCap[EntityId](count)
   var n           = count
 
   while n > 0 and free_cursor >= 0:
-    let i = table.free_list[free_cursor].toIdx
-    result.add(Range(s: i.int, e: i.int + 1))
-    toActivate.add(i.uint)
+    let eid = table.free_list[free_cursor]
+    result.add(eid)
+    toActivate.add(eid)
     dec free_cursor
     dec n
 
@@ -104,7 +105,9 @@ proc allocateSparseEntities*(
   while n > 0:
     let toAdd = min(n, UINT_BITS)
     let m     = table.max_index
-    result.add(Range(s: m, e: m + toAdd))
+    let blkId = m shr BIT_DIVIDER
+    for i in 0 ..< toAdd:
+      result.add(makeEntityId(blkId, i))
 
     let mask = if toAdd == UINT_BITS: high(uint)
                else: (1'u shl toAdd) - 1'u
@@ -114,13 +117,12 @@ proc allocateSparseEntities*(
     table.max_index += UINT_BITS
 
     if n <= 0:
-      let start = m + toAdd
       let spare = UINT_BITS - toAdd
       if spare > 0:
         let curLen = table.free_list.len
         table.free_list.setLen(curLen + spare)
         for i in 0..<spare:
-          table.free_list[curLen + i] = (start + i).uint32
+          table.free_list[curLen + i] = makeEntityId(blkId, toAdd + i)
 
   if masks.len > 0:
     for cid in compIds:
@@ -132,17 +134,17 @@ proc allocateSparseEntities*(
 # Overrides component values from entity j into entity i
 # for all components present in the archetype mask.
 # Used during entity migration or structural transformations.
-proc overrideComponents(table: var ECSWorld, i,j:int, components:ArchetypeMask) =
+proc overrideComponents(table: var ECSWorld, i, j: EntityId, components: ArchetypeMask) =
   for m in components:
     var mask = m
     while mask != 0:
       let id = countTrailingZeroBits(mask)
       let entry = table.registry.entries[id]
-      entry.raw.overrideVals(i.uint32, j.uint32)
+      entry.raw.overrideVals(i, j)
       mask = mask and (mask - 1)
 
 # Batch deactivation of sparse components for multiple entity indices.
-proc deactivateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], components:openArray[int]) =
+proc deactivateComponentsSparse(table: var ECSWorld, idxs: openArray[EntityId], components: openArray[int]) =
   for id in components:
     let entry = table.registry.entries[id]
     entry.raw.deactivateSparseBit(idxs)
@@ -150,8 +152,8 @@ proc deactivateComponentsSparse(table: var ECSWorld, idxs:openArray[uint], compo
 
 # Deletes a sparse entity row.
 # The entity ID is recycled and all components are deactivated.
-proc deleteSparseRow(table: var ECSWorld, i:uint, components:openArray[ComponentId]) =
-  table.free_list.add(i.uint32)
-  deactivateComponentsSparse(table, i.int, components)
+proc deleteSparseRow(table: var ECSWorld, i: EntityId, components: openArray[ComponentId]) =
+  table.free_list.add(i)
+  deactivateComponentsSparse(table, i, components)
 
 

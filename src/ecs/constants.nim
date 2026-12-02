@@ -40,4 +40,29 @@ else:
 
 type
   ComponentId* = range[0..MAX_COMPONENTS-1]
+  EntityId* = distinct uint32
+
+template `==`*(a, b: EntityId): bool = uint32(a) == uint32(b)
+template `!=`*(a, b: EntityId): bool = uint32(a) != uint32(b)
+template `$`*(a: EntityId): string = $uint32(a)
+
+template makeEntityId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): EntityId =
+  ## Pack a block ID and intra-block slot index into an `EntityId`.
+  EntityId((bid.uint32 shl ID_SHIFT) or idx.uint32)
+
+template blockId*(id: EntityId): uint =
+  ## Extract the block ID from an `EntityId` (shared formula for dense and sparse).
+  (uint32(id) shr ID_SHIFT).uint
+
+template slotIndex*(id: EntityId): uint =
+  ## Extract the intra-block index from an `EntityId` (shared formula for dense and sparse).
+  (uint32(id) and ID_MASK.uint32).uint
+
+template toDenseIdx*(id: EntityId): uint =
+  ## Convert an `EntityId` into a linear dense index.
+  id.blockId * DEFAULT_BLK_SIZE.uint + id.slotIndex
+
+template toSparseIdx*(id: EntityId): uint =
+  ## Convert an `EntityId` into a linear sparse index.
+  (id.blockId shl BIT_DIVIDER) or id.slotIndex
   

@@ -16,7 +16,7 @@ type
     ##
     ## Sparse entities are stored using blocks of 64 (32 depending on the system) elements that don't care about order.
     ## This allows for flexible addition/removal of components at the cost of a bit of iteration speed.
-    id*   : uint32
+    id*   : EntityId
     gen  : uint16
 
 # ################################################################################################################################################## #
@@ -36,14 +36,12 @@ template `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](
 template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d:SparseHandle):untyped = 
   ## Retrieves component data from a `FragmentArray` using a `SparseHandle`.
   ## Sparse storage maps an Entity ID to a component value.  
-  # Calculate the bucket index via toSparse indirection.
-  # Calculate the offset: `id and (S-1)` gets the index within that page (modulo 64).
-  f.sparse[d.id.int shr BIT_DIVIDER][d.id.int and BIT_REMAINDER]
+  f.sparse[d.id.blockId.int][d.id.slotIndex.int]
 
 proc `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N,P,B,T,S], d:SparseHandle, v:B) = 
   ## Sets component data in a `FragmentArray` for a `SparseHandle`.
-  when P: setChangedSparse(f, d.id)
-  f.sparse[d.id.int shr BIT_DIVIDER][d.id.int and BIT_REMAINDER] = v
+  when P: setChangedSparse(f, d.id.toSparseIdx)
+  f.sparse[d.id.blockId.int][d.id.slotIndex.int] = v
 
 template `==`*(d1,d2:DenseHandle):bool = 
   ## Equality operator for `DenseHandle`.
@@ -59,4 +57,4 @@ template `==`*(d1,d2:SparseHandle):bool =
   (d1.id == d2.id) and (d1.gen == d2.gen)
 
 proc wid*(d:DenseHandle): uint32 = d.widx
-template id*(d:DenseHandle): uint32 = d.world.entities[d.widx].id
+template id*(d:DenseHandle): EntityId = d.world.entities[d.widx].id

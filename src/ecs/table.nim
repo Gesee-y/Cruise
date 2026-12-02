@@ -59,7 +59,7 @@ type
     sparse_arch:seq[uint16]
     free_entities:seq[uint32]
     archGraph*:ArchetypeGraph
-    free_list:seq[uint32]
+    free_list:seq[EntityId]
     max_index:int
     blockCount:int
     queryCache*: Table[QueryKey, QueryCacheEntry]
@@ -84,8 +84,8 @@ template newECSWorld*(max_entities:int=100):ECSWorld =
   w.archGraph = initArchetypeGraph()
   w.entities = newSeq[Entity](max_entities)
   w.handles = newSeq[uint32](max_entities)
-  w.free_list = newSeq[uint32](max_entities div 2)
-  w.free_entities = newSeq[uint32](max_entities div 2)
+  w.free_list = @[]
+  w.free_entities = @[]
   w.generations = newSeq[uint16](max_entities)
   w.sparse_gens = newSeq[uint16](max_entities)
   w.sparse_arch = newSeq[uint16](max_entities)
@@ -159,15 +159,15 @@ proc getArchetype*(w:ECSWorld, e: Entity):ArchetypeNode =
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
   return w.getArchetype(d.obj[])
 
-template makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): uint32 =
-  ## Bild an entity storage ID from a block id `bid` and intra id `idx`
-  (bid.uint32 shl ID_SHIFT) or idx.uint32
+template makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): EntityId =
+  ## Build an entity storage ID from a block id `bid` and intra id `idx`
+  makeEntityId(bid, idx)
 
-template makeIdFromLinear*(i: SomeInteger):uint32 =
+template makeIdFromLinear*(i: SomeInteger): EntityId =
   let bid = i.uint32 div DEFAULT_BLK_SIZE.uint32
   let idx = i.uint32 mod DEFAULT_BLK_SIZE.uint32
 
-  (bid shl ID_SHIFT) or idx
+  makeEntityId(bid, idx)
 
 template infoFromID*(i: SomeInteger): tuple[bid, idx: uint32] =
   let bid = i.uint32 div DEFAULT_BLK_SIZE.uint32
