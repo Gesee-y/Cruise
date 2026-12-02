@@ -233,7 +233,7 @@ func getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault,
 func getBlockRaw(s: var RawSparseSet, blockId, stride, offset: int): pointer {.inline, 
     requires: blockId >= 0 and blockId < s.sparse.len and stride >= 0.} =
   {.cast(noSideEffect).}:
-    rawAddress(s.getDensePtrRaw(blockId, stride), offset)
+    return rawAddress(s.getDensePtrRaw(blockId, stride), offset)
 
 func getBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline.} =
   getBlockRaw(raw.blocksPtr[], blockId, raw.blockStride, raw.blockDataOffset)

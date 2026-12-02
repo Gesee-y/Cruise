@@ -161,12 +161,16 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
       {.assume: offset >= 0.}
       zeroMem(rawByteOffset(data, offset), stride)
       seqLenPtr(densePtr)[] = denseIdx + 1
+      if denseIdx >= s.denseIds.len:
+        s.denseIds.setLen(denseIdx+1)
 
       # `index` and `s.sparse` haven't been modified since the guard above
       # So it's safe to assume `index` < `s.sparse.len` still hold
       {.assume: index < s.sparse.len.}
       s.sparse[index] = denseIdx + 1
-      s.denseIds[id] = (uint16(index))
+
+      {.assume: denseIdx < s.denseIds.len and denseIdx >= 0.}
+      s.denseIds[denseIdx] = (uint16(index))
       s.actives.incl(uint16(index))
     else:
       let denseIdx = s.sparse[index] - 1

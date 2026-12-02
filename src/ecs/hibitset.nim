@@ -3,6 +3,7 @@
 
 import ./checks
 import ./constants
+import std/[bitops]
 # ####################################################################################################################################################### #
 
 when defined(js):
@@ -66,7 +67,7 @@ func set*(h: var HiBitSet, i: int) {.requires: i >= 0.} =
   let l2Idx  = l1Idx shr L0_SHIFT
   h.layer2[l2Idx] = h.layer2[l2Idx] or (BitBlock(1) shl (l1Idx and L0_MASK))
 
-func unset*(h: var HiBitSet, idx: int) {.requires: i >= 0.} =
+func unset*(h: var HiBitSet, idx: int) {.requires: idx >= 0.} =
   ## Sets the bit at `idx` to 0.
   ## Propagates the clearing up through layer1 / layer2 when a block empties.
   if idx < h.len:
@@ -294,19 +295,19 @@ iterator items*(h: HiBitSet): int =
   for l2Idx in 0..<h.layer2.len:
     var l2Block = h.layer2[l2Idx]
     while l2Block != 0:
-      let l2Tz  = trailingZeroCount(l2Block)
+      let l2Tz  = trailingZeroBits(l2Block)
       let l1Idx = (l2Idx shl L0_SHIFT) or l2Tz
 
       if l1Idx < h.layer1.len:
         var l1Block = h.layer1[l1Idx]
         while l1Block != 0:
-          let l1Tz  = trailingZeroCount(l1Block)
+          let l1Tz  = trailingZeroBits(l1Block)
           let l0Idx = (l1Idx shl L0_SHIFT) or l1Tz
 
           if l0Idx < h.layer0.len:
             var l0Block = h.layer0[l0Idx]
             while l0Block != 0:
-              let l0Tz = trailingZeroCount(l0Block)
+              let l0Tz = trailingZeroBits(l0Block)
               yield (l0Idx shl L0_SHIFT) or l0Tz
               l0Block = l0Block and (l0Block - 1)
 
@@ -319,13 +320,13 @@ iterator blkIter*(h: HiBitSet): int =
   for l2Idx in 0..<h.layer2.len:
     var l2Block = h.layer2[l2Idx]
     while l2Block != 0:
-      let l2Tz  = trailingZeroCount(l2Block)
+      let l2Tz  = trailingZeroBits(l2Block)
       let l1Idx = (l2Idx shl L0_SHIFT) or l2Tz
 
       if l1Idx < h.layer1.len:
         var l1Block = h.layer1[l1Idx]
         while l1Block != 0:
-          let l1Tz  = trailingZeroCount(l1Block)
+          let l1Tz  = trailingZeroBits(l1Block)
           let l0Idx = (l1Idx shl L0_SHIFT) or l1Tz
           yield l0Idx
           l1Block = l1Block and (l1Block - 1)
@@ -335,7 +336,7 @@ iterator blkIter*(h: HiBitSet): int =
 proc card*(h: HiBitSet): int =
   ## Returns the number of set bits (cardinality).
   result = 0
-  for blk in h.layer0: result += countSetBits(blk)
+  for blk in h.layer0: result += popcount(blk)
 
 proc `$`*(h: HiBitSet): string =
   result = "HiBitSet["
