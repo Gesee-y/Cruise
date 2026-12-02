@@ -231,19 +231,25 @@ func getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault,
   result.configureSparseRawLayout(sparseValue, component)
 
 func getBlockRaw(s: var RawSparseSet, blockId, stride, offset: int): pointer {.inline, 
-    requires: blockId >= 0 and blockId < s.sparse.len and stride >= 0.} =
+    requires: blockId >= 0 and stride >= 0 and offset >= 0.} =
   {.cast(noSideEffect).}:
+    # Can't be proved at call site because of pointers
+    # Used runtime assert as guards 
+    {.assume: blockId < s.sparse.len.}
     return rawAddress(s.getDensePtrRaw(blockId, stride), offset)
 
-func getBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline.} =
-  getBlockRaw(raw.blocksPtr[], blockId, raw.blockStride, raw.blockDataOffset)
+func getBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline, requires: blockId >= 0.} =
+  # We are unable to know this at compile time since it goes through pointers deref
+  # So we place an `assert` to check at runtime and assume afterward it's true
+  assert blockId < raw.blocksPtr[].sparse.len, "Dense block access is out of bounds"
+  getBlockRaw(raw.blocksPtr[], blockId, max(0, raw.blockStride), max(0, raw.blockDataOffset))
 
-func getSparseBlock*(raw: RawFragmentInterface, physIdx: int): pointer {.inline.} =
-  getBlockRaw(raw.sparsePtr[], physIdx, raw.sparseStride, raw.sparseDataOffset)
+func getSparseBlock*(raw: RawFragmentInterface, physIdx: int): pointer {.inline, requires: physIdx >= 0.} =
+  assert physIdx < raw.sparsePtr[].sparse.len, "Sparse block access is out of bounds"
+  getBlockRaw(raw.sparsePtr[], physIdx, max(0, raw.sparseStride), max(0, raw.sparseDataOffset))
 
 proc copySlotBetween*(dstLayout: ObjectTypeLayout, dst: pointer, dstIndex: int,
     srcLayout: ObjectTypeLayout, src: pointer, srcIndex: int) {.inline, requires: dstIndex >= 0 and srcIndex >= 0.} =
-  assert dstIndex >= 0 and srcIndex >= 0
   let n = min(dstLayout.nFields, min(dstLayout.strides.len, min(dstLayout.offsets.len, srcLayout.offsets.len)))
   for field in 0 ..< n:
     let stride = dstLayout.strides[field]
@@ -251,12 +257,11 @@ proc copySlotBetween*(dstLayout: ObjectTypeLayout, dst: pointer, dstIndex: int,
       rawAddress(src, srcLayout.offsets[field] + srcIndex * stride), stride)
 
 proc copySlotDenseDense*(layout: ObjectTypeLayout, dst, src: pointer,
-    dstIndex, srcIndex: int) {.inline.} =
+    dstIndex, srcIndex: int) {.inline, requires: dstIndex >= 0 and srcIndex >= 0.} =
   copySlotBetween(layout, dst, dstIndex, layout, src, srcIndex)
 
 proc writeAosToDense*(layout: ObjectTypeLayout, dst: pointer, index: int,
-    src: pointer) =
-  assert index >= 0
+    src: pointer) {.requires: index >= 0.} =
   let n = min(layout.nFields, min(layout.strides.len, min(layout.offsets.len, layout.aosOffsets.len)))
   for field in 0 ..< n:
     let stride = layout.strides[field]
@@ -264,21 +269,20 @@ proc writeAosToDense*(layout: ObjectTypeLayout, dst: pointer, index: int,
       rawAddress(src, layout.aosOffsets[field]), stride)
 
 proc readAosFromDense*(layout: ObjectTypeLayout, dst: pointer, src: pointer,
-    index: int) =
-  assert index >= 0
+    index: int) {.requires: index >= 0.} =
   let n = min(layout.nFields, min(layout.strides.len, min(layout.offsets.len, layout.aosOffsets.len)))
   for field in 0 ..< n:
     let stride = layout.strides[field]
     copyMem(rawAddress(dst, layout.aosOffsets[field]),
       rawAddress(src, layout.offsets[field] + index * stride), stride)
 
-proc resize*(raw: RawFragmentInterface, n: int) =
+proc resize*(raw: RawFragmentInterface, n: int) {.requires: n >= 0.} =
   check(n >= 0, "Can't resize to negative size. Got " & $n)
   if n >= 0 and n <= MAX_SIZE and raw.blockStride >= 0:
     raw.blocksPtr[].setLenRaw(n, raw.blockStride)
     raw.blkTicksPtr[].setLen(n)
 
-proc newBlockAt*(raw: RawFragmentInterface, i: int) =
+proc newBlockAt*(raw: RawFragmentInterface, i: int) {.requires: i >= 0.} =
   check(i >= 0, "newBlockAt: block index cannot be negative (got " & $i & ").")
   checkWarn(i < 65535,
     "newBlockAt: block index=" & $i & " is unusually large.")
@@ -344,9 +348,14 @@ proc hasSparseSlot(toSparse: seq[int], bid: int): bool {.inline.} =
 
 proc activateSparseBit*(raw: RawFragmentInterface, i: uint) =
   let bid = (i shr BIT_DIVIDER).int
+  let idx = i.int
+
+  assert idx >= 0, "Index wrapped during sparse bit activation, got: " & $i & " which became " & $idx
+  {.assume: idx >= 0.}
   if not hasSparseSlot(raw.toSparsePtr[], bid):
-    raw.newSparseBlock(i.int, 0'u)
-  raw.sparseMaskPtr[].set(i.int)
+    raw.newSparseBlock(idx, 0'u)
+
+  raw.sparseMaskPtr[].set(idx)
 
 proc activateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
   for i in idxs:
@@ -356,8 +365,12 @@ proc activateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
   raw.sparseMaskPtr[].setBatch(@idxs)
 
 proc deactivateSparseBit*(raw: RawFragmentInterface, i: uint) =
-  raw.sparseMaskPtr[].unset(i.int)
-  let bid = i.int shr BIT_DIVIDER
+  let idx = i.int
+  
+  assert idx >= 0, "Index wrapped during sparse bit deactivation, got: " & $i & " which became " & $idx
+  {.assume: idx >= 0.}
+  raw.sparseMaskPtr[].unset(idx)
+  let bid = idx shr BIT_DIVIDER
   if raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
     raw.freeSparseBlock(bid)
 
@@ -365,13 +378,14 @@ proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[uint]) =
   raw.sparseMaskPtr[].unsetBatch(@idxs)
   for i in idxs:
     let bid = i.int shr BIT_DIVIDER
+    assert bid >= 0, "Index wrapped during sparse bit deactivation, got: " & $i & " which became " & $(i.int)
+    {.assume: bid >= 0.}
+
     if raw.sparseMaskPtr[].hasL0(bid) and raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
       raw.freeSparseBlock(bid)
 
-proc getSparsePhysIdx(toSparse: seq[int], sbid: int): int {.inline.} =
-  if sbid >= 0 and sbid < toSparse.len:
-    return toSparse[sbid] - 1
-  -1
+proc getSparsePhysIdx(toSparse: seq[int], sbid: int): int {.inline, requires: sbid >= 0 and sbid < toSparse.len.} =
+  return toSparse[sbid] - 1
 
 proc overrideVals*(raw: RawFragmentInterface, dst, src: uint32) =
   let dstBlock = (dst shr ID_SHIFT).int
@@ -380,21 +394,22 @@ proc overrideVals*(raw: RawFragmentInterface, dst, src: uint32) =
   let srcIndex = src and ID_MASK.uint32
   let dstPtr = raw.getBlock(dstBlock)
   let srcPtr = raw.getBlock(srcBlock)
-  if dstPtr != nil and srcPtr != nil:
-    raw.layout.copySlotDenseDense(dstPtr, srcPtr, dstIndex.int, srcIndex.int)
+  raw.layout.copySlotDenseDense(dstPtr, srcPtr, dstIndex.int, srcIndex.int)
 
 proc overrideDS*(raw: RawFragmentInterface, dst, src: uint32) =
   ## Copy from sparse slot `src` to dense slot `dst`.
   let dstBlock = (dst shr ID_SHIFT).int
-  let dstIndex = dst and ID_MASK.uint32
+  let dstIndex = int(dst and ID_MASK.uint32)
   let sbid = (src shr BIT_DIVIDER).int
   let si = src and BIT_REMAINDER.uint32
   let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
+  assert physIdx >= 0, "Failed to get sparse block for override between sparse and dense entity."
+  {.assume: physIdx >= 0.}
+
   let dstPtr = raw.getBlock(dstBlock)
   let srcPtr = raw.getSparseBlock(physIdx)
-  if dstPtr != nil and srcPtr != nil:
-    copySlotBetween(raw.layout, dstPtr, dstIndex.int,
-      raw.sparseLayout, srcPtr, si.int)
+  copySlotBetween(raw.layout, dstPtr, dstIndex.int,
+    raw.sparseLayout, srcPtr, si.int)
 
 proc overrideSD*(raw: RawFragmentInterface, dst, src: uint32) =
   ## Copy from dense slot `src` to sparse slot `dst`.
