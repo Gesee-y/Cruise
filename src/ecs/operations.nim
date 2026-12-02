@@ -32,7 +32,7 @@ proc createDenseEntity*(w: ECSWorld, arch: ArchetypeId): DenseHandle =
 
   d
 
-proc createDenseEntity*(w: ECSWorld, comps: openArray[int]): DenseHandle =
+proc createDenseEntity*(w: ECSWorld, comps: openArray[ComponentId]): DenseHandle =
   let arch = w.archGraph.findArchetype(comps)
   result = w.createDenseEntity(arch)
 
@@ -65,7 +65,7 @@ proc createDenseEntities*(w: ECSWorld, n: int, arch: ArchetypeId): seq[DenseHand
       result.add(DenseHandle(world: world, widx: pid, gen: world.generations[pid]))
       current += 1
 
-proc createDenseEntities*(w: ECSWorld, n: int, comps: openArray[int]): seq[DenseHandle] =
+proc createDenseEntities*(w: ECSWorld, n: int, comps: openArray[ComponentId]): seq[DenseHandle] =
   let arch = w.archGraph.findArchetype(comps)
   result = w.createDenseEntities(n, arch)
 
@@ -108,12 +108,12 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   let (bid, id) = e.id.getDenseMeta
   # Both the deleted slot (id + bid*DEFAULT_BLK_SIZE) and swapped slot `l` are within allocated handles,
   # and handles[l] points to a valid entity index in world.entities
-  {.assume: l < world.handles.len.uint and (id + bid*DEFAULT_BLK_SIZE.uint) < world.handles.len.uint.}
-  world.handles[id + bid*DEFAULT_BLK_SIZE.uint] = world.handles[l]
+  #{.assume: l < world.handles.len.uint and (id + bid*DEFAULT_BLK_SIZE.uint) < world.handles.len.uint.}
+  world.handles[id + bid*DEFAULT_BLK_SIZE.uint] = world.handles[l.int]
 
   # Update the ID of the moved entity so it matches its new memory location.
-  {.assume: world.handles[l].int < world.entities.len.}
-  world.entities[world.handles[l]].id = e.id
+  #{.assume: world.handles[l].int < world.entities.len.}
+  world.entities[world.handles[l.int]].id = e.id
 
   # Increment the generation to mark the old ID as "dead" and invalidate handles.
   world.generations[d.widx] += 1.uint16
@@ -160,10 +160,10 @@ proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: ArchetypeId) 
     world.handles[id+bid*DEFAULT_BLK_SIZE.uint] = world.handles[e.id.uint32.toIdx]
 
     # The handle at the *old* location (now occupied by the swapped entity) must point to that entity.
-    world.handles[eid+beid*DEFAULT_BLK_SIZE.uint] = world.handles[lst]
+    world.handles[eid+beid*DEFAULT_BLK_SIZE.uint] = world.handles[lst.int]
 
     # Update the ID of the swapped entity to reflect its new physical position (the old spot).
-    world.entities[world.handles[lst]].id = e.id
+    world.entities[world.handles[lst.int]].id = e.id
 
     # Update the migrating entity's ID to its new physical position.
     let oldArchId = e.archetypeId
@@ -201,7 +201,7 @@ proc migrateEntity*(world: var ECSWorld, ents: openArray[DenseHandle],
       var ev = world.events
       ev.emitDenseEntityMigratedBatch(ids, toSwap, toAdd, oldArchId, archNode)
 
-proc addComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[int]) =
+proc addComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[ComponentId]) =
   ## Adds components to an existing entity (Dense storage).
   ##
   ## This effectively changes the entity's archetype, triggering a migration.
@@ -218,7 +218,7 @@ proc addComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[in
   var ev = world.events
   ev.emitDenseComponentAdded(d, components)
 
-proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[int]) =
+proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[ComponentId]) =
   ## Removes components from an existing entity (Dense storage).
   ##
   ## This effectively changes the entity's archetype, triggering a migration.
@@ -247,7 +247,7 @@ proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: openArray
 
 proc addComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
     components: C) =
-  var componentIds: seq[int]
+  var componentIds: seq[ComponentId]
   for _, component in fieldPairs(components):
     componentIds.add(world.registerComponent(typeof(component)))
   world.addComponent(d, componentIds)
@@ -256,7 +256,7 @@ proc addComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
 
 proc removeComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
     components: typedesc[C]) =
-  var componentIds: seq[int]
+  var componentIds: seq[ComponentId]
   for _, component in fieldPairs(default(C)):
     componentIds.add(world.registry.toComponentId(typeof(component)))
   world.removeComponent(d, componentIds)
@@ -265,14 +265,15 @@ proc removeComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
 # ######################################################### SPARSE OPERATIONS ##################################################################### #
 # ################################################################################################################################################# #
 
-proc createSparseEntity*(world: var ECSWorld, arch: uint16): SparseHandle =
-  let id = allocateSparseEntity(world, world.archGraph.nodes[arch].componentIds)
-  let gen = world.sparse_gens[id]
+proc createSparseEntity*(world: var ECSWorld, arch: ArchetypeId): SparseHandle =
+  let id = allocateSparseEntity(world, world.archGraph.nodes[arch.uint16].componentIds)
+  let idx = id.uint32.toIdx
+  let gen = world.sparse_gens[idx]
 
   var s = SparseHandle()
   s.id = id
   s.gen = gen
-  world.sparse_arch[id] = arch
+  world.sparse_arch[idx] = arch
   var ev = world.events
   ev.emitSparseEntityCreated(s)
   s
@@ -291,20 +292,20 @@ proc createSparseEntity*[C: tuple](world: var ECSWorld,
   for _, component in fieldPairs(components):
     world.set(result, component)
 
-proc createSparseEntities*(world: ECSWorld, n: int, archID: uint16): seq[SparseHandle] =
-  let ranges = allocateSparseEntities(world, n, world.archGraph.nodes[archID].componentIds)
+proc createSparseEntities*(world: ECSWorld, n: int, archID: ArchetypeId): seq[SparseHandle] =
+  let ranges = allocateSparseEntities(world, n, world.archGraph.nodes[archID.uint16].componentIds)
 
   result = newSeq[SparseHandle](n)
   var current = 0
-  for r in ranges:
-    for i in r.s..<r.e:
-      let gen = world.sparse_gens[i]
-      world.sparse_arch[i] = archID
-      result[current] = SparseHandle(id: i.uint32, gen: gen)
-      current += 1
+  for id in ranges:
+    let idx = id.uint.toIdx
+    let gen = world.sparse_gens[idx]
+    world.sparse_arch[idx] = archID
+    result[current] = SparseHandle(id: id, gen: gen)
+    current += 1
 
 proc createSparseEntities*(world: ECSWorld, n: int,
-    comps: openArray[int]): seq[SparseHandle] =
+    comps: openArray[ComponentId]): seq[SparseHandle] =
   let archID = world.archGraph.findArchetype(comps)
   world.createSparseEntities(n, archID)
 
@@ -314,12 +315,10 @@ proc createSparseEntities*[C: tuple](world: var ECSWorld, n: int,
   for _ in 0..<n:
     result.add(world.createSparseEntity(components))
 
-proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: uint16)
-
 proc addComponent*(world: var ECSWorld, s: SparseHandle,
-    addedComps: openArray[int]) =
+    addedComps: openArray[ComponentId]) =
   ## Adds sparse components by migrating the entity to the resulting archetype.
-  let currentArch = world.sparse_arch[s.id]
+  let currentArch = world.sparse_arch[s.id.uint32.toIdx]
   var targetArch = currentArch
   for cid in addedComps:
     check(cid >= 0 and cid < MAX_COMPONENTS,
@@ -333,15 +332,15 @@ proc addComponent*(world: var ECSWorld, s: SparseHandle,
 proc addComponent*(
   world: var ECSWorld,
   entities: openArray[SparseHandle],
-  addedComps: openArray[int]) =
+  addedComps: openArray[ComponentId]) =
   for entity in entities:
     world.addComponent(entity, addedComps)
 
 proc removeComponent*(world: var ECSWorld, s: SparseHandle,
-    removedComps: openArray[int]) =
+    removedComps: openArray[ComponentId]) =
   ## Removes sparse components by migrating the entity to the resulting archetype.
   check(removedComps.len > 0, "removeComponent: component list is empty.")
-  let currentArch = world.sparse_arch[s.id]
+  let currentArch = world.sparse_arch[s.id.uint32.toIdx]
   var targetArch = currentArch
   for cid in removedComps:
     check(cid >= 0 and cid < MAX_COMPONENTS,
@@ -354,7 +353,7 @@ proc removeComponent*(world: var ECSWorld, s: SparseHandle,
 
 proc addComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
     components: C) =
-  var componentIds: seq[int]
+  var componentIds: seq[ComponentId] = @[]
   for _, component in fieldPairs(components):
     componentIds.add(world.registerComponent(typeof(component)))
   world.addComponent(s, componentIds)
@@ -363,13 +362,13 @@ proc addComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
 
 proc removeComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
     components: typedesc[C]) =
-  var componentIds: seq[int]
+  var componentIds: seq[ComponentId] = @[]
   for _, component in fieldPairs(default(C)):
     componentIds.add(world.registry.toComponentId(typeof(component)))
   world.removeComponent(s, componentIds)
 
 proc removeComponent*(world: var ECSWorld, entities: openArray[SparseHandle],
-    removedComps: openArray[int]) =
+    removedComps: openArray[ComponentId]) =
   for entity in entities:
     world.removeComponent(entity, removedComps)
 
@@ -391,43 +390,43 @@ proc deleteEntity*(w: var ECSWorld, s: SparseHandle) =
   ## - s: The `SparseHandle` of the entity to delete.
   var ev = w.events
   ev.emitSparseEntityDestroyed(s)
-  let comps = w.archGraph.nodes[w.sparse_arch[s.id]].componentIds
+  let comps = w.archGraph.nodes[w.sparse_arch[s.id.uint32.toIdx].int].componentIds
   w.deleteSparseRow(s.id, comps)
   # Increment generation to invalidate handles.
-  w.sparse_gens[s.id] += 1
+  w.sparse_gens[s.id.uint32.toIdx] += 1
 
-proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: uint16) =
+proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: ArchetypeId) =
   ## Migrates a sparse entity by activating and deactivating the component
   ## slots that differ between its current archetype and `newArch`.
-  check(s.id < w.sparse_arch.len.uint32,
+  check(s.id.uint32.toIdx.uint32 < w.sparse_arch.len.uint32,
     "migrateEntity: sparse entity ID is out of bounds.")
-  check(s.gen == w.sparse_gens[s.id],
+  check(s.gen == w.sparse_gens[s.id.uint32.toIdx],
     "migrateEntity: stale sparse handle.")
-  check(newArch < w.archGraph.nodes.len.uint16,
+  check(newArch.uint16 < w.archGraph.nodes.len.uint16,
     "migrateEntity: target archetype ID is out of bounds.")
   # s.id, oldArch, and newArch were validated by the checks above
-  {.assume: uint64(s.id) < uint64(w.sparse_arch.len) and uint64(newArch) < uint64(w.archGraph.nodes.len).}
-  let oldArch = w.sparse_arch[s.id]
+  #{.assume: uint64(s.id) < uint64(w.sparse_arch.len) and uint64(newArch) < uint64(w.archGraph.nodes.len).}
+  let oldArch = w.sparse_arch[s.id.uint32.toIdx]
   if newArch == oldArch: return
 
-  {.assume: uint64(oldArch) < uint64(w.archGraph.nodes.len).}
-  let oldMask = w.archGraph.nodes[oldArch].mask
-  let newMask = w.archGraph.nodes[newArch].mask
+  #{.assume: uint64(oldArch) < uint64(w.archGraph.nodes.len).}
+  let oldMask = w.archGraph.nodes[oldArch.int].mask
+  let newMask = w.archGraph.nodes[newArch.int].mask
   let toActivate = newMask and not oldMask
   let toDeactivate = oldMask and not newMask
 
-  {.assume: s.id.int >= 0.}
-  w.deactivateComponentsSparse(s.id.int, toDeactivate)
-  w.sparse_arch[s.id] = newArch
-  w.activateComponentsSparse(s.id.int, toActivate)
+  #{.assume: s.id.int >= 0.}
+  w.deactivateComponentsSparse(s.id, toDeactivate)
+  w.sparse_arch[s.id.uint32.toIdx] = newArch
+  w.activateComponentsSparse(s.id, toActivate)
 
 proc migrateEntity*(w: var ECSWorld, entities: openArray[SparseHandle],
-    newArch: uint16) =
+    newArch: ArchetypeId) =
   for entity in entities:
     w.migrateEntity(entity, newArch)
 
 proc isAlive*(w: ECSWorld, s: SparseHandle): bool =
-  s.id < w.sparse_gens.len.uint32 and s.gen == w.sparse_gens[s.id]
+  s.id.uint32.toIdx.uint32 < w.sparse_gens.len.uint32 and s.gen == w.sparse_gens[s.id.uint32.toIdx.uint32]
 
 # ################################################################################################################################################# #
 # ################################################### SPARSE/DENSE OPERATIONS ##################################################################### #
@@ -440,19 +439,19 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
   ## - world: The mutable `ECSWorld` instance.
   ## - s: The `SparseHandle` to convert.
   ##
-  var d = world.createDenseEntity(0'u16)
+  var d = world.createDenseEntity(ArchetypeId(0'u16))
   # s.id is a live sparse handle within sparse_arch and references a valid archetype node
-  {.assume: uint64(s.id) < uint64(world.sparse_arch.len).}
-  let sArch = world.sparse_arch[s.id]
-  {.assume: uint64(sArch) < uint64(world.archGraph.nodes.len).}
+  #{.assume: uint64(s.id) < uint64(world.sparse_arch.len).}
+  let sArch = world.sparse_arch[s.id.uint32.toIdx]
+  #{.assume: uint64(sArch) < uint64(world.archGraph.nodes.len).}
   world.migrateEntity(d, sArch)
 
   # Iterate through the component mask to find active components.
-  let comps = world.archGraph.nodes[sArch].componentIds
+  let comps = world.archGraph.nodes[sArch.int].componentIds
   for ci in 0 ..< comps.len:
-    {.assume: ci >= 0 and ci < comps.len.}
+    #{.assume: ci >= 0 and ci < comps.len.}
     let id = comps[ci]
-    {.assume: id.int >= 0 and id.int < world.registry.entries.len.}
+    #{.assume: id.int >= 0 and id.int < world.registry.entries.len.}
     var entry = world.registry.entries[id]
 
     # Invoke the specific copy operation (Sparse to Dense).
@@ -473,17 +472,17 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   ## - d: The `DenseHandle` to convert.
   ##
   # d is a live DenseHandle pointing to a valid entity and archetype node
-  {.assume: uint64(d.widx) < uint64(world.entities.len).}
+  #{.assume: uint64(d.widx) < uint64(world.entities.len).}
   let dArch = d.obj.archetypeId
-  {.assume: uint64(dArch) < uint64(world.archGraph.nodes.len).}
-  var comps = world.archGraph.nodes[dArch].componentIds
-  var s = world.createSparseEntity(0'u16)
+  #{.assume: uint64(dArch) < uint64(world.archGraph.nodes.len).}
+  var comps = world.archGraph.nodes[dArch.int].componentIds
+  var s = world.createSparseEntity(ArchetypeId(0'u16))
   world.migrateEntity(s, dArch)
 
   # Iterate through the component mask.
   for id in comps:
     # Archetype componentIds only contain registered component IDs
-    {.assume: id.int >= 0 and id.int < world.registry.entries.len.}
+    #{.assume: id.int >= 0 and id.int < world.registry.entries.len.}
     var entry = world.registry.entries[id]
 
     # Invoke the specific copy operation (Dense to Sparse).
@@ -493,7 +492,7 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   var ev = world.events
   ev.emitSparsified(d, s)
   # d.widx remains valid until deleteEntity(d) completes
-  {.assume: uint64(d.widx) < uint64(world.entities.len).}
+  #{.assume: uint64(d.widx) < uint64(world.entities.len).}
   world.deleteEntity(d)
 
   return s

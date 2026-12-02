@@ -22,7 +22,7 @@ template activateComponentsSparse(table: var ECSWorld, id: EntityId, components:
 
 # Batch version of sparse activation.
 # Efficiently activates the same set of components for multiple entity indices.
-proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[EntityId], components:openArray[int]) =
+proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[EntityId], components:openArray[ComponentId]) =
   for cid in components:
     let entry = table.registry.entries[cid]
     entry.raw.activateSparseBit(idxs)

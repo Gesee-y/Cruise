@@ -56,7 +56,7 @@ type
     handles*:seq[uint32]
     generations:seq[uint16]
     sparse_gens:seq[uint16]
-    sparse_arch:seq[uint16]
+    sparse_arch:seq[ArchetypeId]
     free_entities:seq[uint32]
     archGraph*:ArchetypeGraph
     free_list:seq[EntityId]
@@ -88,7 +88,7 @@ template newECSWorld*(max_entities:int=100):ECSWorld =
   w.free_entities = @[]
   w.generations = newSeq[uint16](max_entities)
   w.sparse_gens = newSeq[uint16](max_entities)
-  w.sparse_arch = newSeq[uint16](max_entities)
+  w.sparse_arch = newSeq[ArchetypeId](max_entities)
 
   var ev = initEventManager()
   GC_ref(ev)

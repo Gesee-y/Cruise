@@ -138,8 +138,8 @@ proc allocateEntity(
 
 # Deletes a dense entity row.
 # Performs swap-remove within the archetype partition.
-proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): uint =
-  result = 0'u
+proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): EntityId =
+  result = (0'u).EntityId
   let archIdx = arch.int
   check(arch.int < table.archGraph.nodes.len,
     "deleteRow: archetypeId=" & $arch & " is out of bounds (nodes.len=" &
@@ -150,7 +150,7 @@ proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): uint =
     "Entity does not belong to this archetype or was never allocated in it.")
    
   if partition == nil:
-    return 0'u
+    return 
 
   if partition.zones.len <= partition.fill_index or isEmpty(partition.zones[partition.fill_index]):
     check(partition.fill_index > 0,
@@ -177,7 +177,7 @@ proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): uint =
         entry.raw.overrideVals(i, lid)
 
   zone.r.e -= 1
-  result = last.uint + bid * DEFAULT_BLK_SIZE.uint
+  result = makeEntityId(last.uint, bid)
 
 # Moves a single entity from one archetype partition to another.
 # Returns:
