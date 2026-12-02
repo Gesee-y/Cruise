@@ -15,7 +15,7 @@ test "add single component creates new node":
 
   check n1 != g.root
   check g.nodes[n1].componentCount == 1
-  check cast[seq[int]](g.nodes[n1].getComponentIds()) == @[1]
+  check g.nodes[n1].getComponentIds() == @[1.ComponentId]
   check g.nodeCount == 2
 
 test "adding same component twice does not create new node":
@@ -29,8 +29,8 @@ test "adding same component twice does not create new node":
 test "component order does not create duplicate archetypes":
   var g = initArchetypeGraph()
 
-  let a = g.findArchetype([1, 2])
-  let b = g.findArchetype([2, 1])
+  let a = g.findArchetype([1.ComponentId, 2.ComponentId])
+  let b = g.findArchetype([2.ComponentId, 1.ComponentId])
 
   check a == b
   check g.nodes[a].componentCount == 2
@@ -39,16 +39,16 @@ test "component order does not create duplicate archetypes":
 test "remove component returns to previous archetype":
   var g = initArchetypeGraph()
 
-  let a = g.findArchetype([1, 2])
+  let a = g.findArchetype([1.ComponentId, 2.ComponentId])
   let b = g.removeComponent(a, 2)
 
   check g.nodes[b].componentCount == 1
-  check cast[seq[int]](g.nodes[b].getComponentIds()) == @[1]
+  check g.nodes[b].getComponentIds() == @[1.ComponentId]
 
 test "add then remove returns same node":
   var g = initArchetypeGraph()
 
-  let base = g.findArchetype([1])
+  let base = g.findArchetype([1.ComponentId])
   let plus = g.addComponent(base, 2)
   let back = g.removeComponent(plus, 2)
 
@@ -56,7 +56,7 @@ test "add then remove returns same node":
 
 test "edges and removeEdges are consistent":
   var g = initArchetypeGraph()
-  let a = g.findArchetype([1])
+  let a = g.findArchetype([1.ComponentId])
   let b = g.addComponent(a, 2)
 
   check g.nodes[a].hasEdge(2)
@@ -77,9 +77,9 @@ test "findArchetypeFast cache works":
 test "remove does not create duplicate nodes":
   var g = initArchetypeGraph()
 
-  let a = g.findArchetype([1, 2])
+  let a = g.findArchetype([1.ComponentId, 2.ComponentId])
   let b = g.removeComponent(a, 2)
-  let c = g.findArchetype([1])
+  let c = g.findArchetype([1.ComponentId])
 
   check b == c
   check g.nodeCount == 3
@@ -87,19 +87,19 @@ test "remove does not create duplicate nodes":
 test "warmupTransitions creates all edges":
   var g = initArchetypeGraph()
 
-  g.warmupTransitions([1], [2, 3, 4])
-  let base = g.findArchetype([1])
+  g.warmupTransitions([1.ComponentId], [2.ComponentId, 3.ComponentId, 4.ComponentId])
+  let base = g.findArchetype([1.ComponentId])
 
   for c in [2,3,4]:
-    check g.nodes[base].hasEdge(c)
+    check g.nodes[base.int].hasEdge(c)
 
 test "graph contains all subsets":
   var g = initArchetypeGraph()
-  let comps = [1,2,3]
+  let comps = [1.ComponentId, 2.ComponentId, 3.ComponentId]
 
   discard g.findArchetype(comps)
 
   for node in g.archetypes():
     let mask = node.getMask()
     for c in mask.getComponents():
-      check c in comps
+      check c.ComponentId in comps

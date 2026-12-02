@@ -190,6 +190,14 @@ proc findArchetype*(graph: var ArchetypeGraph,
   let mask = maskOf(components)
   return graph.findArchetype(mask)
 
+proc findArchetype*(graph: var ArchetypeGraph, 
+                    components: openArray[int]): uint16 =
+  var mask: ArchetypeMask = default(ArchetypeMask)
+  for id in components:
+    if id >= 0 and id < MAX_COMPONENTS:
+      mask.setBit(id)
+  return graph.findArchetype(mask)
+
 proc findArchetypeFast*(graph: var ArchetypeGraph, 
                         mask: ArchetypeMask): uint16 {.inline.} =
   if graph.lastMask == mask and graph.lru_active:

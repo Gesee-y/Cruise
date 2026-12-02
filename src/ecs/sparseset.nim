@@ -125,8 +125,6 @@ func rawByteOffset(p: pointer, offset: int): pointer {.inline, requires: offset 
 func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0 and index < MAX_SIZE.} =
   {.cast(noSideEffect).}:
     if index >= s.sparse.len:
-      # Handle wrapping for the integer
-      assert index + 1 > index, "Sparse set Map size exceeded integer capacity, len = " & $index
       s.sparse.setLen(max(0, index + 1))
 
     # Safe to assume, if the index exceeded the len, we would have extended the seq to be greater in the previous step
