@@ -41,6 +41,10 @@ else:
 type
   ComponentId* = range[0..MAX_COMPONENTS-1]
   EntityId* = distinct uint32
+  ArchetypeId* = distinct uint16
+
+template `==`*(a, b: ArchetypeId): bool = uint16(a) == uint16(b)
+template `$`*(a: ArchetypeId): string = $uint16(a)
 
 template `==`*(a, b: EntityId): bool = uint32(a) == uint32(b)
 template `$`*(a: EntityId): string = $uint32(a)

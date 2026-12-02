@@ -6,7 +6,6 @@ import std/[assertions, tables]
 import sparseset
 
 type
-  ArchetypeId = distinct uint16
   ArchetypeNode = object
     id: ArchetypeId
     mask*: ArchetypeMask
@@ -29,7 +28,6 @@ type
     lastNode: ArchetypeId
     version: int
 
-template `==`*(a, b: ArchetypeId): bool = uint16(a) == uint16(b)
 proc addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref.}: CSparseSet[set[ComponentId]]) =
   for c in comps:
     if not m.hasComponent(c):

@@ -14,7 +14,7 @@ type
 # ########################################################### DENSE OPERATIONS #################################################################### #
 # ################################################################################################################################################# #
 
-proc createDenseEntity*(w: ECSWorld, arch: uint16): DenseHandle =
+proc createDenseEntity*(w: ECSWorld, arch: ArchetypeId): DenseHandle =
   var world = w
   let pid = world.getStableEntity()
   let (bid, id) = allocateEntity(world, arch)
@@ -45,7 +45,7 @@ proc createDenseEntity*[C: tuple](w: var ECSWorld,
   for _, component in fieldPairs(components):
     w.set(result, component)
 
-proc createDenseEntities*(w: ECSWorld, n: int, arch: uint16): seq[DenseHandle] =
+proc createDenseEntities*(w: ECSWorld, n: int, arch: ArchetypeId): seq[DenseHandle] =
   var world = w
   result = newSeqOfCap[DenseHandle](n)
   let pids = getStableEntities(world, n)

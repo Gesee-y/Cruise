@@ -155,7 +155,7 @@ template getDHandleFromID*(w: ECSWorld, i:untyped): DenseHandle =
 
 proc getArchetype*(w:ECSWorld, e: Entity):ArchetypeNode =
   ## Return the archetype node of an entity
-  return w.archGraph.nodes[e.archetypeId]
+  return w.archGraph.nodes[e.archetypeId.int]
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
   return w.getArchetype(d.obj[])
 

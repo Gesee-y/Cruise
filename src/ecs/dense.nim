@@ -4,14 +4,15 @@
 
 # Ensures that an archetype has an associated table partition.
 # If none exists, a new partition is created and attached to the archetype node.
-proc createPartition(table: var ECSWorld, arch: uint16): TablePartition =
-  var part = table.archGraph.nodes[arch].partition
+proc createPartition(table: var ECSWorld, arch: ArchetypeId): TablePartition =
+  let archIdx = arch.int
+  var part = table.archGraph.nodes[archIdx].partition
   if part == nil:
     result = TablePartition()
     result.components = @[]
-    for cid in table.archGraph.nodes[arch].componentIds:
+    for cid in table.archGraph.nodes[archIdx].componentIds:
       result.components.add(cid.int)
-    table.archGraph.nodes[arch].partition = result
+    table.archGraph.nodes[archIdx].partition = result
   else:
     result = part
   
@@ -69,16 +70,17 @@ proc allocateNewBlocks(
 proc allocateEntities(
   table: var ECSWorld,
   n: int,
-  archNode: uint16
+  archNode: ArchetypeId
 ): seq[(uint, Range)] =
+  let archIdx = archNode.int
   result = newSeq[(uint, Range)](n div DEFAULT_BLK_SIZE + 1)
   # First allocation for this archetype
-  if table.archGraph.nodes[archNode].partition == nil:
+  if table.archGraph.nodes[archIdx].partition == nil:
     var partition = createPartition(table, archNode)
     allocateNewBlocks(table, n, result, 0, partition)
   else:
     var m = n
-    var partition = table.archGraph.nodes[archNode].partition
+    var partition = table.archGraph.nodes[archIdx].partition
 
     if partition != nil:
       var current = 0
@@ -106,7 +108,7 @@ proc allocateEntities(
 # (block index, offset inside block)
 proc allocateEntity(
   table: var ECSWorld,
-  archNode: uint16
+  archNode: ArchetypeId
 ): (uint, int) =
   var partition = createPartition(table, archNode)
   var fill_index = partition.fill_index
@@ -136,12 +138,13 @@ proc allocateEntity(
 
 # Deletes a dense entity row.
 # Performs swap-remove within the archetype partition.
-proc deleteRow(table: var ECSWorld, i: EntityId, arch: uint16): uint =
+proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): uint =
   result = 0'u
+  let archIdx = arch.int
   check(arch.int < table.archGraph.nodes.len,
     "deleteRow: archetypeId=" & $arch & " is out of bounds (nodes.len=" &
     $table.archGraph.nodes.len & "). Entity archetypeId field is corrupted.")
-  let partition = table.archGraph.nodes[arch].partition
+  let partition = table.archGraph.nodes[archIdx].partition
   check(partition != nil,
     "deleteRow: archetype " & $arch & " has no partition. " &
     "Entity does not belong to this archetype or was never allocated in it.")
@@ -182,14 +185,16 @@ proc deleteRow(table: var ECSWorld, i: EntityId, arch: uint16): uint =
 template changePartition(
   table: var ECSWorld,
   i: EntityId,
-  oldArch: uint16,
-  newArch: uint16
+  oldArch: ArchetypeId,
+  newArch: ArchetypeId
 ): (int, uint, uint) =
+  let oldArchIdx = oldArch.int
+  let newArchIdx = newArch.int
   check(oldArch.int < table.archGraph.nodes.len,
     "changePartition: source archetypeId=" & $oldArch & " is out of bounds (nodes.len=" &
     $table.archGraph.nodes.len & ").")
 
-  let oldPartition = cast[TablePartition](table.archGraph.nodes[oldArch].partition)
+  let oldPartition = cast[TablePartition](table.archGraph.nodes[oldArchIdx].partition)
   let newPartition = createPartition(table, newArch)
   let oldComponents = addr oldPartition.components
 
@@ -233,9 +238,9 @@ template changePartition(
   let bid = newZone.block_idx.uint
 
   # Copy only components common to both old and new archetypes
-  let oldNode = addr table.archGraph.nodes[oldArch]
+  let oldNode = addr table.archGraph.nodes[oldArchIdx]
   let oldMask = oldNode.mask
-  let newMask = table.archGraph.nodes[newArch].mask
+  let newMask = table.archGraph.nodes[newArchIdx].mask
   let intersection = oldMask and newMask
   let destBase = makeEntityId(bid, new_id)
 
@@ -247,7 +252,7 @@ template changePartition(
         entry.raw.overrideVals(destBase, i)
   elif intersection == newMask:
     # Fast Path: Old archetype contains all new components (e.g. removeComponent)
-    for id in uncheckedBorrow(table.archGraph).nodes[newArch].componentIds:
+    for id in uncheckedBorrow(table.archGraph).nodes[newArchIdx].componentIds:
       if id < table.registry.entries.len:
         let entry = table.registry.entries[id]
         entry.raw.overrideVals(destBase, i)
@@ -280,12 +285,15 @@ template changePartition(
 template changePartition(
   table: var ECSWorld,
   ids: openArray[DenseHandle],
-  oldArch: uint16,
-  newArch: uint16
+  oldArch: ArchetypeId,
+  newArch: ArchetypeId
 ):(seq[EntityId], seq[EntityId], seq[EntityId]) =
+  let oldArchIdx = oldArch.int
+  let newArchIdx = newArch.int
+  
   check(ids.len > 0, "Batch change with empty handles")
 
-  let oldPartition = cast[TablePartition](table.archGraph.nodes[oldArch].partition)
+  let oldPartition = cast[TablePartition](table.archGraph.nodes[oldArchIdx].partition)
   let newPartition = createPartition(table, newArch)
 
   if oldPartition.zones.len <= oldPartition.fill_index:
@@ -358,8 +366,8 @@ template changePartition(
     check(h.gen == table.generations[h.widx], "DenseHandle contains stale handle.")
 
   # Perform batched component migration (only common components)
-  let oldMask = table.archGraph.nodes[oldArch].mask
-  let commonMask = oldMask and table.archGraph.nodes[newArch].mask
+  let oldMask = table.archGraph.nodes[oldArchIdx].mask
+  let commonMask = oldMask and table.archGraph.nodes[newArchIdx].mask
   let commonComponents = commonMask.getComponents()
   var eids = newSeq[EntityId](ids.len)
 
