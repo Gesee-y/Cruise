@@ -12,6 +12,7 @@ type
     dense: VSeq[T]
     denseIds: seq[uint16]
     actives: set[uint16]
+    free: seq[int]
 
   RawSparseSet* = object
     ## Type-erased view over a `CSparseSet[T]`, sharing identical field layout.
@@ -19,6 +20,9 @@ type
     dense*: VSeq[byte] # Just a placeholder to match the memory layout of the typed sparse set
     denseIds*: seq[uint16]
     actives*: set[uint16]
+    free*: seq[int]
+
+const MAX_SIZE = high(uint16).int
 
 func initCSparseSet*[T](): CSparseSet[T] =
   result = CSparseSet[T](
@@ -28,8 +32,8 @@ func initCSparseSet*[T](): CSparseSet[T] =
     actives: {})
 
 func contains*[T](s: CSparseSet[T], i: int): bool
-    {.ensures: not result or (i >= 0 and i <= high(uint16).int).} =
-  if i < 0 or i > high(uint16).int:
+    {.ensures: not result or (i >= 0 and i <= MAX_SIZE).} =
+  if i < 0 or i > MAX_SIZE:
     return false
   uint16(i) in s.actives
 
@@ -58,11 +62,15 @@ func denseLen*[T](s: CSparseSet[T]): int = s.dense.len
 func sparseLen*[T](s: CSparseSet[T]): int = s.sparse.len
 
 func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
-    {.requires: index >= 0 and index <= high(uint16).int.} =
+    {.requires: index >= 0 and index <= MAX_SIZE.} =
   if index >= s.sparse.len:
     s.sparse.setLen(index + 1)
   if s.sparse[index] == 0:
-    s.sparse[index] = s.dense.len + 1
+    var id = s.dense.len
+    if s.free.len > 0: 
+      id = s.free.pop()
+
+    s.sparse[index] = id
     s.dense.add(value)
     s.denseIds.add(uint16(index))
     s.actives.incl(uint16(index))
@@ -73,21 +81,13 @@ template len*[T](s: CSparseSet[T]): int = s.dense.len
 
 func unset*[T: HasDefault](s: var CSparseSet[T], index: int) =
   if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
-    let denseIndex = s.sparse[index] - 1
-    let last = s.dense.high
-    if denseIndex != last:
-      s.dense[denseIndex] = s.dense[last]
-      let movedId = s.denseIds[last]
-      s.denseIds[denseIndex] = movedId
-      s.sparse[movedId.int] = denseIndex + 1
-    discard s.dense.pop()
-    discard s.denseIds.pop()
+    let id = s.denseIndexOf(index)
     s.sparse[index] = 0
     s.actives.excl(uint16(index))
+    s.free.add(id)
 
 func setLen*[T: HasDefault](s: var CSparseSet[T], n: int)
-    {.requires: n >= 0 and n <= high(uint16).int + 1.} =
-  check(n >= 0 and n <= high(uint16).int + 1, "CSparseSet length is out of range")
+    {.requires: n >= 0 and n <= MAX_SIZE + 1.} =
   for i in countdown(s.sparse.high, n):
     s.unset(i)
   for i in 0 ..< n:
@@ -122,7 +122,7 @@ func rawByteOffset(p: pointer, offset: int): pointer {.inline, requires: offset 
     return cast[pointer](cast[uint](p) + uint(offset))
 
 # Zero should only happens on move
-func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0.} =
+func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0 and index < MAX_SIZE.} =
   {.cast(noSideEffect).}:
     if index >= s.sparse.len:
       # Handle wrapping for the integer
@@ -133,8 +133,12 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
     {.assume: index < s.sparse.len.}
     if max(0, s.sparse[index]) == 0:
       let densePtr = addr s.dense
-      let denseIdx = max(0, seqLenPtr(densePtr)[])
+      var denseIdx = max(0, seqLenPtr(densePtr)[])
       let cap = max(1, unsafeSeqCap(densePtr))
+      
+      if s.free.len > 0:
+        denseIdx = s.free.pop()
+        {.assume: denseIdx >= 0.}
       if denseIdx >= cap:
         let newLen = denseIdx + 1
 
@@ -165,16 +169,17 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
       {.assume: offset >= 0.}
       zeroMem(rawByteOffset(data, offset), stride)
 
-func unsetRaw*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0.} =
+func unsetRaw*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0 and index < MAX_SIZE.} =
   {.cast(noSideEffect).}:
 
     if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
       s.sparse[index] = 0
       s.actives.excl(uint16(index))
 
-func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 0 and n >= 0 and n <= high(uint16).int + 1.} =
+func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 0 and n >= 0 and n <= MAX_SIZE.} =
   {.cast(noSideEffect).}:
-    for i in countdown(s.sparse.high, n):
+    var l = max(0, s.sparse.len-1)
+    for i in l..<n:
       s.unsetRaw(i, stride)
     for i in 0 ..< n:
       if uint16(i) notin s.actives:
