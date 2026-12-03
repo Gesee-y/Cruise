@@ -304,18 +304,18 @@ proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: openArray
 
 proc addComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
     components: C) =
-  var componentIds: seq[ComponentId]
+  var componentIds: seq[ComponentId] = @[]
   for _, component in fieldPairs(components):
-    componentIds.add(world.registerComponent(typeof(component)))
+    componentIds.add(world.registerComponent(typeof(component)).ComponentId)
   world.addComponent(d, componentIds)
   for _, component in fieldPairs(components):
     world.set(d, component)
 
 proc removeComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
     components: typedesc[C]) =
-  var componentIds: seq[ComponentId]
+  var componentIds: seq[ComponentId] = @[]
   for _, component in fieldPairs(default(C)):
-    componentIds.add(world.registry.toComponentId(typeof(component)))
+    componentIds.add(world.registry.toComponentId(typeof(component)).ComponentId)
   world.removeComponent(d, componentIds)
 
 # ################################################################################################################################################# #

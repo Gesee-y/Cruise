@@ -25,7 +25,7 @@ const
 proc newRegistry(): ComponentRegistry =
   var r = ComponentRegistry()
   r.entries = @[]
-  r.cmap = initTable[string,int]()
+  r.cmap = initTable[string, ComponentId]()
   r
 
 ############################################
@@ -40,7 +40,7 @@ suite "ComponentRegistry – core behavior":
 
     check reg.entries.len == 1
     check reg.cmap.hasKey("Position")
-    check reg.cmap.getOrDefault("Position", -1) == 0
+    check reg.cmap.getOrDefault("Position") == 0
 
   test "Retrieve component entry by index":
     var reg = newRegistry()
@@ -104,8 +104,8 @@ suite "ComponentRegistry – core behavior":
     discard reg.registerComponent(Velocity)
 
     check reg.entries.len == 2
-    check reg.cmap.getOrDefault("Position", -1) == 0
-    check reg.cmap.getOrDefault("Velocity", -1) == 1
+    check reg.cmap.getOrDefault("Position") == 0
+    check reg.cmap.getOrDefault("Velocity") == 1
 
     let posEntry = reg.getEntry(0)
     let velEntry = reg.getEntry(1)

@@ -614,27 +614,27 @@ proc query*(world: ECSWorld, compId: int): QuerySignature[tuple[]] =
 
 proc get*(qf: QueryFilter, d: DenseHandle): bool =
   ## Dense handle membership check
-  qf.dGet(d.obj.id.uint32.toIdx)
+  qf.dGet(d.obj.id.toDenseIdx.int)
 
 proc get*(qf: QueryFilter, s: SparseHandle): bool =
   ## Sparse handle membership check
-  qf.sGet(s.id.toSparseIdx)
+  qf.sGet(s.id.toSparseIdx.int)
 
 proc set*(qf: var QueryFilter, d: DenseHandle) =
   ## Insert dense handle into query filter
-  qf.dSet(d.obj.id.uint32.toIdx)
+  qf.dSet(d.obj.id.toDenseIdx.int)
 
 proc set*(qf: var QueryFilter, s: SparseHandle) =
   ## Insert sparse handle into query filter
-  qf.sSet(s.id.toSparseIdx)
+  qf.sSet(s.id.toSparseIdx.int)
 
 proc unset*(qf: var QueryFilter, d: DenseHandle) =
   ## Remove dense handle from query filter
-  qf.dUnset(d.obj.id.uint32.toIdx)
+  qf.dUnset(d.obj.id.toDenseIdx.int)
 
 proc unset*(qf: var QueryFilter, s: SparseHandle) =
-  ## Remove sparse handle from query filter
-  qf.sUnset(s.id.toSparseIdx)
+  ## Remove sparse handle into query filter
+  qf.sUnset(s.id.toSparseIdx.int)
 
 # ################################################################################################################################### #
 # ###################################################### Typed QueryExpr API ######################################################## #

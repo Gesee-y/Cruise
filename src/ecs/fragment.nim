@@ -716,11 +716,11 @@ proc deactivateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFra
     if f.sparseMask.hasL0(bid) and f.sparseMask.getL0(bid) == 0'u.BitBlock:
       f.freeSparseBlock(bid)
 
-func `[]=`*[N: static int, P: static bool, B: object](blk: var SoAFragment[N, P, B], i: int, v: B) {.requires: i < N.} =
+func `[]=`*[N: static int, P: static bool, B: object](blk: var SoAFragment[N, P, B], i: int, v: B) {.requires: i >= 0 and i < N.} =
   ## Write a value into a fragment slot.
   toObjectMod(B, blk.data, i.uint, v)
 
-func `[]`*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B], i: int): B {.requires: i < N.} =
+func `[]`*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B], i: int): B {.requires: i >= 0 and i < N.} =
   ## Read a value from a fragment slot.
   toObject(B, blk.data, i.uint)
 
@@ -740,7 +740,8 @@ func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: Fr
 
   check(f.blocks.contains(blk), "Invalid access. " & $blk &
       "is out of bound. The component only has " & $(f.blocks.len) & "blocks")
-  
+  # Caller accesses a live EntityId whose block was allocated in `f.blocks` and slot < N
+  {.assume: blk >= 0 and blk < f.blocks.sparseLen and idx >= 0 and idx < N.}
   f.blocks[blk][idx]
 
 func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: EntityId, v: B) =
@@ -751,6 +752,8 @@ func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: v
   check(f.blocks.contains(blk), "Invalid access. Trying to access missing block at " & $blk)
 
   when P: setChanged(f, i.toDenseIdx)
+  # Caller writes to a live EntityId whose block was allocated in `f.blocks` and slot < N
+  {.assume: blk >= 0 and blk < f.blocks.sparseLen and idx >= 0 and idx < N.}
   f.blocks[blk][idx] = v
 
 func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],

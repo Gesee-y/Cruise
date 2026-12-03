@@ -73,10 +73,13 @@ func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
     var id: int
     if s.free.len > 0:
       id = s.free.pop()
-      # `free` only stores 1-based slot IDs pushed by `unset`, so `1 <= id <= s.dense.len`
-      {.assume: id > 0 and id - 1 < s.dense.len and id - 1 < s.denseIds.len.}
-      s.dense[id - 1] = value
-      s.denseIds[id - 1] = uint16(index)
+      let slot = id - 1
+      # `free` only stores 1-based slot IDs pushed by `unset`, so `0 <= slot < s.dense.len`
+      {.assume: id > 0 and slot >= 0 and slot < s.dense.len.}
+      s.dense[slot] = value
+      # `s` is a `var` param (barrier after `s.dense[slot] =`), and `denseIds.len == dense.len`
+      {.assume: slot >= 0 and slot < s.denseIds.len.}
+      s.denseIds[slot] = uint16(index)
     else:
       id = s.dense.len + 1
       s.dense.add(value)

@@ -71,28 +71,26 @@ include "events.nim"
 template newECSWorld*(max_entities:int=100):ECSWorld =
   ## Build a new world with `max_entities` reserved
   ## Only one world shoud exist at the same time
-  var w:ECSWorld
-  new(w)
+  var ev = initEventManager()
+  GC_ref(ev)
+  var w = ECSWorld(
+    registry: initComponentRegistry(),
+    archGraph: initArchetypeGraph(),
+    entities: newSeq[Entity](max_entities),
+    handles: newSeq[uint32](max_entities),
+    free_list: @[],
+    free_entities: @[],
+    generations: newSeq[uint16](max_entities),
+    sparse_gens: newSeq[uint16](max_entities),
+    sparse_arch: newSeq[ArchetypeId](max_entities),
+    evmanager: cast[pointer](ev)
+  )
   checkWarn(max_entities > 0,
     "newECSWorld: max_entities must be > 0 (got " & $max_entities &
     "). The world will be created but cannot hold any entities.")
   checkWarn(max_entities <= 1_000_000_000,
     "newECSWorld: max_entities=" & $max_entities &
     " exceeds 1 billion. Initial capacities may cause OOM at startup.")
-
-  w.registry = initComponentRegistry()
-  w.archGraph = initArchetypeGraph()
-  w.entities = newSeq[Entity](max_entities)
-  w.handles = newSeq[uint32](max_entities)
-  w.free_list = @[]
-  w.free_entities = @[]
-  w.generations = newSeq[uint16](max_entities)
-  w.sparse_gens = newSeq[uint16](max_entities)
-  w.sparse_arch = newSeq[ArchetypeId](max_entities)
-
-  var ev = initEventManager()
-  GC_ref(ev)
-  w.evmanager = cast[pointer](ev)
   w
 
 proc clearEntities*(w: var ECSWorld, max_entities:int=100) =
@@ -260,23 +258,35 @@ template requireComponent*(w: var ECSWorld, base: typedesc, comps: typedesc, lay
 template get*[T: object, P: static bool](world: ECSWorld, t: typedesc[T]): untyped =
   ## Let you get the components pool for the component `T`
   ## `P` is to enable change tracking on that specific instance.
+  let entries = world.registry.entries
   let id = toComponentId(world.registry, T)
-  getValue[T, P](world.registry.entries[id])
+  # `toComponentId` returns a registered index within `entries`
+  {.assume: id >= 0 and id < entries.len.}
+  getValue[T, P](entries[id])
 
 template get*[T: object](world: ECSWorld, t: typedesc[T]): untyped =
   ## Let you get the components pool for the component `T`
   ## `P` is to enable change tracking on that specific instance.
+  let entries = world.registry.entries
   let id = toComponentId(world.registry, T)
-  getValue[T, false](world.registry.entries[id])
+  # `toComponentId` returns a registered index within `entries`
+  {.assume: id >= 0 and id < entries.len.}
+  getValue[T, false](entries[id])
 
 template get*[T: object](world: ECSWorld, t: typedesc[T], i: untyped): untyped =
   ## Let you get the components an index `i` for the component `T`
   ## `i` is whethever that can index a `FragmentArray`
+  let entries = world.registry.entries
   let id = toComponentId(world.registry, T)
-  let f = getValue[T, false](world.registry.entries[id])
+  # `toComponentId` returns a registered index within `entries`
+  {.assume: id >= 0 and id < entries.len.}
+  let f = getValue[T, false](entries[id])
   f[i]
 
-template setImpl*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T): untyped =
+template set*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T): untyped =
+  ## For handles that possess a reference to the world
+  ## You can use this to set one of ther components
+  ## `P` enable change tracking if true
   let id = toComponentId(world.registry, T)
   let entries = world.registry.entries
   # `toComponentId` guarantees `id` is a valid index in `world.registry.entries`
@@ -284,14 +294,13 @@ template setImpl*[T: object, P: static bool](world: var ECSWorld, i: untyped, v:
   var f = getValue[T, P](entries[id])
   f[i] = v
 
-template set*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T): untyped =
-  ## For handles that possess a reference to the world
-  ## You can use this to set one of ther components
-  ## `P` enable change tracking if true
-  setImpl[T, P](world, i, v)
-
 template set*[T: object](world: var ECSWorld, i: untyped, v: T): untyped =
-  setImpl[T, false](world, i, v)
+  let id = toComponentId(world.registry, T)
+  let entries = world.registry.entries
+  # `toComponentId` guarantees `id` is a valid index in `world.registry.entries`
+  {.assume: id >= 0 and id < entries.len.}
+  var f = getValue[T, false](entries[id])
+  f[i] = v
 
 include "dense.nim"
 include "sparse.nim"

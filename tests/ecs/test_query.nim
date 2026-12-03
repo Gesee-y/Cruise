@@ -1,4 +1,3 @@
-import sequtils
 import ./test_support
 include "../../src/ecs/table.nim"
 
@@ -10,11 +9,6 @@ type
   Health = object
     hp: int
   Dead = object
-
-proc newPosition(x,y:float32):Position = Position()
-proc setComponent[T](blk: var T, i:uint, v:Position) =
-  blk.data.x[i] = v.x*2
-  blk.data.y[i] = v.y/2
 
 proc initTestWorld(): ECSWorld =
   var w = newECSWorld()
@@ -151,7 +145,7 @@ suite "Dense query change tracking":
   test "modified component only":
     let e1 = w.createDenseEntity((Position(x: 0, y: 0),))
     let e2 = w.createDenseEntity((Position(x: 0, y: 0),))
-    var pos = w.get(Position, true)
+    var pos = get[Position, true](w, Position)
     var c = 0
 
     pos[e1] = Position(x:1, y:2)
@@ -209,7 +203,7 @@ suite "Sparse query change tracking":
   test "modified sparse":
     let s1 = w.createSparseEntity((Position(x: 0, y: 0),))
     let s2 = w.createSparseEntity((Position(x: 0, y: 0),))
-    var pos = w.get(Position, true)
+    var pos = get[Position, true](w, Position)
     var c = 0
 
     #w.clearChanges()

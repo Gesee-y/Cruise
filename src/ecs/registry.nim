@@ -24,10 +24,10 @@ type
   ComponentRegistry* = object
     ## Global registry holding all component types indexed by ComponentId (int).
     entries*: seq[ComponentEntry]
-    cmap*: Table[string, int]
+    cmap*: Table[string, ComponentId]
 
 proc initComponentRegistry*(): ComponentRegistry =
-  ComponentRegistry(entries: @[], cmap: initTable[string, int]())
+  ComponentRegistry(entries: @[], cmap: initTable[string, ComponentId]())
 
 template getEntry*(r: ComponentRegistry, i: int): ComponentEntry =
   r.entries[i]
@@ -44,18 +44,20 @@ proc hasComponentType*[T](r: ComponentRegistry, t: typedesc[T]): bool {.inline.}
   $T in r.cmap
 
 proc registerComponent*[T: object and HasDefault, P: static bool, L: AllFragment[T] and HasLayoutConfig](
-    registry: var ComponentRegistry): int =
+    registry: var ComponentRegistry): ComponentId =
   ## Register component type `T` in `registry` using `$T` as its runtime key.
   ## Returns the component's integer ID. Idempotent if already registered.
   block:
     let key = $T
     if key in registry.cmap:
-      registry.cmap.getOrDefault(key, -1)
+      let existing = registry.cmap.getOrDefault(key)
+      existing
     else:
       let id = registry.entries.len
-      let maxComp = MAX_COMPONENT_LAYER * UINT_BITS
-      check(id < maxComp, "Failed to add " & key & ". Can't have more than " & $maxComp & " components.")
-      registry.cmap[key] = id
+      const maxComp = MAX_COMPONENT_LAYER * UINT_BITS
+      assert id >= 0 and id < maxComp, "Failed to add " & key & ". Can't have more than " & $maxComp & " components."
+      {.assume: id >= 0 and id < maxComp.}
+      registry.cmap[key] = id.ComponentId
 
       when L is VecFragment:
         let box = ComponentBox[DEFAULT_BLK_SIZE, P, T,
@@ -78,32 +80,26 @@ proc registerComponent*[T: object and HasDefault, P: static bool, L: AllFragment
           hasTracking: P
         ))
       
-      id
+      id.ComponentId
 
 template registerComponent*(
     registry: var ComponentRegistry, t: typedesc,
-    P: static bool = false, layout: untyped = SoAFragment): untyped {.untyped.} =
+    P: static bool = false, layout: untyped = SoAFragment): ComponentId {.untyped.} =
   when layout is VecFragment:
     registerComponent[t, P, VecFragment[DEFAULT_BLK_SIZE, P, t]](registry)
   else:
     registerComponent[t, P, SoAFragment[DEFAULT_BLK_SIZE, P, t]](registry)
 
-when IS_NIM3:
-  proc toComponentId*[T: object](registry: ComponentRegistry,
-      t: typedesc[T]): int =
-    ## Nimony uses explicit registration; this only looks up an existing ID.
-    let key = $T
-    assert key in registry.cmap, "Component type '" & key & "' is not registered."
-    registry.cmap[key]
-else:
-  proc toComponentId*[T: object](registry: var ComponentRegistry,
-      t: typedesc[T]): int =
-    ## Return the component ID for `T`, registering it automatically if not yet registered.
-    registerComponent[T, false, SoAFragment[DEFAULT_BLK_SIZE, false, T]()](registry)
+func toComponentId*[T: object](registry: ComponentRegistry,
+    t: typedesc[T]): ComponentId =
+  ## Nimony uses explicit registration; this only looks up an existing ID.
+  let key = $T
+  assert key in registry.cmap, "Failed to get component id for `" & key & "`."
+  let id = registry.cmap.getOrDefault(key)
+  id
 
-proc toComponentId*(r: ComponentRegistry, t: string): int =
-  result = r.cmap.getOrDefault(t, -1)
-  assert result >= 0, "Unknown component type `" & t & "`."
+func toComponentId*(r: ComponentRegistry, t: string): ComponentId =
+  result = r.cmap.getOrDefault(t)
 
 template getValue*[B: object, P: static bool](entry: ComponentEntry): untyped =
   ## Cast `entry.raw.rawPointer` to `ptr FragmentArray[..., B]`.

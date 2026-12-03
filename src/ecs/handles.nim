@@ -37,7 +37,7 @@ template obj*(d: DenseHandle): ptr Entity = getEntityPtr(d.world.entities, d.wid
 
 template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d: DenseHandle):untyped = 
   ## Retrieves component data from a `FragmentArray` using a raw `Entity`.
-  f[d.world.entities[d.widx]]
+  f[d.id]
 
 template `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f:var FragmentArray[N,P,B,T,S], d: DenseHandle, v:B) = 
   ## Sets component data in a `FragmentArray` for a raw `Entity`.
