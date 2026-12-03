@@ -1,6 +1,7 @@
 # Cruise ECS
 
 Cruise ECS exists to give a solid base to anyone trying to build their own engine, while remaining completely optional.
+It's entirely built with Nimony.
 
 ## Quick Start
 
@@ -22,12 +23,12 @@ var posID = w.registerComponent(Pos)
 var velID = w.registerComponent(Vel)
 var accID = w.registerComponent(Acc)
 
-var poscolumn = w.get(Pos)
+var poscolumn = get[Pos](w)
 
-var e = w.createEntity(Pos)
+var e = w.createEntity((Pos(), ))
 poscolumn[e] = Pos()
 
-for (bid, r) in w.denseQuery(query(w, Pos)):
+for (bid, r) in w.denseQuery(query(w, w.toComponentId(Pos))):
   var xdata = poscolumn.getDenseField(bid, x)
   for i in r:
     xdata[i] += 1
@@ -71,6 +72,12 @@ Querying consists of intersecting the hibitsets of the requested components. Ite
 
 * **Extremely fast**: Performance is one of the main aspects of any ECS, and Cruise takes this seriously. Using an SoA + Fragment Vector layout, it enables extremely fast dense iterations and efficient sparse iterations. Cruise is one of the fastest ECS in nim, check those [benchmarks](https://githubcom/Gesee-y/nim-ecs-benchmarks) for more.
 
+* **Entirely dynamic**: No magic macro, just raw low level code. Cruise ECS avoids vtable through raw byte manipulation. You can make as many world as you want, register components if you want, and easily serialize them.
+
+* **Statically proven with Nimony**: The ECS is entirely build around nimony `{.staticContracts.}`, so no bound is left unchecked (or unexplained to the prover) at compile times.
+
+* **Minimal debug and release cost**: Since most bounds are proven at compile times, your debug code would be way faster than Nim 2 equivalent or any other language's debug mode
+
 * **Cross-languages**: Compile the ECS to C, C++ or even JS to integrate it in your project (even if it's a web engine)
 
 * **Choose your layout**: Cruise ECS allows you to use dense or sparse entities as you wish, or even transition entities between them:
@@ -95,8 +102,8 @@ world.registerComponent(Inventory[Sword])
 * **Dynamic components**: Cruise allows you to use **dynamic components** which are evaluated at runtime and create a new archetype. It's the building block that allows you to build complex relationships.
 
 ```nim
-let e = world.createEntity(Pos, Vel, 6, myRuntimeFunc(5))
-let q = world.query(Pos and myRuntimeFunc(5))
+let e = world.createEntity((Pos(), Vel(), 6, myRuntimeFunc(5)))
+let q = world.query(w.toComponentId(Pos) and myRuntimeFunc(5))
 ```
 
 ```nim
@@ -104,7 +111,7 @@ let q = world.query(Pos and myRuntimeFunc(5))
 # Just a conceptual example
 
 proc executeTransform(world: ECSWorld, parentID=someRootID)
-for (bid, r, transform) in world.executeDQuery(world.query(Transform and parentId)):
+for (bid, r, transform) in world.executeDQuery(world.query(w.toComponentId(Transform) and parentId)):
   for i in r:
     doStuff()
     
@@ -112,38 +119,14 @@ for (bid, r, transform) in world.executeDQuery(world.query(Transform and parentI
     executeTransform(world, e.getId())
 ```
 
-* **Typed functional API**: That allows for way faster operations per entities by encoding the entity signature in the handle. This is totally compatible with the old API
-
-```nim
-let e = world.createEntity(Position) # or createTEntity to directly make a typed entity
-let et = e.toTyped(Position) # We list the component that the entity has
-let et2 = world.addComponent(et, Position) # Now et2 has the new signature, this is way faster that doing it with `e` which would use vtable
-```
-
 * **GPU Compatible**: Through [Cruise GPGPU](../gpuarray), you can easily use GPU based fragments blocks and use Cruise abstractions to work on them
-
-* **Setters / getters**: Cruise allows you to define setters and getters for your components. This makes tracking changes easier and simplifies component usage. The compiler ensures they have no side effects.
-
-```nim
-func newPosition(x,y:float32):Position =
-  return Position(x:x*2, y:y/2)
-
-func setComponent[T](blk: ptr T, i:uint, v:Position) =
-  blk.data.x = v.x/2
-  blk.data.y = v.y*2
-
-var positions = world.get(Position, true) # Enable setter/getter access
-
-discard position[entity]       # Calls the getter `newPosition`
-position[entity] = Position()  # Calls the setter `setComponent`
-```
 
 * **Abstract query filters**: Cruise ECS allows users to define custom query constraints through query filters. These filters can be incrementally maintained to retrieve all entities matching them. They support all bitwise operations.
 
 ```nim
 var fil = newQueryFilter()
 fil.set(entity)
-var sig = world.query(Position)
+var sig = world.query(w.toComponentId(Position))
 sig.addFilter(fil)
 ```
 
@@ -156,7 +139,7 @@ world.setUp(tree)
 tree.addChild(entity1)
 tree.addChild(entity1, entity2)
 
-var sig = world.query(Position and Velocity)
+var sig = world.query(w.toComponentId(Position) and w.toComponentId(Velocity))
 sig.addFilter(tree.getChildren(entity1).toDenseID)
 for (bid, r) in world.denseQuery(sig):
   # Modify the children
@@ -186,17 +169,9 @@ world.events.onDenseComponentAdded do _:
 * **Powerful query system**: Cruise ECS provides a powerful and expressive query syntax:
 
 ```nim
-var sig = world.query(Modified[Position] and Velocity and myRuntimeValue and not Tag)
+var sig = world.query(modified(w.toComponentId(Position) and w.toComponentId(Velocity) and myRuntimeValue and not w.toComponentId(Tag))
 sig.addFilter(MyCustomQueryFilter)
 # The signature can then be used for sparse or dense queries
-```
-
-* **Command buffers**: Cruise ECS allows deferring structural changes to avoid corrupting ongoing iterations.
-
-```nim
-var id = world.newCommandBuffer() # One per thread if needed
-world.deleteEntityDefer(entity, id)
-world.flush() # Execute all deferred commands
 ```
 
 * **Stable after peak entity count**: Once the maximum entity count is reached, no more allocations occur. The ECS reuses its own slots.
