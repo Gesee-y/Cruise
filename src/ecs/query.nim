@@ -23,7 +23,7 @@ type
   QueryExpr* = ref object
     case kind*: QueryExprKind
     of qeLeaf, qeModified:
-      compId*: int
+      compId*: ComponentId
     of qeNot:
       child*: QueryExpr
     of qeAnd, qeOr, qeXor:
@@ -640,7 +640,7 @@ proc unset*(qf: var QueryFilter, s: SparseHandle) =
 # ###################################################### Typed QueryExpr API ######################################################## #
 # ################################################################################################################################### #
 
-proc modified*(id: int): QueryExpr =
+proc modified*(id: ComponentId): QueryExpr =
   QueryExpr(kind: qeModified, compId: id)
 
 proc `not`*(a: QueryExpr): QueryExpr =
@@ -649,28 +649,28 @@ proc `not`*(a: QueryExpr): QueryExpr =
 proc `and`*(a, b: QueryExpr): QueryExpr =
   QueryExpr(kind: qeAnd, left: a, right: b)
 
-proc `and`*(a: QueryExpr, b: int): QueryExpr =
+proc `and`*(a: QueryExpr, b: ComponentId): QueryExpr =
   a and queryExpr(b)
 
-proc `and`*(a: int, b: QueryExpr): QueryExpr =
+proc `and`*(a: ComponentId, b: QueryExpr): QueryExpr =
   queryExpr(a) and b
 
 proc `or`*(a, b: QueryExpr): QueryExpr =
   QueryExpr(kind: qeOr, left: a, right: b)
 
-proc `or`*(a: QueryExpr, b: int): QueryExpr =
+proc `or`*(a: QueryExpr, b: ComponentId): QueryExpr =
   a or queryExpr(b)
 
-proc `or`*(a: int, b: QueryExpr): QueryExpr =
+proc `or`*(a: ComponentId, b: QueryExpr): QueryExpr =
   queryExpr(a) or b
 
 proc `xor`*(a, b: QueryExpr): QueryExpr =
   QueryExpr(kind: qeXor, left: a, right: b)
 
-proc `xor`*(a: QueryExpr, b: int): QueryExpr =
+proc `xor`*(a: QueryExpr, b: ComponentId): QueryExpr =
   a xor queryExpr(b)
 
-proc `xor`*(a: int, b: QueryExpr): QueryExpr =
+proc `xor`*(a: ComponentId, b: QueryExpr): QueryExpr =
   queryExpr(a) xor b
 
 iterator denseQuery*(world: ECSWorld, expr: QueryExpr): (int, DenseIterator) =

@@ -42,7 +42,7 @@ func hasRemoveEdge(node: ArchetypeNode, comp: ComponentId): bool =
 func setEdge(node: var ArchetypeNode, comp: ComponentId) =
   let idx = comp shr BIT_DIVIDER
   let bit = comp and BIT_REMAINDER
-  node.edgeMask[idx] = node.edgeMask[idx] or (1'u64 shl bit)
+  node.edgeMask[idx] = node.edgeMask[idx] or (1'u shl bit.uint)
 
 func getEdge(node: ArchetypeNode, comp: ComponentId): ArchetypeId =
   node.edges.getOrDefault(comp.int)
