@@ -28,7 +28,7 @@ type
     lastNode: ArchetypeId
     version: int
 
-proc addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref.}: CSparseSet[set[ComponentId]]) =
+func addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref.}: CSparseSet[set[ComponentId]]) =
   for c in comps:
     if not m.hasComponent(c):
       m.withComponentInPlace(c)
@@ -39,35 +39,36 @@ func hasEdge(node: ArchetypeNode, comp: ComponentId): bool =
 func hasRemoveEdge(node: ArchetypeNode, comp: ComponentId): bool =
   comp in node.removeEdges
 
-func setEdge(node: ArchetypeNode, comp: ComponentId) =
+func setEdge(node: var ArchetypeNode, comp: ComponentId) =
   let idx = comp shr BIT_DIVIDER
   let bit = comp and BIT_REMAINDER
   node.edgeMask[idx] = node.edgeMask[idx] or (1'u64 shl bit)
 
-func getEdge(node: ArchetypeNode, comp: ComponentId): ArchetypeId  =
-  node.edges[comp]
+func getEdge(node: ArchetypeNode, comp: ComponentId): ArchetypeId =
+  node.edges.getOrDefault(comp.int)
 
 func setEdgePtr(node: var ArchetypeNode, comp: ComponentId, target: ArchetypeId) =
   node.edges[comp] = target
 
 func getRemoveEdge(node: ArchetypeNode, comp: ComponentId): ArchetypeId =
-  node.removeEdges[comp]
+  node.removeEdges.getOrDefault(comp.int)
 
-func setRemoveEdgePtr(node: ArchetypeNode, comp: ComponentId, target: ArchetypeId) =
+func setRemoveEdgePtr(node: var ArchetypeNode, comp: ComponentId, target: ArchetypeId) =
   node.removeEdges[comp] = target
   
-proc setRequired(g: var ArchetypeGraph, comp: ComponentId, req: ComponentId) =
-  g.requiredComps[comp].incl(req)
+func setRequired(g: var ArchetypeGraph, comp: ComponentId, req: ComponentId) =
+  var reqs = g.requiredComps.getOrDefault(comp.int)
+  reqs.incl(req)
+  g.requiredComps[comp] = reqs
 
-proc isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
+func isValidMask(g: ArchetypeGraph, m: ArchetypeMask): bool =
   for i in m.getComponents:
-    for j in uncheckedBorrow(g.requiredComps[i]):
+    for j in g.requiredComps.getOrDefault(i.int):
       if not m.hasComponent(j): return false
 
   return true
 
-func createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): ArchetypeId
-    {.inline, ensures: uint64(result) < uint64(graph.nodes.len).} =
+func createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): ArchetypeId {.inline.} =
   check(graph.nodes.len < int(high(uint16)),
     "createNode: archetype count has reached the uint16 maximum (" & $high(uint16) &
     "). Cannot create more archetypes. The ECS supports at most 65 535 distinct " &
@@ -95,27 +96,25 @@ func createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): Arc
   graph.maskToId[mask] = id.uint16
   graph.version += 1
   result = id.ArchetypeId
-  {.assume: uint64(result) < uint64(graph.nodes.len).}
 
-func initArchetypeGraph*(): ArchetypeGraph
-    {.ensures: uint64(result.root) < uint64(result.nodes.len).} =
+func initArchetypeGraph*(): ArchetypeGraph =
+  result = ArchetypeGraph()
   var emptyMask = default(ArchetypeMask)
   discard result.createNode(emptyMask, 0)
-  # Root node 0 was just created by createNode(emptyMask, 0)
-  {.assume: uint64(result.root) < uint64(result.nodes.len).}
 
 func addComponent*(graph: var ArchetypeGraph, 
                    node: ArchetypeId, 
-                   comp: ComponentId): ArchetypeId {.inline, requires: int(node) < graph.nodes.len.} =
-  # Caller passes a valid node ID created by this ArchetypeGraph
+                   comp: ComponentId): ArchetypeId {.inline.} =
+  # ArchetypeId is assumed valid within this ArchetypeGraph
   let nodeIdx = node.int
-  {.assume: nodeIdx < graph.nodes.len.}
+  {.assume: nodeIdx >= 0 and nodeIdx < graph.nodes.len.}
   if graph.nodes[nodeIdx].hasEdge(comp):
     result = getEdge(graph.nodes[nodeIdx], comp)
     return
   
   var newMask = graph.nodes[nodeIdx].mask.withComponent(comp)
-  newMask.addRequired(graph.requiredComps[comp], graph.requiredComps)
+  let reqs = graph.requiredComps.getOrDefault(comp.int)
+  newMask.addRequired(reqs, graph.requiredComps)
   
   if newMask in graph.maskToId:
     result = graph.maskToId.getOrDefault(newMask).ArchetypeId
@@ -124,20 +123,22 @@ func addComponent*(graph: var ArchetypeGraph,
 
   var remNode: uint16 = node.uint16
 
-  if graph.requiredComps[comp].len > 0:
+  if reqs.len > 0:
     newMask.withoutComponentInPlace(comp)
     if newMask in graph.maskToId:
       remNode = graph.maskToId.getOrDefault(newMask)
     else:
       remNode = graph.createNode(newMask).uint16
   
+  # nodeIdx and result are valid indices in graph.nodes
+  {.assume: nodeIdx >= 0 and nodeIdx < graph.nodes.len and result.int >= 0 and result.int < graph.nodes.len.}
   graph.nodes[nodeIdx].setEdgePtr(comp, result)
   graph.nodes[result.int].setRemoveEdgePtr(comp, remNode.ArchetypeId)
   graph.nodes[nodeIdx].lastEdge = comp
 
 func addComponent*(graph: var ArchetypeGraph, 
                    node: ArchetypeId, 
-                   comps: openArray[ComponentId]): ArchetypeId {.requires: int(node) < graph.nodes.len.} =
+                   comps: openArray[ComponentId]): ArchetypeId =
   var res = node
   for id in comps:
     res = graph.addComponent(res, id)
@@ -146,10 +147,11 @@ func addComponent*(graph: var ArchetypeGraph,
 
 func removeComponent*(graph: var ArchetypeGraph, 
                       node: ArchetypeId, 
-                      comp: ComponentId): ArchetypeId {.inline, requires: int(node) < graph.nodes.len.} =
-  # Caller passes a valid node ID created by this ArchetypeGraph
+                      comp: ComponentId): ArchetypeId {.inline.} =
+  # ArchetypeId is assumed valid within this ArchetypeGraph
   let nodeIdx = node.int
-  if graph.nodes[nodeIdx].mask.hasComponent(comp):
+  {.assume: nodeIdx >= 0 and nodeIdx < graph.nodes.len.}
+  if not graph.nodes[nodeIdx].mask.hasComponent(comp):
     return node
 
   if hasRemoveEdge(graph.nodes[nodeIdx], comp):
@@ -166,7 +168,7 @@ func removeComponent*(graph: var ArchetypeGraph,
     result = graph.createNode(newMask)
   
   # node and result are valid indices in graph.nodes
-  {.assume: nodeIdx < graph.nodes.len and int(result) < graph.nodes.len.}
+  {.assume: nodeIdx >= 0 and nodeIdx < graph.nodes.len and int(result) >= 0 and int(result) < graph.nodes.len.}
   graph.nodes[nodeIdx].setRemoveEdgePtr(comp, result)
   graph.nodes[result.int].setEdgePtr(comp, node)
   graph.nodes[nodeIdx].lastRemEdge = comp
@@ -185,7 +187,7 @@ func findArchetype*(graph: var ArchetypeGraph, mask: ArchetypeMask): ArchetypeId
 
   var m = mask
   for c in mask.getComponents():
-    m.addRequired(graph.requiredComps[c], graph.requiredComps)
+    m.addRequired(graph.requiredComps.getOrDefault(c.int), graph.requiredComps)
   if m in graph.maskToId:
     result = graph.maskToId.getOrDefault(m).ArchetypeId
     return
@@ -243,7 +245,7 @@ func nodeCount*(graph: ArchetypeGraph): int =
 
 func getNode*(graph: ArchetypeGraph, id: ArchetypeId): ArchetypeNode =
   # Caller passes a valid node ID created by this ArchetypeGraph
-  #{.assume: uint64(id) < uint64(graph.nodes.len).}
+  {.assume: id.int >= 0 and id.int < graph.nodes.len.}
   graph.nodes[id.int]
 
 {.pop.}

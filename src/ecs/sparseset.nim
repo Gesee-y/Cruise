@@ -70,7 +70,7 @@ func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
   # Either index < s.sparse.len initially or setLen(index + 1) just resized s.sparse to index + 1
   {.assume: index < s.sparse.len.}
   if s.sparse[index] == 0:
-    var id = s.dense.len
+    var id = s.dense.len + 1
     if s.free.len > 0: 
       id = s.free.pop()
       # Except the user explicitly tempered with the integrity of the sparse set
@@ -83,7 +83,7 @@ func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
     {.assume: index < s.sparse.len.}
     s.sparse[index] = id
   else:
-    s.dense[s.sparse[index] - 1] = value
+    s.dense[s.denseIndexOf(index)] = value
 
 template len*[T](s: CSparseSet[T]): int = s.dense.len
 

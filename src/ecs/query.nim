@@ -123,6 +123,8 @@ iterator items*(it: DenseIterator): int =
     for i in (it.r, it.m).maskIter:
       yield i
   else:
+    # Block slice end is within DEFAULT_BLK_SIZE (< high(int))
+    {.assume: it.r.b < high(int).}
     for i in it.r.a..it.r.b:
       yield i
 
@@ -187,10 +189,16 @@ template clear*(qf: QueryFilter) =
 func evalArchetype(e: QueryExpr, arch: ArchetypeMask): bool =
   case e.kind
   of qeLeaf, qeModified:
-    arch.hasComponent(e.compId)
+    let cid = e.compId
+    # QueryExpr compId is a registered ComponentId (0..255)
+    {.assume: cid >= 0 and cid <= 255.}
+    arch.hasComponent(cid)
   of qeNot:
     if e.child.kind == qeModified:
-      arch.hasComponent(e.child.compId)
+      let cid = e.child.compId
+      # QueryExpr compId is a registered ComponentId (0..255)
+      {.assume: cid >= 0 and cid <= 255.}
+      arch.hasComponent(cid)
     else:
       not evalArchetype(e.child, arch)
   of qeAnd:
@@ -244,14 +252,20 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
         if matchesArchetype(sig, archNode.mask):
           matchedArchs.add(archNode.id)
 
+    let nodes = world.archGraph.nodes
+    let entries = world.registry.entries
     for archId in matchedArchs:
       # matchedArchs only collects IDs from world.archGraph.archetypes
-      {.assume: uint64(archId) < uint64(world.archGraph.nodes.len).}
       let archIdx = archId.int
-      let part = world.archGraph.nodes[archIdx].partition
+      {.assume: archIdx >= 0 and archIdx < nodes.len.}
+      let part = nodes[archIdx].partition
       if part != nil:
-        for zi in 0 ..< part.zones.len:
-          let zone = part.zones[zi]
+        let zones = part.zones
+        for zi in 0 ..< zones.len:
+          let zone = zones[zi]
+          let blkIdx = zone.block_idx
+          # Allocated block_idx is always non-negative
+          {.assume: blkIdx >= 0.}
           block inner:
             var masked = false
 
@@ -261,42 +275,54 @@ iterator denseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, D
               {.assume: k >= 0 and k < res.len.}
               res[k] = 0'u - 1
 
+            let modIds = sig.modified
+            let notModIds = sig.notModified
             for i in 0..<max(mlen, nmlen):
               masked = true
               if i < mlen:
-                # i < mlen == sig.modified.len and sig.modified only stores registered component IDs
-                {.assume: i >= 0 and i < sig.modified.len and sig.modified[i] >= 0 and sig.modified[i] < world.registry.entries.len.}
-                let entry = world.registry.entries[sig.modified[i]]
+                # i < mlen == modIds.len and modIds only stores registered component IDs
+                {.assume: i >= 0 and i < modIds.len.}
+                let cid = modIds[i]
+                {.assume: cid >= 0 and cid < entries.len.}
+                let entry = entries[cid]
                 let incl = entry.raw.getChangeMask().dLayer
-                if incl.getL1(zone.block_idx) == 0: break inner
+                if incl.getL1(blkIdx) == 0: break inner
                 for j in 0..<maskCount:
-                  # res was allocated with newSeq[BitBlock](maskCount)
+                  # res was allocated with newSeq[BitBlock](maskCount) and blkIdx >= 0
                   {.assume: j >= 0 and j < res.len.}
-                  res[j] = res[j] and incl.getL0(zone.block_idx*sizeof(uint)*8 + j)
+                  let l0Idx = blkIdx*sizeof(uint)*8 + j
+                  {.assume: l0Idx >= 0.}
+                  res[j] = res[j] and incl.getL0(l0Idx)
 
               if i < nmlen:
-                # i < nmlen == sig.notModified.len and sig.notModified only stores registered component IDs
-                {.assume: i >= 0 and i < sig.notModified.len and sig.notModified[i] >= 0 and sig.notModified[i] < world.registry.entries.len.}
-                let entry = world.registry.entries[sig.notModified[i]]
+                # i < nmlen == notModIds.len and notModIds only stores registered component IDs
+                {.assume: i >= 0 and i < notModIds.len.}
+                let cid = notModIds[i]
+                {.assume: cid >= 0 and cid < entries.len.}
+                let entry = entries[cid]
                 let excl = entry.raw.getChangeMask().dLayer
-                if not excl.getL1(zone.block_idx) == 0: break inner
+                if not excl.getL1(blkIdx) == 0: break inner
                 for j in 0..<maskCount:
-                  # res was allocated with newSeq[BitBlock](maskCount)
+                  # res was allocated with newSeq[BitBlock](maskCount) and blkIdx >= 0
                   {.assume: j >= 0 and j < res.len.}
-                  res[j] = res[j] and not excl.getL0(zone.block_idx*sizeof(uint)*8 + j)
+                  let l0Idx = blkIdx*sizeof(uint)*8 + j
+                  {.assume: l0Idx >= 0.}
+                  res[j] = res[j] and not excl.getL0(l0Idx)
 
             for qf in sig.filters:
               masked = true
-              if qf.dLayer.getL1(zone.block_idx) == 0: break inner
+              if qf.dLayer.getL1(blkIdx) == 0: break inner
               for i in 0..<maskCount:
-                # res was allocated with newSeq[BitBlock](maskCount)
-                {.assume: i < res.len.}
-                res[i] = res[i] and qf.dLayer.getL0(zone.block_idx*sizeof(uint)*8 + i)
+                # res was allocated with newSeq[BitBlock](maskCount) and blkIdx >= 0
+                {.assume: i >= 0 and i < res.len.}
+                let l0Idx = blkIdx*sizeof(uint)*8 + i
+                {.assume: l0Idx >= 0.}
+                res[i] = res[i] and qf.dLayer.getL0(l0Idx)
 
             if masked:
-              yield (zone.block_idx, DenseIterator(masked:true, r:zone.r.s..<zone.r.e, m: res))
+              yield (blkIdx, DenseIterator(masked:true, r:zone.r.s..<zone.r.e, m: res))
             else:
-              yield (zone.block_idx, DenseIterator(masked:false, r:zone.r.s..<zone.r.e))
+              yield (blkIdx, DenseIterator(masked:false, r:zone.r.s..<zone.r.e))
 
 
 proc denseQueryCache*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): DenseQueryResult =
@@ -336,8 +362,9 @@ iterator items*(qr:DenseQueryResult):(int, HSlice[int, int]) =
 
   for pi in 0 ..< qr.part.len:
     let partition = qr.part[pi]
-    for zi in 0 ..< partition.zones.len:
-      let zone = partition.zones[zi]
+    let zones = partition.zones
+    for zi in 0 ..< zones.len:
+      let zone = zones[zi]
       yield (zone.block_idx, zone.r.s..<zone.r.e)
 
 proc denseQueryCount*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): int =
@@ -369,46 +396,55 @@ template fastExecute*[T: tuple](world: ECSWorld, sig: QuerySignature[T], bid, st
 # ################################################################################################################################################## #
 
 proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
+  let entries = world.registry.entries
   case e.kind
   of qeLeaf:
-    if e.compId < world.registry.entries.len:
-      result = world.registry.entries[e.compId].raw.getSparseMask()[]
+    let cid = e.compId
+    if cid >= 0 and cid < entries.len:
+      result = entries[cid].raw.getSparseMask()[]
     else:
       result = newHiBitSet()
   of qeModified:
-    if e.compId < world.registry.entries.len:
-      let raw = world.registry.entries[e.compId].raw
+    let cid = e.compId
+    if cid >= 0 and cid < entries.len:
+      let raw = entries[cid].raw
       result = raw.getSparseMask()[]
       var sLayer = raw.getChangeMask().sLayer
       result.andi sLayer
     else:
       result = newHiBitSet()
   of qeAnd:
-    if e.right.kind == qeNot:
-      result = evalSparseMask(world, e.left)
-      var r = evalSparseMask(world, e.right.child)
+    let left = e.left
+    let right = e.right
+    if right.kind == qeNot:
+      let child = right.child
+      result = evalSparseMask(world, left)
+      var r = evalSparseMask(world, child)
       result.andNoti(r)
-    elif e.left.kind == qeNot:
-      result = evalSparseMask(world, e.right)
-      var l = evalSparseMask(world, e.left.child)
+    elif left.kind == qeNot:
+      let child = left.child
+      result = evalSparseMask(world, right)
+      var l = evalSparseMask(world, child)
       result.andNoti(l)
     else:
-      result = evalSparseMask(world, e.left)
-      var r = evalSparseMask(world, e.right)
+      result = evalSparseMask(world, left)
+      var r = evalSparseMask(world, right)
       result.andi(r)
   of qeOr:
+    let right = e.right
     result = evalSparseMask(world, e.left)
-    var r = evalSparseMask(world, e.right)
+    var r = evalSparseMask(world, right)
     result.ori(r)
   of qeXor:
+    let right = e.right
     var l = evalSparseMask(world, e.left)
-    var r = evalSparseMask(world, e.right)
+    var r = evalSparseMask(world, right)
     result = l xor r
   of qeNot:
     if e.child.kind == qeModified:
       let cid = e.child.compId
-      if cid < world.registry.entries.len:
-        let raw = world.registry.entries[cid].raw
+      if cid >= 0 and cid < entries.len:
+        let raw = entries[cid].raw
         result = raw.getSparseMask()[]
         var sLayer = raw.getChangeMask().sLayer
         result.andNoti(sLayer)
@@ -440,31 +476,32 @@ iterator sparseQuery*[T: tuple](world: ECSWorld, sig: QuerySignature[T]): (int, 
 
       if includeIds.len > 0:
         # Iterate through chunks with entities; includeIds/excludeIds/modified/notModified hold registered IDs
-        {.assume: includeIds.len > 0 and includeIds[0] >= 0 and includeIds[0] < world.registry.entries.len.}
-        let entry = world.registry.entries[includeIds[0]]
+        let entries = world.registry.entries
+        let firstId = includeIds[0]
+        {.assume: firstId >= 0 and firstId < entries.len.}
+        let entry = entries[firstId]
         var res = entry.raw.getSparseMask()[]
 
         for idx in 1 ..< includeIds.len:
-          {.assume: idx >= 0 and idx < includeIds.len.}
           let compId = includeIds[idx]
-          {.assume: compId >= 0 and compId < world.registry.entries.len.}
-          let entry = world.registry.entries[compId]
+          {.assume: compId >= 0 and compId < entries.len.}
+          let entry = entries[compId]
           res.andi entry.raw.getSparseMask()[]
 
         for compId in excludeIds:
-          {.assume: compId >= 0 and compId < world.registry.entries.len.}
-          let entry = world.registry.entries[compId]
+          {.assume: compId >= 0 and compId < entries.len.}
+          let entry = entries[compId]
           res.andNoti(entry.raw.getSparseMask()[])
 
         for compId in sig.modified:
-          {.assume: compId >= 0 and compId < world.registry.entries.len.}
-          let entry = world.registry.entries[compId]
+          {.assume: compId >= 0 and compId < entries.len.}
+          let entry = entries[compId]
           var sLayer = entry.raw.getChangeMask().sLayer
           res.andi sLayer
 
         for compId in sig.notModified:
-          {.assume: compId >= 0 and compId < world.registry.entries.len.}
-          let entry = world.registry.entries[compId]
+          {.assume: compId >= 0 and compId < entries.len.}
+          let entry = entries[compId]
           var sLayer = entry.raw.getChangeMask().sLayer
           res.andNoti(sLayer)
 
@@ -490,6 +527,8 @@ iterator items*(sr:sparseQueryResult):(int, uint) =
 
     while m != 0:
       let chunkIdx = i*S + trailingZeroBits(m)
+      # `sr.chunks` has one entry per set bit in `sr.rmask`
+      {.assume: c >= 0 and c < sr.chunks.len.}
       var chunkMask = sr.chunks[c]
       m = m and (m-1)
 

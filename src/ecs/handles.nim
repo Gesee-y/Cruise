@@ -23,7 +23,17 @@ type
 # ################################################################### ACCESSORS #################################################################### #
 # ################################################################################################################################################## #
 
-template obj*(d: DenseHandle): ptr Entity = addr d.world.entities[d.widx]
+func getEntityPtr*(entities: var seq[Entity], idx: uint32): ptr Entity {.inline.} =
+  # DenseHandle.widx is assumed valid within world.entities
+  {.assume: idx.int >= 0 and idx.int < entities.len.}
+  addr entities[idx.int]
+
+func getEntityId*(entities: seq[Entity], idx: uint32): EntityId {.inline.} =
+  # DenseHandle.widx is assumed valid within world.entities
+  {.assume: idx.int >= 0 and idx.int < entities.len.}
+  entities[idx.int].id
+
+template obj*(d: DenseHandle): ptr Entity = getEntityPtr(d.world.entities, d.widx)
 
 template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d: DenseHandle):untyped = 
   ## Retrieves component data from a `FragmentArray` using a raw `Entity`.
@@ -57,4 +67,4 @@ template `==`*(d1,d2:SparseHandle):bool =
   (d1.id == d2.id) and (d1.gen == d2.gen)
 
 proc wid*(d:DenseHandle): uint32 = d.widx
-template id*(d:DenseHandle): EntityId = d.world.entities[d.widx].id
+template id*(d:DenseHandle): EntityId = getEntityId(d.world.entities, d.widx)

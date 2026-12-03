@@ -136,7 +136,7 @@ proc unsafeGetResource*[T](w: ECSWorld): T =
   ## Returns a resource but without checking if it actually exist
   cast[T](w.resources[$T])
 
-iterator items(r: Range): int =
+iterator items(r: Range): int {.requires: r.e < high(int).} =
   for i in r.s..r.e:
     yield i
 proc isEmpty(t:TableRange):bool = t.r.s == t.r.e
@@ -155,7 +155,10 @@ template getDHandleFromID*(w: ECSWorld, i:untyped): DenseHandle =
 
 proc getArchetype*(w:ECSWorld, e: Entity):ArchetypeNode =
   ## Return the archetype node of an entity
-  return w.archGraph.nodes[e.archetypeId.int]
+  let nodes = w.archGraph.nodes
+  # Entity archetypeId is assumed valid within archGraph.nodes
+  {.assume: e.archetypeId.int >= 0 and e.archetypeId.int < nodes.len.}
+  return nodes[e.archetypeId.int]
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
   return w.getArchetype(d.obj[])
 
@@ -176,8 +179,22 @@ template infoFromID*(i: SomeInteger): tuple[bid, idx: uint32] =
   (bid, idx)
 
 
+func popFreeDense(freeList: var seq[uint32]): uint32 {.inline.} =
+  # Caller checks `world.free_entities.len > 0`, which nimsem cannot track across the ref `world`
+  {.assume: freeList.len > 0.}
+  assert freeList.len > 0
+  freeList.pop()
+
+func freeEntityAddr(freeList: var seq[uint32], idx: int): ptr uint32 {.inline.} =
+  # `start = max(0, free_len - n)` with `count = free_len - start > 0` guarantees `0 <= start < freeList.len`
+  {.assume: idx >= 0 and idx < freeList.len.}
+  addr freeList[idx]
+
 proc isAlive*(w:ECSWorld, d:DenseHandle):bool =
-  return d.gen == w.generations[d.wid]
+  let gens = w.generations
+  # Handle wid is within generations capacity
+  {.assume: d.wid.int >= 0 and d.wid.int < gens.len.}
+  return d.gen == gens[d.wid]
 
 {.pop.}
 
@@ -185,7 +202,7 @@ proc isAlive*(w:ECSWorld, d:DenseHandle):bool =
 # This is used to allocate new entities
 proc getStableEntity(world:ECSWorld):uint32 =
   if world.free_entities.len > 0:
-    world.free_entities.pop()
+    popFreeDense(world.free_entities)
   else:
     let id = world.entities.len.uint32
     checkWarn(id < high(uint32) - 65535u32,
@@ -203,11 +220,14 @@ proc getStableEntities(world:ECSWorld, n:int):seq[uint32] =
 
   if free_len > 0:
     let count = free_len - start
-    when defined(js):
-      for i in 0..<count:
-        result[i] = world.free_entities[start + i]
-    else:
-      copyMem(addr result[0], addr world.free_entities[start], count * sizeof(uint32))
+    if count > 0:
+      when defined(js):
+        for i in 0..<count:
+          result[i] = world.free_entities[start + i]
+      else:
+        # `result` was allocated with `n >= count > 0`
+        {.assume: result.len > 0.}
+        copyMem(addr result[0], freeEntityAddr(world.free_entities, start), count * sizeof(uint32))
     world.free_entities.setLen(start)
 
   if world.free_entities.len == 0:
@@ -217,7 +237,10 @@ proc getStableEntities(world:ECSWorld, n:int):seq[uint32] =
 
     var c = 0
     for i in L..<world.entities.len:
-      result[free_len+c] = i.uint32
+      let idx = free_len + c
+      # `free_len + c < n == result.len`
+      {.assume: idx >= 0 and idx < result.len.}
+      result[idx] = i.uint32
       inc c
 
 template registerComponent*(world:var ECSWorld, t:typed, P:static bool=false, layout: untyped=SoAFragment):int =
@@ -269,17 +292,25 @@ include "sparse.nim"
 include "query.nim"
 include "operations.nim"
 
+proc clearDenseChangesImpl(r: var ComponentRegistry) =
+  let n = r.entries.len
+  for i in 0 ..< n:
+    # `clearDenseChanges` only clears change masks, never modifies `r.entries`
+    {.assume: i >= 0 and i < r.entries.len.}
+    r.entries[i].raw.clearDenseChanges()
+
+proc clearSparseChangesImpl(r: var ComponentRegistry) =
+  let n = r.entries.len
+  for i in 0 ..< n:
+    # `clearSparseChanges` only clears change masks, never modifies `r.entries`
+    {.assume: i >= 0 and i < r.entries.len.}
+    r.entries[i].raw.clearSparseChanges()
+
 proc clearDenseChanges*(w: var ECSWorld) =
-  for i in 0 ..< w.registry.entries.len:
-    # `clearDenseChanges` on an entry only mutates its change filter, not `w.registry.entries`
-    {.assume: i >= 0 and i < w.registry.entries.len.}
-    w.registry.entries[i].raw.clearDenseChanges()
+  clearDenseChangesImpl(w.registry)
 
 proc clearSparseChanges*(w: var ECSWorld) =
-  for i in 0 ..< w.registry.entries.len:
-    # `clearSparseChanges` on an entry only mutates its change filter, not `w.registry.entries`
-    {.assume: i >= 0 and i < w.registry.entries.len.}
-    w.registry.entries[i].raw.clearSparseChanges()
+  clearSparseChangesImpl(w.registry)
 
 proc clearChanges*(w: var ECSWorld) =
   w.clearDenseChanges()

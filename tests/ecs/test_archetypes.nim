@@ -90,7 +90,7 @@ test "warmupTransitions creates all edges":
   g.warmupTransitions([1.ComponentId], [2.ComponentId, 3.ComponentId, 4.ComponentId])
   let base = g.findArchetype([1.ComponentId])
 
-  for c in [2,3,4]:
+  for c in [2.ComponentId, 3.ComponentId, 4.ComponentId]:
     check g.getNode(base).hasEdge(c)
 
 test "graph contains all subsets":

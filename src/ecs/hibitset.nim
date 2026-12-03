@@ -221,7 +221,7 @@ template `or`*(a, b: var HiBitSet): HiBitSet =
   res.rebuildL1L2()
   res
 
-template `ori`*(a: var HiBitSet, b: var HiBitSet) =
+proc `ori`*(a: var HiBitSet, b: var HiBitSet) {.inline.} =
   ## In-place OR.
   let maxL0 = max(a.layer0.len, b.layer0.len)
   let maxL1 = (maxL0 + L0_BITS - 1) shr L0_SHIFT
@@ -231,10 +231,12 @@ template `ori`*(a: var HiBitSet, b: var HiBitSet) =
   a.layer2.setLen(maxL2)
   for i in 0..<maxL0:
     let bVal = if i < b.layer0.len: b.layer0[i] else: BitBlock(0)
+    # a.layer0 was resized to maxL0
+    {.assume: i >= 0 and i < a.layer0.len.}
     a.layer0[i] = a.layer0[i] or bVal
   a.rebuildL1L2()
 
-template `xor`*(a, b: var HiBitSet): HiBitSet =
+proc `xor`*(a, b: var HiBitSet): HiBitSet {.inline.} =
   ## Bitwise XOR — result capacity is max(a.len, b.len).
   var res = newHiBitSet()
   let maxL0 = max(a.layer0.len, b.layer0.len)
@@ -246,6 +248,8 @@ template `xor`*(a, b: var HiBitSet): HiBitSet =
   for i in 0..<maxL0:
     let aVal = if i < a.layer0.len: a.layer0[i] else: BitBlock(0)
     let bVal = if i < b.layer0.len: b.layer0[i] else: BitBlock(0)
+    # res.layer0 was resized to maxL0
+    {.assume: i >= 0 and i < res.layer0.len.}
     res.layer0[i] = aVal xor bVal
   res.rebuildL1L2()
   res
@@ -315,7 +319,7 @@ iterator items*(h: HiBitSet): int =
 
       l2Block = l2Block and (l2Block - 1)
 
-iterator blkIter*(h: HiBitSet): int =
+iterator blkIter*(h: HiBitSet): int {.ensures: result >= 0.} =
   ## Iterates over layer0 block indices that contain at least one set bit.
   for l2Idx in 0..<h.layer2.len:
     var l2Block = h.layer2[l2Idx]
@@ -328,6 +332,8 @@ iterator blkIter*(h: HiBitSet): int =
         while l1Block != 0:
           let l1Tz  = trailingZeroBits(l1Block)
           let l0Idx = (l1Idx shl L0_SHIFT) or l1Tz
+          # l2Idx >= 0, l1Idx >= 0, l1Tz in 0..63 => l0Idx >= 0
+          {.assume: l0Idx >= 0.}
           yield l0Idx
           l1Block = l1Block and (l1Block - 1)
 
