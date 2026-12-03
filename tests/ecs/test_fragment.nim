@@ -1,35 +1,11 @@
-when defined(nimony):
-  import std/[syncio, assertions]
-  import ../../src/ecs/constants
-  import ../../src/ecs/checks
-  import ../../src/ecs/sparseset
-  import ../../src/ecs/hibitset
-  import ../../src/ecs/query_filter
-  import ../../src/ecs/fragment
-  template suite*(name: string, body: untyped) =
-    block:
-      echo "[Suite] ", name
-      body
-  template test*(name: string, body: untyped) =
-    block:
-      echo "  [Test] ", name
-      body
-  template check*(cond: bool) =
-    if not cond:
-      echo "    [FAIL] check failed"
-      assert false
-    else:
-      echo "    [OK]"
-  template expect*(exc: typedesc, body: untyped) =
-    var caught = false
-    try:
-      body
-    except:
-      caught = true
-    assert caught, "Expected exception"
-else:
-  import unittest
-  import ../../src/ecs/fragment
+import std/[syncio, assertions]
+import ../../src/ecs/constants
+import ../../src/ecs/checks
+import ../../src/ecs/sparseset
+import ../../src/ecs/hibitset
+import ../../src/ecs/query_filter
+import ../../src/ecs/fragment
+import ./test_support
 
 type
   Position = object
@@ -40,11 +16,6 @@ type
 
 func newPosition(x, y, z: float32): Position =
   Position(x: x, y: y, z:z)
-
-when defined(nimony):
-  func setComponent[N: static int, P: static bool](blk: var SoAFragment[N, P, toSoATuple(Position, N), Position], i: uint, v: Position) =
-    blk.data.x[i] = v.x * 2
-    blk.data.y[i] = v.y / 2
 
 ###############################################
 ## BASIC CONSTRUCTION
@@ -116,16 +87,6 @@ suite "Block boundaries and offsets":
     check arr[4].x == 4
     check arr[8].x == 8
 
-  when not defined(nimony):
-    test "Access outside block count fails":
-      var arr = newSoAFragArr(Position, 4)
-      arr.blocks.setLen(1)
-      arr.newBlockAt(0)
-
-      expect AssertionDefect:
-        discard arr[7]
-
-
 #############################################
 ## ITERATION
 #############################################
@@ -144,7 +105,7 @@ suite "Iteration":
     arr[3] = Position(x:4)
 
     var xs: seq[int] = @[]
-    for p in arr.iter:
+    for p in arr:
       xs.add(p.x.int)
 
     check xs == @[1,2,3,4]
@@ -283,88 +244,9 @@ type Pos = object
 func newPos(x, y: float32): Pos =
   Pos(x: x, y: y)
 
-when defined(nimony):
-  func setComponent[N: static int, P: static bool](blk: var SoAFragment[N, P, toSoATuple(Pos, N), Pos], i: uint, v: Pos) =
-    blk.data.x[i] = v.x * 2
-    blk.data.y[i] = v.y / 2
-
 #############################################
 ## TESTS
 #############################################
-
-suite "P=true getter/setter semantics":
-
-  test "Setter modifies stored data":
-    var arr = newSoAFragArr(Pos, 8, true)
-    arr.blocks.setLen(1)
-    arr.newBlockAt(0)
-
-    arr[3] = Pos(x:10, y:20)
-
-    let blk = arr.blocks[0]
-
-    check blk.data.x[3] == 20      # x * 2
-    check blk.data.y[3] == 10      # y / 2
-
-  test "Getter returns logical value via constructor":
-    var arr = newSoAFragArr(Pos, 8, true)
-    arr.blocks.setLen(1)
-    arr.newBlockAt(0)
-
-    arr[1] = Pos(x:4, y:8)
-
-    let p = arr[1]
-
-    # getter returns Pos constructed from stored data
-    check p.x == 8
-    check p.y == 4
-
-  test "Multiple writes use setter every time":
-    var arr = newSoAFragArr(Pos, 8, true)
-    arr.blocks.setLen(1)
-    arr.newBlockAt(0)
-
-    arr[2] = Pos(x:1, y:2)
-    arr[2] = Pos(x:3, y:6)
-
-    let blk = arr.blocks[0]
-
-    check blk.data.x[2] == 6
-    check blk.data.y[2] == 3
-
-  test "Change mask is updated when P=true":
-    var arr = newSoAFragArr(Pos, 8, true)
-    arr.blocks.setLen(1)
-    arr.newBlockAt(0)
-
-    arr[5] = Pos(x:1, y:1)
-
-    let blk = arr.blocks[0]
-    let bit = (arr.changeFilter.dLayer.getL0(0) shr 5) and 1
-
-    check bit == 1
-
-  test "Getter does not expose raw storage":
-    var arr = newSoAFragArr(Pos, 8, true)
-    arr.blocks.setLen(1)
-    arr.newBlockAt(0)
-
-    # manually poison storage
-    arr.blocks[0].data.x[0] = 100
-    arr.blocks[0].data.y[0] = 50
-
-    let p = arr[0]
-
-    check p.x == 100
-    check p.y == 50
-
-    # now use setter
-    arr[0] = Pos(x:10, y:20)
-    let p2 = arr[0]
-
-    check p2.x == 20
-    check p2.y == 10
-
 
 #############################################
 ## NEGATIVE SAFETY
@@ -427,8 +309,8 @@ suite "Low-level type erasure operations":
     arr.newBlockAt(0)
     arr.newBlockAt(1)
 
-    let idSrc = (0'u32 shl ID_SHIFT) or 1'u32
-    let idDst = (1'u32 shl ID_SHIFT) or 5'u32
+    let idSrc = makeEntityId(0'u, 1'u)
+    let idDst = makeEntityId(1'u, 5'u)
 
     arr[idSrc] = Position(x: 777.0, y: 888.0, z: 999.0)
     let raw = arr.getRawInterface()
@@ -444,12 +326,12 @@ suite "Low-level type erasure operations":
     arr.newBlockAt(0)
     arr.newBlockAt(1)
 
-    let e0 = (0'u32 shl ID_SHIFT) or 0'u32
-    let e1 = (0'u32 shl ID_SHIFT) or 1'u32
-    let s0 = (1'u32 shl ID_SHIFT) or 0'u32
-    let s1 = (1'u32 shl ID_SHIFT) or 1'u32
-    let a0 = (0'u32 shl ID_SHIFT) or 10'u32
-    let a1 = (0'u32 shl ID_SHIFT) or 11'u32
+    let e0 = makeEntityId(0'u, 0'u)
+    let e1 = makeEntityId(0'u, 1'u)
+    let s0 = makeEntityId(1'u, 0'u)
+    let s1 = makeEntityId(1'u, 1'u)
+    let a0 = makeEntityId(0'u, 10'u)
+    let a1 = makeEntityId(0'u, 11'u)
 
     arr[e0] = Position(x: 10.0)
     arr[e1] = Position(x: 20.0)

@@ -754,7 +754,7 @@ func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: v
   f.blocks[blk][idx] = v
 
 func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],
-    i: uint): var B =
+    i: uint): B =
   ## Read a value using a packed (block,index) ID.
   let (blk, idx) = getFragmentMeta[N](i)
 
