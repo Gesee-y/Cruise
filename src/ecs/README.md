@@ -70,7 +70,7 @@ Querying consists of intersecting the hibitsets of the requested components. Ite
 
 ## Features
 
-* **Extremely fast**: Performance is one of the main aspects of any ECS, and Cruise takes this seriously. Using an SoA + Fragment Vector layout, it enables extremely fast dense iterations and efficient sparse iterations. Cruise is one of the fastest ECS in nim, check those [benchmarks](https://githubcom/Gesee-y/nim-ecs-benchmarks) for more.
+* **Extremely fast**: Performance is one of the main aspects of any ECS, and Cruise takes this seriously. Using an SoA + Fragment Vector layout, it enables extremely fast dense iterations and efficient sparse iterations.
 
 * **Entirely dynamic**: No magic macro, just raw low level code. Cruise ECS avoids vtable through raw byte manipulation. You can make as many world as you want, register components if you want, and easily serialize them.
 
