@@ -33,9 +33,6 @@ type
 
 proc newTimer[T](r:T):Timer[T] = Timer[T]() 
 proc newPosition(x,y:float32):Position = Position() 
-proc setComponent[T](blk: ptr T, i:uint, v:Position) =
-  blk.data.x[i] = v.x*2
-  blk.data.y[i] = v.y/2
 
 # =========================
 # World setup
@@ -67,7 +64,7 @@ proc runDenseBenchmarks() =
   # Create single sparse entity
   # ------------------------------
   suite.add benchmarkWithSetup(
-    "create entity",
+    "create entity with component objects",
     SAMPLE,
     WARMUP,
     (
@@ -87,25 +84,45 @@ proc runDenseBenchmarks() =
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "create entity typed",
+    "create entity with components id",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var node = w.archGraph.findArchetype([0, 1])
-      var ents:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]]
+      var node = [0.ComponentId, 1.ComponentId]
+      var ents:seq[DenseHandle]
       for i in 0..<ENTITY_COUNT:
-        ents.add w.createTEntity(Position, Velocity)
+        ents.add w.createEntity(node)
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
       for i in 0..<ENTITY_COUNT:
-        discard w.createTEntity(Position, Velocity)
+        discard w.createEntity(node)
     )
   )
   showDetailed(suite.benchmarks[^1])
 
+  suite.add benchmarkWithSetup(
+    "create entity with archetype",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var node = w.archGraph.findArchetype([0, 1])
+      var ents:seq[DenseHandle]
+      for i in 0..<ENTITY_COUNT:
+        ents.add w.createEntity(node)
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (
+      for i in 0..<ENTITY_COUNT:
+        discard w.createEntity(node)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
+#[
   suite.add benchmarkWithSetup(
     "create entity batch",
     SAMPLE,
@@ -419,5 +436,5 @@ proc runDenseBenchmarks() =
   showDetailed(suite.benchmarks[^1])
   suite.showSummary()
 #  suite.saveSummary("cr_dense")
-
+]#
 runDenseBenchmarks()

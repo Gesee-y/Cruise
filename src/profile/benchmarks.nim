@@ -2,7 +2,7 @@
 ######################################################## CRUISE PROFILER ###############################################################
 ########################################################################################################################################
 
-import times, math, algorithm, strutils, tables, unicode, std/monotimes
+import std/[times, math, algorithm, strutils, tables, unicode, syncio, monotimes]
 
 type
   Parameters* = object
@@ -69,14 +69,14 @@ proc prettyTime*(t: float): string =
   result = v.formatFloat(ffDecimal, 2) & " " & suffix
 
 proc prettyMem*(m: float): string =
-  if m < 0:
+  if m < 0.0:
     return "Neg B"
-  elif m < 1024:
+  elif m < 1024.0:
     return m.formatFloat(ffDecimal, 2) & " B "
-  elif m < 1024 * 1024:
+  elif m < 1024.0 * 1024.0:
     return (m / 1024).formatFloat(ffDecimal, 2) & " KB"
   else:
-    return (m / (1024 * 1024)).formatFloat(ffDecimal, 2) & " MB"
+    return (m / (1024 * 1024).float).formatFloat(ffDecimal, 2) & " MB"
 
 proc prettyPercent*(p: float): string =
   let sign = if p >= 0: "+" else: ""
@@ -84,6 +84,7 @@ proc prettyPercent*(p: float): string =
 
 
 proc calculateStatistics*(values: seq[float]): Statistics =
+  result = default(Statistics)
   if values.len == 0:
     return
   
@@ -196,6 +197,7 @@ proc notNaN(v:float):float =
   return v
 
 proc compare*(baseline, candidate: Benchmark): Comparison =
+  result = default(Comparison)
   result.baseline = baseline.name
   result.candidate = candidate.name
   
@@ -339,6 +341,7 @@ template benchmarkWithSetup*(benchmarkName: string, sample, warm,
   bench
 
 proc initSuite*(name: string): BenchmarkSuite =
+  result = BenchmarkSuite()
   result.name = name
   result.benchmarks = @[]
 
@@ -352,9 +355,9 @@ proc showSummary*(suite: BenchmarkSuite) =
   echo "╠═", "═".repeat(60), "═╣"
 
   for bench in suite.benchmarks:
-    let timeStr = prettyTime(bench.timeStats.median).alignLeft(12)
-    let memStr = prettyMem(bench.memStats.median).alignLeft(12)
-    let nameStr = bench.name.alignLeft(30)
+    let timeStr = strutils.alignLeft(prettyTime(bench.timeStats.median), 12)
+    let memStr = strutils.alignLeft(prettyMem(bench.memStats.median), 12)
+    let nameStr = strutils.alignLeft(bench.name, 30)
     echo "║ ", nameStr, " │ ", timeStr, " │ ", memStr, " ║"
 
   echo "╚═", "═".repeat(60), "═╝"
