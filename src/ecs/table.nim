@@ -137,8 +137,8 @@ proc unsafeGetResource*[T](w: ECSWorld): T =
 iterator items(r: Range): int {.requires: r.e < high(int).} =
   for i in r.s..r.e:
     yield i
-proc isEmpty(t:TableRange):bool = t.r.s == t.r.e
-proc isFull(t:TableRange):bool = t.r.e - t.r.s == DEFAULT_BLK_SIZE
+func isEmpty(t:TableRange):bool {.inline.} = t.r.s == t.r.e
+func isFull(t:TableRange):bool {.inline.} = t.r.e - t.r.s == DEFAULT_BLK_SIZE
 
 template getDHandle*(w: ECSWorld, i:untyped): DenseHandle =
   ## Return an handle for entity id `i`

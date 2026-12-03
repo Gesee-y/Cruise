@@ -2,7 +2,7 @@
 # ##################################################### DENSE ECS LOGICS ############################################################## #
 # ##################################################################################################################################### #
 
-func denseNodeAt(nodes: seq[ArchetypeNode], idx: int): ArchetypeNode {.inline.} =
+func denseNodeAt(nodes: seq[ArchetypeNode], idx: int): var ArchetypeNode {.inline.} =
   # ArchetypeId is assumed valid within archGraph.nodes
   {.assume: idx >= 0 and idx < nodes.len.}
   nodes[idx]
@@ -11,6 +11,11 @@ func denseSetPartition(nodes: var seq[ArchetypeNode], idx: int, p: TablePartitio
   # ArchetypeId is assumed valid within archGraph.nodes
   {.assume: idx >= 0 and idx < nodes.len.}
   nodes[idx].partition = p
+
+func denseZone(zones: var seq[TableRange], idx: int): var TableRange {.inline.} =
+  # fill_index is maintained within partition.zones bounds
+  {.assume: idx >= 0 and idx < zones.len.}
+  zones[idx]
 
 func denseZonePtr(zones: var seq[TableRange], idx: int): ptr TableRange {.inline.} =
   # fill_index is maintained within partition.zones bounds
@@ -27,7 +32,7 @@ func denseSetRes(res: var seq[(uint, Range)], c: int, v: (uint, Range)) {.inline
   {.assume: c >= 0 and c < res.len.}
   res[c] = v
 
-func denseEntryAt(entries: seq[ComponentEntry], id: int): ComponentEntry {.inline.} =
+func denseEntryAt(entries: seq[ComponentEntry], id: int): var ComponentEntry {.inline.} =
   # ComponentId in partition/archetype is assumed registered
   {.assume: id >= 0 and id < entries.len.}
   entries[id]
@@ -56,12 +61,12 @@ func denseSetEntityId(entities: var seq[Entity], idx: int, id: EntityId) {.inlin
 # If none exists, a new partition is created and attached to the archetype node.
 proc createPartition(table: var ECSWorld, arch: ArchetypeId): TablePartition =
   let archIdx = arch.int
-  let node = denseNodeAt(table.archGraph.nodes, archIdx)
+  template node: untyped = denseNodeAt(table.archGraph.nodes, archIdx)
   var part = node.partition
   if part == nil:
     result = TablePartition()
     result.components = @[]
-    for cid in node.componentIds:
+    for cid in uncheckedBorrow(node).componentIds:
       result.components.add(cid.int)
     denseSetPartition(table.archGraph.nodes, archIdx, result)
   else:
@@ -131,7 +136,7 @@ proc allocateEntities(
   let archIdx = archNode.int
   result = newSeq[(uint, Range)](n div DEFAULT_BLK_SIZE + 1)
   # First allocation for this archetype
-  let node = denseNodeAt(table.archGraph.nodes, archIdx)
+  template node: untyped = denseNodeAt(table.archGraph.nodes, archIdx)
   if node.partition == nil:
     var partition = createPartition(table, archNode)
     allocateNewBlocks(table, n, result, 0, partition)
@@ -144,7 +149,7 @@ proc allocateEntities(
 
       # Fill existing blocks
       while m > 0 and partition.fill_index < partition.zones.len:
-        let z = denseZonePtr(partition.zones, partition.fill_index)
+        template z: untyped = denseZone(partition.zones, partition.fill_index)
         let id = z.block_idx
         let e = z.r.e
         let r = min(e + m, DEFAULT_BLK_SIZE)
@@ -182,18 +187,17 @@ proc allocateEntity(
         {.assume: blk >= 0.}
         denseEntryAt(table.registry.entries, id).raw.newBlockAt(blk)
 
-    let nz = denseZonePtr(partition.zones, fill_index)
-    nz.block_idx = table.blockCount
+    denseZone(partition.zones, fill_index).block_idx = table.blockCount
     table.blockCount += 1
     table.handles.setLen((table.blockCount + 1) * DEFAULT_BLK_SIZE)
 
-  var zone = denseZonePtr(partition.zones, fill_index)
+  template zone: untyped = denseZone(partition.zones, fill_index)
   let id = zone.block_idx
   let e = zone.r.e
 
   zone.r.e += 1
 
-  if isFull(zone[]):
+  if isFull(zone):
     partition.fill_index += 1
 
   (id.uint, e)
@@ -214,13 +218,13 @@ proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): EntityId =
   if partition == nil:
     return 
 
-  if partition.zones.len <= partition.fill_index or isEmpty(denseZonePtr(partition.zones, partition.fill_index)[]):
+  if partition.zones.len <= partition.fill_index or isEmpty(denseZone(partition.zones, partition.fill_index)):
     check(partition.fill_index > 0,
       "deleteRow: fill_index would underflow (currently 0) for archetype " & $arch &
       ". The partition is empty — possible double-delete or entity count corruption.")
     partition.fill_index -= 1
 
-  let zone = denseZonePtr(partition.zones, partition.fill_index)
+  template zone: untyped = denseZone(partition.zones, partition.fill_index)
   check(zone.r.e > 0,
     "deleteRow: active zone is empty (r.e=0) for archetype " & $arch &
     " at fill_index=" & $partition.fill_index &
@@ -236,8 +240,7 @@ proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): EntityId =
     for ci in 0 ..< comps.len:
       let id = comps[ci]
       if id < table.registry.entries.len:
-        let entry = denseEntryAt(table.registry.entries, id)
-        entry.raw.overrideVals(i, lid)
+        denseEntryAt(table.registry.entries, id).raw.overrideVals(i, lid)
 
   zone.r.e -= 1
   result = lid
@@ -290,11 +293,10 @@ template changePartition(
 
     for id in uncheckedBorrow(newPartition).components:
       if id < table.registry.entries.len:
-        let entry = denseEntryAt(table.registry.entries, id)
         let blk = table.blockCount
         # blockCount is monotonically non-negative
         {.assume: blk >= 0.}
-        entry.raw.newBlockAt(blk)
+        denseEntryAt(table.registry.entries, id).raw.newBlockAt(blk)
 
     table.blockCount += 1
     table.handles.setLen((table.blockCount) * DEFAULT_BLK_SIZE)
@@ -315,28 +317,24 @@ template changePartition(
     # Fast Path: New archetype contains all old components (e.g. addComponent)
     for id in oldNode.componentIds:
       if id < table.registry.entries.len:
-        let entry = denseEntryAt(table.registry.entries, id.int)
-        entry.raw.overrideVals(destBase, i)
+        denseEntryAt(table.registry.entries, id.int).raw.overrideVals(destBase, i)
   elif intersection == newMask:
     # Fast Path: Old archetype contains all new components (e.g. removeComponent)
     for id in newNode.componentIds:
       if id < table.registry.entries.len:
-        let entry = denseEntryAt(table.registry.entries, id.int)
-        entry.raw.overrideVals(destBase, i)
+        denseEntryAt(table.registry.entries, id.int).raw.overrideVals(destBase, i)
   else:
     # Slow Path: Partial intersection (unlikely for direct edges)
     for id in oldNode.componentIds:
       if id < table.registry.entries.len:
         if newMask.hasComponent(id):
-          let entry = denseEntryAt(table.registry.entries, id.int)
-          entry.raw.overrideVals(destBase, i)
+          denseEntryAt(table.registry.entries, id.int).raw.overrideVals(destBase, i)
 
   # Fix swap-remove in source partition
   if i.slotIndex.int != last:
     for id in oldNode.componentIds:
       if id < table.registry.entries.len:
-        let entry = denseEntryAt(table.registry.entries, id.int)
-        entry.raw.overrideVals(
+        denseEntryAt(table.registry.entries, id.int).raw.overrideVals(
           i,
           makeEntityId(blast, last)
         )
@@ -413,11 +411,10 @@ template changePartition(
 
       for id in uncheckedBorrow(newPartition).components:
         if id < table.registry.entries.len:
-          let entry = denseEntryAt(table.registry.entries, id)
           let blk = table.blockCount
           # blockCount is monotonically non-negative
           {.assume: blk >= 0.}
-          entry.raw.newBlockAt(blk)
+          denseEntryAt(table.registry.entries, id).raw.newBlockAt(blk)
 
       table.blockCount += 1
       table.handles.setLen((table.blockCount + 1) * DEFAULT_BLK_SIZE)
@@ -474,7 +471,6 @@ template changePartition(
 
   for id in commonComponents:
     if id < table.registry.entries.len:
-      let entry = denseEntryAt(table.registry.entries, id)
-      entry.raw.overrideValsBatch(eids, toSwap, toAdd)
+      denseEntryAt(table.registry.entries, id.int).raw.overrideValsBatch(eids, toSwap, toAdd)
 
   (eids, toSwap, toAdd)

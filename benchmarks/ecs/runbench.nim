@@ -31,7 +31,7 @@ type
   Timer[T] = object
     remaining:T
 
-proc newTimer[T](r:T):Timer[T] = Timer[T]() 
+proc newTimer[T: HasDefault](r:T):Timer[T] = Timer[T]() 
 proc newPosition(x,y:float32):Position = Position() 
 
 # =========================
@@ -70,15 +70,15 @@ proc runDenseBenchmarks() =
     (
       var w = setupWorldNoEnt()
       var node = w.archGraph.findArchetype([0, 1])
-      var ents:seq[DenseHandle]
+      var ents:seq[DenseHandle] = @[]
       for i in 0..<ENTITY_COUNT:
-        ents.add w.createEntity(Position, Velocity)
+        ents.add w.createDenseEntity((Position(), Velocity()))
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
       for i in 0..<ENTITY_COUNT:
-        discard w.createEntity(Position, Velocity)
+        discard w.createDenseEntity((Position(), Velocity()))
     )
   )
   showDetailed(suite.benchmarks[^1])
@@ -90,15 +90,15 @@ proc runDenseBenchmarks() =
     (
       var w = setupWorldNoEnt()
       var node = [0.ComponentId, 1.ComponentId]
-      var ents:seq[DenseHandle]
+      var ents:seq[DenseHandle] = @[]
       for i in 0..<ENTITY_COUNT:
-        ents.add w.createEntity(node)
+        ents.add w.createDenseEntity(node)
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
       for i in 0..<ENTITY_COUNT:
-        discard w.createEntity(node)
+        discard w.createDenseEntity(node)
     )
   )
   showDetailed(suite.benchmarks[^1])
@@ -110,47 +110,65 @@ proc runDenseBenchmarks() =
     (
       var w = setupWorldNoEnt()
       var node = w.archGraph.findArchetype([0, 1])
-      var ents:seq[DenseHandle]
+      var ents:seq[DenseHandle] = @[]
       for i in 0..<ENTITY_COUNT:
-        ents.add w.createEntity(node)
+        ents.add w.createDenseEntity(node)
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
       for i in 0..<ENTITY_COUNT:
-        discard w.createEntity(node)
+        discard w.createDenseEntity(node)
     )
   )
   showDetailed(suite.benchmarks[^1])
-#[
+
   suite.add benchmarkWithSetup(
     "create entity batch",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
-      discard w.createEntities(ENTITY_COUNT, Position, Velocity)
+      discard w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
     )
   )
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "create entity typed batch",
+    "create entity batch with components id",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[TDHandle[maskOf(Position, Velocity)]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
+      var node = [0.ComponentId, 1.ComponentId]
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, node)
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
-      discard w.createTEntities(ENTITY_COUNT, Position, Velocity)
+      discard w.createDenseEntities(ENTITY_COUNT, node)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "create entity batch with archetype",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var node = w.archGraph.findArchetype([0, 1])
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, node)
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (
+      discard w.createDenseEntities(ENTITY_COUNT, node)
     )
   )
   showDetailed(suite.benchmarks[^1])
@@ -160,11 +178,11 @@ proc runDenseBenchmarks() =
   # ------------------------------
   suite.add benchmarkWithSetup(
     "delete entity",
-    Sample,
-    Warmup,
+    SAMPLE,
+    WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
     )
     ,
     for e in ents.mitems:
@@ -172,19 +190,7 @@ proc runDenseBenchmarks() =
   )
   showDetailed(suite.benchmarks[^1])
 
-  suite.add benchmarkWithSetup(
-    "delete entity typed",
-    Sample,
-    Warmup,
-    (
-      var w = setupWorldNoEnt()
-      var ents:seq[TDHandle[maskOf(Position, Velocity)]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
-    ),
-    for e in ents.mitems:
-      w.deleteEntity(e)
-  )
-  showDetailed(suite.benchmarks[^1])
-
+#[
   suite.add benchmarkWithSetup(
     "query creation",
     SAMPLE,

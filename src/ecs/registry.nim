@@ -13,7 +13,7 @@ type
   ComponentBox*[N: static int, P: static bool, B: object, T, S: AllFragment[B]] = ref object of RootObj
     frag*: FragmentArray[N, P, B, T, S]
 
-  ComponentEntry* = ref object
+  ComponentEntry* = object
     ## Type-erased component pool entry backed by byte-level RawFragmentInterface.
     ## Holds zero function pointers; lifetime is managed automatically via `owner`.
     owner*: RootRef

@@ -73,6 +73,7 @@ proc growPayload*(seqVar: pointer; stride: int; minCap: int) {.requires: stride 
 
   let headerSize = sizeof(int)
   let newPayload = alloc0(headerSize + newCap * stride)
+  assert newPayload != nil, "Failed to grow payload"
   if newPayload != nil:
     payloadCapPtr(newPayload)[] = newCap
 
@@ -256,7 +257,7 @@ proc toVSeq*[T: HasDefault](s: seq[T]): VSeq[T] {.ensures: s.len == result.len.}
 
 converter toOpenArray*[T](s {.byref.}: VSeq[T]): openArray[T] {.inline, establishesBorrow.} =
   result = openArray[T]()
-  let data = [cast[int](addr s[0]), s.len]
+  let data = [cast[int](addr s.payload.data), s.len]
   copyMem(addr result, addr data, sizeof(addr s) + sizeof(int))
 
 proc clear*[T: HasDefault](s: var VSeq[T]) = 
@@ -274,7 +275,7 @@ iterator pairs*[T](s: VSeq[T]): (int, T) =
   for i in 0..<s.len:
     yield (i, s[i])
 
-iterator mpairs*[T](s: var VSeq[T]): (int, T) =
+iterator mpairs*[T](s: var VSeq[T]): (int, var T) =
   for i in 0..<s.len:
     yield (i, s[i])
   

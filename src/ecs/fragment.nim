@@ -752,6 +752,7 @@ func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: Fr
   check(f.blocks.contains(blk), "Invalid access. " & $blk &
       "is out of bound. The component only has " & $(f.blocks.len) & "blocks")
   # Caller accesses a live EntityId whose block was allocated in `f.blocks` and slot < N
+  # Also it's checked at runtime just to be sure
   {.assume: blk >= 0 and blk < f.blocks.sparseLen and idx >= 0 and idx < N.}
   f.blocks[blk][idx]
 
