@@ -78,7 +78,7 @@ Querying consists of intersecting the hibitsets of the requested components. Ite
 
 * **Minimal debug and release cost**: Since most bounds are proven at compile times, your debug code would be way faster than Nim 2 equivalent or any other language's debug mode
 
-* **Cross-languages**: Compile the ECS to C, C++ or even JS to integrate it in your project (even if it's a web engine)
+* **Cross-languages**: Compile the ECS to C, WASM or even JS to integrate it in your project (even if it's a web engine)
 
 * **Choose your layout**: Cruise ECS allows you to use dense or sparse entities as you wish, or even transition entities between them:
 
