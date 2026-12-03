@@ -276,16 +276,22 @@ template get*[T: object](world: ECSWorld, t: typedesc[T], i: untyped): untyped =
   let f = getValue[T, false](world.registry.entries[id])
   f[i]
 
+template setImpl*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T): untyped =
+  let id = toComponentId(world.registry, T)
+  let entries = world.registry.entries
+  # `toComponentId` guarantees `id` is a valid index in `world.registry.entries`
+  {.assume: id >= 0 and id < entries.len.}
+  var f = getValue[T, P](entries[id])
+  f[i] = v
+
 template set*[T: object, P: static bool](world: var ECSWorld, i: untyped, v: T): untyped =
   ## For handles that possess a reference to the world
   ## You can use this to set one of ther components
   ## `P` enable change tracking if true
-  let id = toComponentId(world.registry, T)
-  var f = getValue[T, P](world.registry.entries[id])
-  f[i] = v
+  setImpl[T, P](world, i, v)
 
 template set*[T: object](world: var ECSWorld, i: untyped, v: T): untyped =
-  set[T, false](world, i, v)
+  setImpl[T, false](world, i, v)
 
 include "dense.nim"
 include "sparse.nim"

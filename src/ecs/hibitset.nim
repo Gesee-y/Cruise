@@ -344,6 +344,10 @@ proc card*(h: HiBitSet): int =
   result = 0
   for blk in h.layer0: result += popcount(blk)
 
+proc isEmpty*(h: HiBitSet): bool =
+  ## Returns true when no bits are set.
+  h.card == 0
+
 proc `$`*(h: HiBitSet): string =
   result = "HiBitSet["
   var first = true

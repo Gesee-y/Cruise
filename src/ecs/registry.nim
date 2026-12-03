@@ -50,13 +50,12 @@ proc registerComponent*[T: object and HasDefault, P: static bool, L: AllFragment
   block:
     let key = $T
     if key in registry.cmap:
-      registry.cmap[key]
+      registry.cmap.getOrDefault(key, -1)
     else:
       let id = registry.entries.len
       let maxComp = MAX_COMPONENT_LAYER * UINT_BITS
       check(id < maxComp, "Failed to add " & key & ". Can't have more than " & $maxComp & " components.")
       registry.cmap[key] = id
-      registry.entries.setLen(id + 1)
 
       when L is VecFragment:
         let box = ComponentBox[DEFAULT_BLK_SIZE, P, T,
@@ -64,22 +63,30 @@ proc registerComponent*[T: object and HasDefault, P: static bool, L: AllFragment
           VecFragment[UINT_BITS, P, T]](
           frag: newVecFragArr[DEFAULT_BLK_SIZE, P, T]()
         )
-        registry.entries[id] = ComponentEntry(
+        registry.entries.add(ComponentEntry(
           owner: cast[RootRef](box), raw: box.frag.getRawInterface(), isVec: true,
           hasTracking: P
-        )
+        ))
       else:
         let box = ComponentBox[DEFAULT_BLK_SIZE, P, T,
           SoAFragment[DEFAULT_BLK_SIZE, P, T],
           SoAFragment[SPARSE_BLOCK_SIZE, P, T]](
           frag: newSoAFragArr[T, DEFAULT_BLK_SIZE, P]()
         )
-        registry.entries[id] = ComponentEntry(
+        registry.entries.add(ComponentEntry(
           owner: cast[RootRef](box), raw: box.frag.getRawInterface(), isVec: false,
           hasTracking: P
-        )
+        ))
       
       id
+
+template registerComponent*(
+    registry: var ComponentRegistry, t: typedesc,
+    P: static bool = false, layout: untyped = SoAFragment): untyped {.untyped.} =
+  when layout is VecFragment:
+    registerComponent[t, P, VecFragment[DEFAULT_BLK_SIZE, P, t]](registry)
+  else:
+    registerComponent[t, P, SoAFragment[DEFAULT_BLK_SIZE, P, t]](registry)
 
 when IS_NIM3:
   proc toComponentId*[T: object](registry: ComponentRegistry,

@@ -70,26 +70,30 @@ func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
   # Either index < s.sparse.len initially or setLen(index + 1) just resized s.sparse to index + 1
   {.assume: index < s.sparse.len.}
   if s.sparse[index] == 0:
-    var id = s.dense.len + 1
-    if s.free.len > 0: 
+    var id: int
+    if s.free.len > 0:
       id = s.free.pop()
-      # Except the user explicitly tempered with the integrity of the sparse set
-      {.assume: id > 0.}
+      # `free` only stores 1-based slot IDs pushed by `unset`, so `1 <= id <= s.dense.len`
+      {.assume: id > 0 and id - 1 < s.dense.len and id - 1 < s.denseIds.len.}
+      s.dense[id - 1] = value
+      s.denseIds[id - 1] = uint16(index)
+    else:
+      id = s.dense.len + 1
+      s.dense.add(value)
+      s.denseIds.add(uint16(index))
 
-    s.dense.add(value)
-    s.denseIds.add(uint16(index))
     s.actives.incl(uint16(index))
-    # s.dense.add does not shrink s.sparse, so index < s.sparse.len still holds
+    # s.dense/denseIds operations do not shrink s.sparse, so index < s.sparse.len still holds
     {.assume: index < s.sparse.len.}
     s.sparse[index] = id
   else:
     s.dense[s.denseIndexOf(index)] = value
 
-template len*[T](s: CSparseSet[T]): int = s.dense.len
+template len*[T](s: CSparseSet[T]): int = s.dense.len - s.free.len
 
 func unset*[T: HasDefault](s: var CSparseSet[T], index: int) =
   if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
-    let id = s.denseIndexOf(index)
+    let id = s.sparse[index]
     s.sparse[index] = 0
     s.actives.excl(uint16(index))
     s.free.add(id)
@@ -118,6 +122,7 @@ func clear*[T: HasDefault](s: var CSparseSet[T]) =
   s.dense.setLen(0)
   s.denseIds.setLen(0)
   s.sparse.setLen(0)
+  s.free.setLen(0)
   s.actives = {}
 
 # ############################################################################################################################## #

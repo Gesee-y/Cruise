@@ -7,9 +7,8 @@ type Position = object
 suite "Entity module":
   test "entity IDs index a fragment directly":
     var values = newSoAFragArr(Position, 8)
-    values.blocks.setLen(1)
     values.newBlockAt(0)
-    let entity = Entity(id: 3, archetypeId: 2)
+    let entity = Entity(id: 3.EntityId, archetypeId: 2.ArchetypeId)
     values[entity] = Position(x: 10, y: 20)
 
     check values[entity].x == 10

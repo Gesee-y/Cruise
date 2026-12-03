@@ -122,15 +122,13 @@ template vecCastTo*(obj: pointer, Ty: typedesc, N: static[int] = DEFAULT_BLK_SIZ
     P: static[bool] = false): untyped {.untyped, requires: N > 0.} =
   cast[FragmentArray[N, P, Ty, VecFragment[N, P, Ty], VecFragment[UINT_BITS, P, Ty]]](obj)
 
-proc newSoAFragArr*[T: object, N: static int, P: static bool](): untyped {.requires: N > 0.} =
-
+template newSoAFragArr*[T: object, N: static int, P: static bool](): untyped {.untyped, requires: N > 0.} =
   var f: FragmentArray[N, P, T,
     SoAFragment[N, P, T],
     SoAFragment[SPARSE_BLOCK_SIZE, P, T]]
   f = initFragArr[N, P, T,
     SoAFragment[N, P, T],
     SoAFragment[SPARSE_BLOCK_SIZE, P, T]]()
-
   f
 
 template newSoAFragArr*[T: object](ty: typedesc[T], N: static[int] = DEFAULT_BLK_SIZE,
@@ -718,30 +716,20 @@ proc deactivateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFra
     if f.sparseMask.hasL0(bid) and f.sparseMask.getL0(bid) == 0'u.BitBlock:
       f.freeSparseBlock(bid)
 
-func `[]=`*[N: static int, P: static bool, B: object](blk: var SoAFragment[N, P, B], i: int, v: B) =
+func `[]=`*[N: static int, P: static bool, B: object](blk: var SoAFragment[N, P, B], i: int, v: B) {.requires: i < N.} =
   ## Write a value into a fragment slot.
-  check(i.int < N, "Invalid access. " & $(i.int) &
-      "is out of bound for block of size " & $N)
   toObjectMod(B, blk.data, i.uint, v)
 
-func `[]`*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B], i: int): var B =
+func `[]`*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B], i: int): B {.requires: i < N.} =
   ## Read a value from a fragment slot.
-  check(i.int < N, "Invalid access. " & $(i.int) &
-      "is out of bound for block of size " & $N)
-
   toObject(B, blk.data, i.uint)
 
-func `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: int, v: B) =
+func `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: int, v: B) {.requires: i < N.} =
   ## Write a value into a fragment slot.
-  check(i.int < N, "Invalid access. " & $(i.int) &
-      "is out of bound for block of size " & $N)
   blk.data[i] = v
 
-func `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: int): var B =
+func `[]`*[N: static int, P: static bool, B: object](blk: VecFragment[N, P,B], i: int): B {.requires: i < N.} =
   ## Read a value from a fragment slot.
-  check(i.int < N, "Invalid access. " & $(i.int) &
-      "is out of bound for block of size " & $N)
-
   blk.data[i]
 
 func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],
@@ -752,6 +740,7 @@ func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: Fr
 
   check(f.blocks.contains(blk), "Invalid access. " & $blk &
       "is out of bound. The component only has " & $(f.blocks.len) & "blocks")
+  
   f.blocks[blk][idx]
 
 func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: EntityId, v: B) =
@@ -765,7 +754,7 @@ func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: v
   f.blocks[blk][idx] = v
 
 func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],
-    i: uint): B =
+    i: uint): var B =
   ## Read a value using a packed (block,index) ID.
   let (blk, idx) = getFragmentMeta[N](i)
 
