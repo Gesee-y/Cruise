@@ -33,25 +33,35 @@ func getEntityId*(entities: seq[Entity], idx: uint32): EntityId {.inline.} =
   {.assume: idx.int >= 0 and idx.int < entities.len.}
   entities[idx.int].id
 
-template obj*(d: DenseHandle): ptr Entity = getEntityPtr(d.world.entities, d.widx)
+func obj*(d: DenseHandle): ptr Entity = 
+  {.cast(noSideEffect).}:
+    return getEntityPtr(d.world.entities, d.widx)
 
-template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d: DenseHandle):untyped = 
+func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d: DenseHandle): B = 
   ## Retrieves component data from a `FragmentArray` using a raw `Entity`.
   f[d.id]
 
-template `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f:var FragmentArray[N,P,B,T,S], d: DenseHandle, v:B) = 
+func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f:var FragmentArray[N,P,B,T,S], d: DenseHandle, v:B) = 
   ## Sets component data in a `FragmentArray` for a raw `Entity`.
   f[d.id] = v
 
-template `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d:SparseHandle):untyped = 
+func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d:SparseHandle):untyped = 
   ## Retrieves component data from a `FragmentArray` using a `SparseHandle`.
   ## Sparse storage maps an Entity ID to a component value.  
-  f.sparse[d.id.blockId.int][d.id.slotIndex.int]
+  let bid = d.id.blockId.int
+  let i = d.id.slotIndex.int
 
-proc `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N,P,B,T,S], d:SparseHandle, v:B) = 
+  {.assume: bid >= 0 and bid < f.sparse.sparse.len and i < UINT_BITS.}
+  f.sparse[bid][i]
+
+func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N,P,B,T,S], d:SparseHandle, v:B) = 
   ## Sets component data in a `FragmentArray` for a `SparseHandle`.
   when P: setChangedSparse(f, d.id.toSparseIdx)
-  f.sparse[d.id.blockId.int][d.id.slotIndex.int] = v
+  let bid = d.id.blockId.int
+  let i = d.id.slotIndex.int
+
+  {.assume: bid >= 0 and bid < f.sparse.sparse.len and i < UINT_BITS.}
+  f.sparse[bid][i] = v
 
 template `==`*(d1,d2:DenseHandle):bool = 
   ## Equality operator for `DenseHandle`.
@@ -66,5 +76,5 @@ template `==`*(d1,d2:SparseHandle):bool =
   ## Checks if the sparse IDs and generation counters match.
   (d1.id == d2.id) and (d1.gen == d2.gen)
 
-proc wid*(d:DenseHandle): uint32 = d.widx
-template id*(d:DenseHandle): EntityId = getEntityId(d.world.entities, d.widx)
+func wid*(d:DenseHandle): uint32 = d.widx
+func id*(d:DenseHandle): EntityId = getEntityId(d.world.entities, d.widx)

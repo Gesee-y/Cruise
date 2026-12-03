@@ -142,11 +142,15 @@ template ticks*[N: static int, P: static bool, B: object](b: SoAFragment[N, P, B
 template ticks*[N: static int, P: static bool, B: object](b: VecFragment[N, P, B]): var array[N, uint64] = b.ticks
 
 func setFragmentTick*[N: static int, P: static bool, B: object](
-    b: var SoAFragment[N, P, B], i: int, tick: uint64) {.requires: i >= 0 and i < b.ticks.len.} =
+    b: var SoAFragment[N, P, B], i: int, tick: uint64) =
+  # Caller has no way to check this, so it must ensure this assumption hold
+  {.assume: i >= 0 and i < b.ticks.len.}
   b.ticks[i] = tick
 
 func setFragmentTick*[N: static int, P: static bool, B: object](
-    b: var VecFragment[N, P, B], i: int, tick: uint64) {.requires: i >= 0 and i < b.ticks.len.} =
+    b: var VecFragment[N, P, B], i: int, tick: uint64) =
+  # Caller has no way to check this, so it must ensure this assumption hold
+  {.assume: i >= 0 and i < b.ticks.len.}
   b.ticks[i] = tick
 
 proc rawAddress(p: pointer, byteOffset: int): pointer {.inline.} =
@@ -563,21 +567,24 @@ template overrideVals*(f, archId, ents, ids, toSwap, toAdd: untyped) =
   ## Redirect to the aggressive batch macro.
   f.overrideValsBatch(ids, toSwap, toAdd)
 
-template setChanged*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], id: uint) =
+func setChanged*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], id: uint) =
   ## Mark a dense block as modified.
   let (bid, i) = getFragmentMeta[N](id)
 
   f.tick += 1
+  {.assume: bid >= 0 and bid < f.blkTicks.len.}
   f.blkTicks[bid] = f.tick
+  {.assume: bid >= 0 and bid < f.blocks.sparse.len.}
   f.blocks[bid].setFragmentTick(i, f.tick)
   f.changeFilter.dSet(bid * N + i)
 
-template setChangedSparse*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], id: uint) =
+func setChangedSparse*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], id: uint) =
   ## Mark a sparse entry as modified.
   let sbid = id shr BIT_DIVIDER.uint
   let si = id and BIT_REMAINDER.uint
   let physIdx = f.toSparse[sbid] - 1
 
+  {.assume: physIdx >= 0 and physIdx < f.sparseTicks.len and physIdx < f.sparse.len.}
   f.tick += 1
   f.sparseTicks[physIdx] = f.tick
   f.sparse[physIdx].setFragmentTick(si.int, f.tick)
@@ -771,7 +778,7 @@ func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: v
 
   check(f.blocks.contains(blk), "Invalid access. Trying to access missing block at " & $blk)
 
-  when P: setChanged(f, i.uint)
+  when P: setChanged(f, i)
   f.blocks[blk][idx] = v
 
 template len[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B]): int =

@@ -85,10 +85,7 @@ proc registerComponent*[T: object and HasDefault, P: static bool, L: AllFragment
 template registerComponent*(
     registry: var ComponentRegistry, t: typedesc,
     P: static bool = false, layout: untyped = SoAFragment): ComponentId {.untyped.} =
-  when layout is VecFragment:
-    registerComponent[t, P, VecFragment[DEFAULT_BLK_SIZE, P, t]](registry)
-  else:
-    registerComponent[t, P, SoAFragment[DEFAULT_BLK_SIZE, P, t]](registry)
+  registerComponent[t, P, layout[DEFAULT_BLK_SIZE, P, t]](registry)
 
 func toComponentId*[T: object](registry: ComponentRegistry,
     t: typedesc[T]): ComponentId =

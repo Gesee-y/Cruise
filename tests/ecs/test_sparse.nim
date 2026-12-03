@@ -1,4 +1,5 @@
-import bitops
+when not defined(nimony):
+  import bitops
 import ./test_support
 include "../../src/ecs/table.nim"
 
@@ -14,33 +15,37 @@ suite "Sparse ECS logic":
 
   test "allocate single sparse entity":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
+    let pid = w.registerComponent(Pos).ComponentId
 
     let e = w.createSparseEntity([pid])
-    check e.id == 0
+    check e.id.toSparseIdx == 0'u
 
-    let mask = w.registry.entries[pid].raw.getSparseMask()
-
-    check mask[][0] == true
+    let entries = w.registry.entries
+    check pid.int < entries.len
+    if pid.int < entries.len:
+      let mask = entries[pid.int].raw.getSparseMask()
+      check mask[][0] == true
 
   test "allocate multiple sparse entities sequential":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
+    let pid = w.registerComponent(Pos).ComponentId
 
     let ents = w.createSparseEntities(10, [pid])
     check ents.len == 10
 
     for i,e in ents:
-      check e.id == uint(i)
+      check e.id.toSparseIdx == uint(i)
 
-    let mask = w.registry.entries[pid].raw.getSparseMask()
-
-    for i in 0..<10:
-      check ((mask[].getL0(0) shr i) and 1'u) == 1'u
+    let entries = w.registry.entries
+    check pid.int < entries.len
+    if pid.int < entries.len:
+      let mask = entries[pid.int].raw.getSparseMask()
+      for i in 0..<10:
+        check ((mask[].getL0(0) shr i) and 1'u) == 1'u
 
   test "delete sparse entity and reuse id":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
+    let pid = w.registerComponent(Pos).ComponentId
 
     var e1 = w.createSparseEntity([pid])
     var e2 = w.createSparseEntity([pid])
@@ -52,41 +57,47 @@ suite "Sparse ECS logic":
 
   test "activate and deactivate sparse component":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
-    let vid = w.registerComponent(Vel)
+    let pid = w.registerComponent(Pos).ComponentId
+    let vid = w.registerComponent(Vel).ComponentId
 
     var e = w.createSparseEntity([pid])
     w.addComponent(e, [vid])
 
-    var pmask = w.registry.entries[pid].raw.getSparseMask()
-    var vmask = w.registry.entries[vid].raw.getSparseMask()
+    let entries = w.registry.entries
+    check pid.int < entries.len and vid.int < entries.len
+    if pid.int < entries.len and vid.int < entries.len:
+      var pmask = entries[pid.int].raw.getSparseMask()
+      var vmask = entries[vid.int].raw.getSparseMask()
 
-    check pmask[][0] == true
-    check vmask[][0] == true
-    w.removeComponent(e, [vid])
+      check pmask[][0] == true
+      check vmask[][0] == true
+      w.removeComponent(e, [vid])
 
-    check vmask[][0] == false
+      check vmask[][0] == false
 
   test "migrate sparse handle by archetype ID":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
-    let vid = w.registerComponent(Vel)
+    let pid = w.registerComponent(Pos).ComponentId
+    let vid = w.registerComponent(Vel).ComponentId
     var e = w.createSparseEntity([pid])
-    let posOnly = w.sparse_arch[e.id]
+    let posOnly = sparseArchAt(w.sparse_arch, e.id.toSparseIdx.int)
     let withVelocity = w.archGraph.addComponent(posOnly, vid)
 
     w.migrateEntity(e, withVelocity)
     check w.isAlive(e)
-    check w.sparse_arch[e.id] == withVelocity
-    var posMask = w.registry.entries[pid].raw.getSparseMask()
-    var velMask = w.registry.entries[vid].raw.getSparseMask()
-    check posMask[][0] == true
-    check velMask[][0] == true
+    check sparseArchAt(w.sparse_arch, e.id.toSparseIdx.int) == withVelocity
+    let entries = w.registry.entries
+    check pid.int < entries.len and vid.int < entries.len
+    if pid.int < entries.len and vid.int < entries.len:
+      var posMask = entries[pid.int].raw.getSparseMask()
+      var velMask = entries[vid.int].raw.getSparseMask()
+      check posMask[][0] == true
+      check velMask[][0] == true
 
-    w.migrateEntity(e, posOnly)
-    check w.sparse_arch[e.id] == posOnly
-    check posMask[][0] == true
-    check velMask[][0] == false
+      w.migrateEntity(e, posOnly)
+      check sparseArchAt(w.sparse_arch, e.id.toSparseIdx.int) == posOnly
+      check posMask[][0] == true
+      check velMask[][0] == false
 
   test "tuple component values migrate and store directly":
     var w = newECSWorld()
@@ -97,52 +108,58 @@ suite "Sparse ECS logic":
     check w.get(Vel, e).x == 11
 
     w.removeComponent(e, (Vel,))
-    check w.sparse_arch[e.id] == w.archGraph.findArchetype(
+    check sparseArchAt(w.sparse_arch, e.id.toSparseIdx.int) == w.archGraph.findArchetype(
       [w.registry.toComponentId(Pos)])
 
   test "batch allocate activates all bits":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
+    let pid = w.registerComponent(Pos).ComponentId
 
     let ents = w.createSparseEntities(64, [pid])
-    let mask = w.registry.entries[pid].raw.getSparseMask()
-
-    check mask[].getL0(0) == (not 0'u)
+    let entries = w.registry.entries
+    check pid.int < entries.len
+    if pid.int < entries.len:
+      let mask = entries[pid.int].raw.getSparseMask()
+      check mask[].getL0(0) == (not 0'u)
 
   test "batch activation works":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
-    let vid = w.registerComponent(Vel)
+    let pid = w.registerComponent(Pos).ComponentId
+    let vid = w.registerComponent(Vel).ComponentId
 
     let ents = w.createSparseEntities(32, [pid])
-    var ids: seq[uint]
+    var ids: seq[EntityId] = @[]
     for e in ents: ids.add(e.id)
 
     w.activateComponentsSparse(ids, [vid])
 
-    let vmask = w.registry.entries[vid].raw.getSparseMask()
-
-    for i in 0..<32:
-      check ((vmask[].getL0(0) shr i) and 1'u) == 1'u
+    let entries = w.registry.entries
+    check vid.int < entries.len
+    if vid.int < entries.len:
+      let vmask = entries[vid.int].raw.getSparseMask()
+      for i in 0..<32:
+        check ((vmask[].getL0(0) shr i) and 1'u) == 1'u
 
   test "batch deactivation works":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
+    let pid = w.registerComponent(Pos).ComponentId
 
     let ents = w.createSparseEntities(32, [pid])
-    var ids: seq[uint]
+    var ids: seq[EntityId] = @[]
     for e in ents: ids.add(e.id)
 
     w.deactivateComponentsSparse(ids, [pid])
 
-    let mask = w.registry.entries[pid].raw.getSparseMask()
-
-    check mask[][0] == false
-    check mask[].getL0(0) == 0'u
+    let entries = w.registry.entries
+    check pid.int < entries.len
+    if pid.int < entries.len:
+      let mask = entries[pid.int].raw.getSparseMask()
+      check mask[][0] == false
+      check mask[].getL0(0) == 0'u
 
   test "free_list integrity after deletes":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
+    let pid = w.registerComponent(Pos).ComponentId
 
     var ents = w.createSparseEntities(10, [pid])
     for i in 0..<ents.len:
@@ -152,15 +169,18 @@ suite "Sparse ECS logic":
     check w.free_list.len == 64
 
     let e = w.createSparseEntity([pid])
-    check e.id < 10
+    check e.id.toSparseIdx < 10'u
 
   test "no ghost bits after delete":
     var w = newECSWorld()
-    let pid = w.registerComponent(Pos)
+    let pid = w.registerComponent(Pos).ComponentId
 
     var e = w.createSparseEntity([pid])
     w.deleteEntity(e)
 
-    let mask = w.registry.entries[pid].raw.getSparseMask()
+    let entries = w.registry.entries
+    check pid.int < entries.len
+    if pid.int < entries.len:
+      let mask = entries[pid.int].raw.getSparseMask()
 
     check mask[][0] == false

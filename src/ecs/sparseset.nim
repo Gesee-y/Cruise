@@ -8,7 +8,7 @@ import std/[assertions]
 
 type
   CSparseSet*[T] = object
-    sparse: VSeq[int]                 # Dense position + 1; zero means absent.
+    sparse*: VSeq[int]                 # Dense position + 1; zero means absent.
     dense: VSeq[T]
     denseIds: seq[uint16]
     actives: set[uint16]

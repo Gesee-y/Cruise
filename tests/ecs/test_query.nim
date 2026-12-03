@@ -9,13 +9,14 @@ type
   Health = object
     hp: int
   Dead = object
+    p: bool # Placeholder, nimony crash on empty type
 
 proc initTestWorld(): ECSWorld =
-  var w = newECSWorld()
-  discard w.registerComponent(Position, true)
-  discard w.registerComponent(Velocity)
-  discard w.registerComponent(Health)
-  discard w.registerComponent(Dead)
+  result = newECSWorld()
+  discard result.registerComponent(Position, true)
+  discard result.registerComponent(Velocity)
+  discard result.registerComponent(Health)
+  discard result.registerComponent(Dead)
 
   #discard w.createDenseEntity((Position(x: 0, y: 0),))
   #discard w.createEntity(Position,1)
@@ -32,8 +33,6 @@ proc initTestWorld(): ECSWorld =
   #discard w.createSparseEntity(Position,1)
   #discard w.createSparseEntity(Velocity,2,3)
   #discard w.createSparseEntity(Position,3)
-
-  return w
 
 var w = initTestWorld()
 
@@ -76,7 +75,7 @@ suite "QuerySignature building":
     check sig.excludeMask[0] == 0
 
   test "exclude only":
-    let sig = buildQuerySignature[()](w, @[
+    let sig = buildQuerySignature[tuple[]](w, @[
       excludeComp(w.registry.toComponentId(Dead))
     ])
 
@@ -100,7 +99,7 @@ suite "matchesArchetype":
 
   test "fails exclude":
     let arch = maskOf(0, 3)
-    let sig = buildQuerySignature[()](w, @[excludeComp(w.registry.toComponentId(Dead)) ])
+    let sig = buildQuerySignature[tuple[]](w, @[excludeComp(w.registry.toComponentId(Dead)) ])
     check not matchesArchetype(sig, arch)
 
 suite "Dense query basic":
@@ -203,7 +202,7 @@ suite "Sparse query change tracking":
   test "modified sparse":
     let s1 = w.createSparseEntity((Position(x: 0, y: 0),))
     let s2 = w.createSparseEntity((Position(x: 0, y: 0),))
-    var pos = get[Position, true](w, Position)
+    var pos = w.get(Position)
     var c = 0
 
     #w.clearChanges()
