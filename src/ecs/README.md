@@ -174,18 +174,6 @@ sig.addFilter(MyCustomQueryFilter)
 # The signature can then be used for sparse or dense queries
 ```
 
-* **Stable after peak entity count**: Once the maximum entity count is reached, no more allocations occur. The ECS reuses its own slots.
-
-* **Ease of use**: Heavily relies on Nim macros to achieve high performance without sacrificing simplicity.
-
 * **Rollback friendly**: Cruise ECS uses hibitsets to track changes. Tracking component changes only requires diffing two hibitsets (essentially an `xor`).
-
-* **Granular concurrency**: Uses a `LockTree` with RWLocks, allowing fine-grained read/write locking on specific object fields.
-
-```nim
-var positions = world.get(Position)
-positions.locks.withWriteLock("x"): # Lock write access to the `x` field only
-  # Do stuff
-```
 
 * **Zero external dependencies**: Cruise ECS does not rely on any third-party libraries.
