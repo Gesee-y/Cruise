@@ -114,8 +114,8 @@ iterator items*[T](s: CSparseSet[T]): T =
     yield s.dense[s.sparse[id.int] - 1]
 
 iterator mitems*[T](s: var CSparseSet[T]): var T =
-  for i in 0 ..< s.dense.len:
-    yield s.dense[i]
+  for id in s.actives:
+    yield s.dense[s.sparse[id.int] - 1]
 
 iterator pairs*[T](s: CSparseSet[T]): (int, T) =
   for id in s.actives:
@@ -151,7 +151,7 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
       let cap = max(1, unsafeSeqCap(densePtr))
       
       if s.free.len > 0:
-        denseIdx = s.free.pop()
+        denseIdx = s.free.pop() - 1
         {.assume: denseIdx >= 0 and denseIdx < MAX_SIZE.}
       
       if denseIdx >= cap:
@@ -168,8 +168,9 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
       # Since they directly address memory 
       {.assume: offset >= 0.}
       zeroMem(rawByteOffset(data, offset), stride)
-      seqLenPtr(densePtr)[] = denseIdx + 1
+
       if denseIdx >= s.denseIds.len:
+        seqLenPtr(densePtr)[] = denseIdx + 1
         s.denseIds.setLen(denseIdx+1)
 
       # `index` and `s.sparse` haven't been modified since the guard above
@@ -192,6 +193,10 @@ func unsetRaw*(s: var RawSparseSet, index: int, stride: int) {.requires: stride 
   {.cast(noSideEffect).}:
 
     if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
+      s.free.add(s.sparse[index])
+
+      # Index has not been altered even though the prover can't see it
+      {.assume: index >= 0 and index < s.sparse.len.}
       s.sparse[index] = 0
       s.actives.excl(uint16(index))
 
@@ -200,6 +205,7 @@ func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 
     var l = max(0, s.sparse.len-1)
     for i in l..<n:
       s.unsetRaw(i, stride)
+      
     for i in 0 ..< n:
       if uint16(i) notin s.actives:
         s.ensureSlotZeroed(i, stride)
