@@ -2,51 +2,104 @@
 ######################################################### PLUGIN SYSTEM ############################################################################
 ####################################################################################################################################################
 
-import tables, typetraits, macros
+import tables, typetraits, macros, options, std/monotimes, atomics, locks, std/threadpool, hashes
 import ../graph/graph
 import ../events/events
+import ../utilities/rwlock
 include "bitset.nim"
 include "data.nim"
+include "message.nim"
 
 type
-
   PluginStatus* = enum
-    PLUGIN_OK, PLUGIN_ERR, PLUGIN_DEPRECATED, PLUGIN_OFF
-  
+    ## Define plugins status each representing a given state of a system, allowing his dependencies to know what is happening
+    PLUGIN_OK # The plugin is working fine
+    PLUGIN_ERR # The plugin encountered an error
+    PLUGIN_DEPRECATED # The plugin data or state is stale
+    PLUGIN_WAITING # The plugin is waiting for something
+    PLUGIN_NOT_READY # The plugin is not ready to execute
+    PLUGIN_OFF # The plugin is uninitialized
+
   PluginNode* = ref object of RootObj
+    ## Represents a system in our DAG, indexed by his ID
+    ## `enabled` allows you make it run or not
+    ## `localthread` forces the system to execute in the current thread.
     id*:int
-    enabled*,mainthread*:bool
+    enabled*,localthread*:bool
     status:PluginStatus
     lasterr:CatchableError
     deps:Table[string, PluginNode]
-    res:Table[string, pointer]
-    plugin:pointer
-
-  EffectivePluginNode = concept node
-    awake(node)
-    update(node)
-    shutdown(node)
-    getCapability(node)
-    getObject(node)
+    res:Bitset # Resources accessed by the system
+    execAmount: int
+    execCount: int
+    lastTick*: int
+    plugin: Plugin
 
   Plugin* = ref object
+    ## Main object representing a set of system
     idtonode*:seq[PluginNode]
     res_manager*: PResourceManager
+    bus: CEventBus
     graph:DiGraph
+    nodeThreadsID: seq[int]
     parallel_cache:seq[array[2, seq[int]]]
     dirty:bool
 
+  ParallelScheduler* = object
+    graph: DiGraph
+    execStream: Channel[int]
+    cachedSorted: seq[int]
+    cachedIndegree: seq[int]
+    procs: Table[int, proc(scheduler: var ParallelScheduler, node: var PluginNode)]
+    lock: Lock
+
+  SynchronousScheduler* = object
+    graph: DiGraph
+    cachedSorted: seq[int]
+
   NullPluginNode* = ref object of PluginNode
+
+const MAX_CHANNEL_SIZE = 128
+
+proc newPlugin*(): Plugin =
+  new(result)
+
+proc rebuildScheduler(p: var Plugin, scheduler: var SynchronousScheduler) =
+  scheduler.graph = p.graph
+
+  p.res_manager.buildGlobalAccessGraph()
+  scheduler.graph.mergeEdgeInto(p.res_manager.cachedGraph)
+  scheduler.cachedSorted = scheduler.graph.topo_sort
+
+proc rebuildScheduler(p: var Plugin, scheduler: var ParallelScheduler) =
+  scheduler.graph = p.graph
+
+  p.res_manager.buildGlobalAccessGraph()
+  scheduler.graph.mergeEdgeInto(p.res_manager.cachedGraph)
+  scheduler.cachedSorted = scheduler.graph.topo_sort
+
+proc buildParallelScheduler(p: var Plugin): ParallelScheduler =
+  var scheduler = ParallelScheduler()
+  p.rebuildScheduler(scheduler)
+  scheduler.execStream.open(MAX_CHANNEL_SIZE)
+  scheduler.lock.initLock()
+  scheduler
+
+proc buildSynchronousScheduler(p: var Plugin): SynchronousScheduler =
+  var scheduler = SynchronousScheduler()
+  p.rebuildScheduler(scheduler)
+  scheduler
 
 template isDirty*(p: Plugin): bool = p.dirty
 template getParallelCache*(p: Plugin): seq[array[2, seq[int]]] = p.parallel_cache
 template getGraph*(p: Plugin): DiGraph = p.graph
 
 template getStatus*(s:typed):untyped = s.status
-template setStatus*(s:typed, st:PluginStatus) = 
+template setStatus*(s:typed, st:PluginStatus) =
   s.status = st
 
 method awake*(p:PluginNode) {.base.} = p.setStatus(PLUGIN_OK)
+method isReady*(p:PluginNode): bool {.base.} = true
 method update*(p:PluginNode) {.base.} = discard
 method shutdown*(p:PluginNode) {.base.} = p.setStatus(PLUGIN_OFF)
 method merge*(p:PluginNode, p2:PluginNode):PluginNode {.base.} = p
@@ -54,6 +107,13 @@ method getObject(p:PluginNode):RootRef {.base.} = nil
 method getCapability(p:PluginNode):RootRef {.base.} = nil
 template asKey*(t:typedesc): string = $t
 method asKey*(p:PluginNode):string {.base.} = asKey(p.typeof)
+method increaseExecCount*(p: var PluginNode, n: int) {.base.} = p.execCount += n
+method getExecCount(p: PluginNode): int {.base.} = p.execCount
+method getExecAmount*(p: PluginNode): int {.base.} =
+  if p.execAmount == 0: 1
+  else: p.execAmount
+method setExecAmount*(p: var PluginNode, n:int=1) {.base.} =
+  p.execAmount = n
 
 macro makeAsKey*(name) =
   return quote do:
@@ -92,7 +152,7 @@ macro newSystem*(plugin: untyped, nameAndResources: untyped): untyped =
 
   let typeDef = quote do:
     type `sysName` = ref object of PluginNode
-  
+
   res.add(typeDef)
 
   # Generate: makeAsKey(system_name)
@@ -150,7 +210,7 @@ macro newSystem*(plugin: untyped, nameAndResources: untyped, body: untyped): unt
 
   let typeDef = quote do:
     type `sysName` = ref object of PluginNode
-  
+
   # Inject fields into the object def
   typeDef[0][2][0][2] = recList
   res.add(typeDef)
@@ -192,7 +252,7 @@ macro genSystemTy*(sysName: untyped, body: untyped) =
 
   let typeDef = quote do:
     type `sysName` = ref object of PluginNode
-  
+
   # Inject fields into the object def
   typeDef[0][2][0][2] = recList
   res.add(typeDef)

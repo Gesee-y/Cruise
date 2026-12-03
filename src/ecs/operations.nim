@@ -1,104 +1,146 @@
-###################################################################################################################################################
-############################################################# ECS OPERATIONS ######################################################################
-###################################################################################################################################################
+# ################################################################################################################################################# #
+# ############################################################ ECS OPERATIONS ##################################################################### #
+# ################################################################################################################################################# #
 
-## Defines the operation codes used for deferred execution within the Command Buffer.
-## These codes indicate whether a deferred operation is intended to delete an entity
-## or migrate (move) it to a different archetype.
 type
   ECSOpCode = enum
+    ## Defines the operation codes used for deferred execution within the Command Buffer.
+    ## These codes indicate whether a deferred operation is intended to delete an entity
+    ## or migrate (move) it to a different archetype.
     DeleteOp = 0
     MigrateOp = 1
 
-###################################################################################################################################################
-############################################################ DENSE OPERATIONS ######################################################################
-###################################################################################################################################################
+func nodeAt(nodes: seq[ArchetypeNode], arch: ArchetypeId): ArchetypeNode {.inline.} =
+  # ArchetypeId is assumed valid within archGraph.nodes
+  {.assume: arch.int >= 0 and arch.int < nodes.len.}
+  nodes[arch.int]
 
-macro createEntity*(world: ECSWorld, comps: varargs[typed]): DenseHandle =
-  let enable_event = EVENT_ACTIVE
-  var (compIds, components) = getComponentsMetadata(comps)
-  var regis = newNimNode(nnkStmtList)
-  for c in comps:
-    regis.add quote("@") do: discard `@world`.registerComponent(`@c`)
+func entryAt(entries: seq[ComponentEntry], cid: ComponentId): ComponentEntry {.inline.} =
+  # Registered ComponentId is assumed valid within registry.entries
+  {.assume: cid.int >= 0 and cid.int < entries.len.}
+  entries[cid.int]
 
-  return quote("@") do:
-    `@regis`
-    # Acquire a stable internal ID (widx) for the entity record.
-    let pid = getStableEntity(`@world`)
-    let arch = `@world`.archGraph.findArchetype(`@compIds`)
+func sparseArchAt(arr: seq[ArchetypeId], sIdx: int): ArchetypeId {.inline.} =
+  # Sparse EntityId linear index is assumed valid within sparse_arch
+  {.assume: sIdx >= 0 and sIdx < arr.len.}
+  arr[sIdx]
 
-    # Allocate actual space for the entity data within the specific archetype.
-    # Returns block ID (bid), internal block index (id), and the archetype instance ID (archId).
-    let (bid, id, archId) = allocateEntity(`@world`, arch, `@components`)
+func setSparseArchAt(arr: var seq[ArchetypeId], sIdx: int, v: ArchetypeId) {.inline.} =
+  # Sparse EntityId linear index is assumed valid within sparse_arch
+  {.assume: sIdx >= 0 and sIdx < arr.len.}
+  arr[sIdx] = v
 
-    # Calculate the flat index into the handles array based on block arithmetic.
-    # Combines the block ID and the local ID within the block.
-    let idx = id.uint mod DEFAULT_BLK_SIZE + bid*DEFAULT_BLK_SIZE
+func sparseGenAt(arr: seq[uint16], sIdx: int): uint16 {.inline.} =
+  # Sparse EntityId linear index is assumed valid within sparse_gens
+  {.assume: sIdx >= 0 and sIdx < arr.len.}
+  arr[sIdx]
 
-    # Retrieve the memory address of the entity record.
-    var e = addr `@world`.entities[pid]
+func incSparseGenAt(arr: var seq[uint16], sIdx: int) {.inline.} =
+  # Sparse EntityId linear index is assumed valid within sparse_gens
+  {.assume: sIdx >= 0 and sIdx < arr.len.}
+  arr[sIdx] += 1
 
-    # Map the handle pointer at this index to the entity record.
-    # This allows O(1) access from an ID to the entity metadata.
-    `@world`.handles[idx] = pid
+func handleAt(handles: seq[uint32], idx: int): uint32 {.inline.} =
+  # Dense slot index is assumed valid within allocated handles
+  {.assume: idx >= 0 and idx < handles.len.}
+  handles[idx]
 
-    # Initialize entity metadata.
-    e.id = makeId(bid, id)
-    e.archetypeId = archId
+func setHandleAt(handles: var seq[uint32], idx: int, v: uint32) {.inline.} =
+  # Dense slot index is assumed valid within allocated handles
+  {.assume: idx >= 0 and idx < handles.len.}
+  handles[idx] = v
 
-    var d = DenseHandle()
-    d.widx = pid
-    d.gen = `@world`.generations[pid]
-    d.world = `@world`
-    if `@enable_event`: 
-      var ev = `@world`.events
-      ev.emitDenseEntityCreated(d)
+func setEntityIdAt(entities: var seq[Entity], idx: uint32, id: EntityId) {.inline.} =
+  # Entity widx is assumed valid within world.entities
+  {.assume: idx.int >= 0 and idx.int < entities.len.}
+  entities[idx.int].id = id
 
-    d
+func incGenAt(gens: var seq[uint16], idx: uint32) {.inline.} =
+  # Entity widx is assumed valid within world.generations
+  {.assume: idx.int >= 0 and idx.int < gens.len.}
+  gens[idx.int] += 1'u16
 
-macro createEntities*(world: ECSWorld, n: untyped, comps: varargs[typed]): seq[DenseHandle] =
-  var (compIds, components) = getComponentsMetadata(comps)
+func genAt(gens: seq[uint16], idx: uint32): uint16 {.inline.} =
+  # Entity widx is assumed valid within world.generations
+  {.assume: idx.int >= 0 and idx.int < gens.len.}
+  gens[idx.int]
 
-  return quote("@") do:
-    var rest = newSeq[DenseHandle](`@n`)
-    var archNode = `@world`.archGraph.findArchetype(`@compIds`)
+# ################################################################################################################################################# #
+# ########################################################### DENSE OPERATIONS #################################################################### #
+# ################################################################################################################################################# #
 
-    # Acquire 'n' stable internal IDs.
-    let pids = getStableEntities(`@world`, `@n`)
-    let archId = archNode.id
+proc createDenseEntity*(w: ECSWorld, arch: ArchetypeId): DenseHandle =
+  var world = w
+  let pid = world.getStableEntity()
+  let (bid, id) = allocateEntity(world, arch)
+  let idx = (id.uint mod DEFAULT_BLK_SIZE.uint + bid.uint * DEFAULT_BLK_SIZE.uint).int
+  var e = getEntityPtr(world.entities, pid)
 
-    # Allocate the block space for 'n' entities.
-    # 'res' contains ranges of allocated slots across potentially multiple blocks.
-    let res = allocateEntities(`@world`, `@n`, archNode, `@components`)
-    var current = 0
+  setHandleAt(world.handles, idx, pid)
+  e.id = makeId(bid, id)
+  e.archetypeId = arch
 
-    # Iterate through the allocation results (Block ID, Range of IDs)
-    for (bid, r) in res:
-      for id in r.s..<r.e:
-        # Setup variables for the current entity being processed.
-        let pid = pids[current]
-        let idx = id.uint mod DEFAULT_BLK_SIZE + bid*DEFAULT_BLK_SIZE
-        var e = addr `@world`.entities[pid]
+  var d = DenseHandle(widx: pid, gen: genAt(world.generations, pid), world: world)
+  if EVENT_ACTIVE:
+    var ev = world.events
+    ev.emitDenseEntityCreated(d)
 
-        # Map handles and initialize metadata similar to single entity creation.
-        `@world`.handles[idx] = pid
-        e.id = makeID(bid, id)
-        e.archetypeId = archId
+  d
 
-        # Create the handle with the specific generation for this PID.
-        rest[current] = DenseHandle(world: `@world`, widx: pid, gen: `@world`.generations[pid])
-        current += 1
+proc createDenseEntity*(w: ECSWorld, comps: openArray[ComponentId]): DenseHandle =
+  let arch = w.archGraph.findArchetype(comps)
+  result = w.createDenseEntity(arch)
 
-    rest
+proc createDenseEntity*[C: tuple](w: var ECSWorld,
+    components: C): DenseHandle =
+  var componentIds: seq[int] = @[]
+  for _, component in fieldPairs(components):
+    componentIds.add(w.registerComponent(typeof(component)))
+  result = w.createDenseEntity(w.archGraph.findArchetype(componentIds))
+  for _, component in fieldPairs(components):
+    w.set(result, component)
 
-## Immediately deletes an entity from the dense storage.
-##
-## This operation performs a "swap-and-pop" at the block level to maintain memory contiguity.
-## The generation counter is incremented to invalidate existing handles (stale references).
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param d: The `DenseHandle` of the entity to delete.
+proc createDenseEntities*(w: ECSWorld, n: int, arch: ArchetypeId): seq[DenseHandle] =
+  var world = w
+  result = newSeqOfCap[DenseHandle](n)
+  let pids = getStableEntities(world, n)
+  let res = allocateEntities(world, n, arch)
+  var current = 0
+
+  for (bid, r) in res:
+    for id in r.s..<r.e:
+      # `pids` was allocated with `n` entities matching total allocated range slots
+      {.assume: current >= 0 and current < pids.len.}
+      let pid = pids[current]
+      let idx = (id.uint mod DEFAULT_BLK_SIZE.uint + bid * DEFAULT_BLK_SIZE.uint).int
+      var e = getEntityPtr(world.entities, pid)
+
+      setHandleAt(world.handles, idx, pid)
+      e.id = makeId(bid, id)
+      e.archetypeId = arch
+
+      result.add(DenseHandle(world: world, widx: pid, gen: genAt(world.generations, pid)))
+      current += 1
+
+proc createDenseEntities*(w: ECSWorld, n: int, comps: openArray[ComponentId]): seq[DenseHandle] =
+  let arch = w.archGraph.findArchetype(comps)
+  result = w.createDenseEntities(n, arch)
+
+proc createDenseEntities*[C: tuple](w: var ECSWorld, n: int,
+    components: C): seq[DenseHandle] =
+  result = newSeqOfCap[DenseHandle](n)
+  for _ in 0..<n:
+    result.add(w.createDenseEntity(components))
+
 template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
+  ## Immediately deletes an entity from the dense storage.
+  ##
+  ## This operation performs a "swap-and-pop" at the block level to maintain memory contiguity.
+  ## The generation counter is incremented to invalidate existing handles (stale references).
+  ##
+  ## Parameter:
+  ## - world: The mutable `ECSWorld` instance.
+  ## - d: The `DenseHandle` of the entity to delete.
   check(d.widx < world.entities.len.uint32,
     "deleteEntity: handle widx=" & $d.widx &
     " is out of bounds for entities array (len=" & $world.entities.len &
@@ -112,69 +154,51 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
 
   # Remove the entity's data row from its archetype block.
   # Returns the index of the last row that was swapped into the deleted position ('l').
+  # d is a live DenseHandle, so d.widx < world.entities.len and d.widx < world.generations.len
+  {.assume: d.widx.int < world.entities.len and d.widx.int < world.generations.len.}
   let l = deleteRow(world, e.id, e.archetypeId)
   var ev = world.events
   ev.emitDenseEntityDestroyed(d, l, cast[pointer](world))
 
   # Update the handle lookup table.
   # The handle at the deleted entity's position now points to the entity that was moved.
-  let (bid, id) = e.id.getDenseMeta
-  world.handles[id + bid*DEFAULT_BLK_SIZE] = world.handles[l]
+  let delIdx = e.id.toDenseIdx.int
+  let movedWidx = handleAt(world.handles, l.toDenseIdx.int)
+  setHandleAt(world.handles, delIdx, movedWidx)
 
   # Update the ID of the moved entity so it matches its new memory location.
-  world.entities[world.handles[l]].id = e.id
+  setEntityIdAt(world.entities, movedWidx, e.id)
 
   # Increment the generation to mark the old ID as "dead" and invalidate handles.
-  world.generations[d.widx] += 1.uint16
+  incGenAt(world.generations, d.widx)
 
   # Recycle the stable ID (widx) back to the free list.
   world.free_entities.add(d.widx)
 
-## Immediately deletes an entity from the dense storage using a DWEntity.
-template deleteEntity*(dw: var DWEntity) =
-  deleteEntity(dw.w, dw.handle)
-
-## Defers the deletion of an entity.
-##
-## Instead of deleting immediately, the command is pushed to a Command Buffer (`cb`).
-## This is useful for performing structural changes during iteration where immediate
-## deletion would invalidate pointers.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param d: The `DenseHandle` of the entity to delete.
-## @param buffer_id: The ID of the command buffer to use.
-template deleteEntityDefer*(buffer: var ECommandBuffer, d: DenseHandle) =
-  # Add a DeleteOp command with the source archetype ID and the entity's world index (widx).
-  buffer.addCommand(eckRemEntity, d)
-
-## Defers the deletion of an entity using a DWEntity.
-template deleteEntityDefer*(dw: var DWEntity, buffer_id: int) =
-  deleteEntityDefer(dw.w, dw.handle, buffer_id)
-
-## Immediately migrates an entity to a new archetype (Dense storage).
-##
-## Migration is the process of moving an entity from one memory layout (Archetype A) to another
-## (Archetype B), typically because components were added or removed.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param d: The `DenseHandle` of the entity to migrate.
-## @param archNode: The target `ArchetypeNode` (destination archetype).
-proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: ArchetypeNode) =
+proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: ArchetypeId) =
+  ## Immediately migrates an entity to a new archetype (Dense storage).
+  ##
+  ## Migration is the process of moving an entity from one memory layout (Archetype A) to another
+  ## (Archetype B), typically because components were added or removed.
+  ##
+  ## Parameters:
+  ## - world: The mutable `ECSWorld` instance.
+  ## - d: The `DenseHandle` of the entity to migrate.
+  ## - archNode: The target `ArchetypeNode` (destination archetype).
   check(d.widx < world.entities.len.uint32,
     "migrateEntity: handle widx=" & $d.widx &
     " is out of bounds (entities.len=" & $world.entities.len & ").")
   let e = d.obj
-  check(world.generations[d.wid] == d.gen,
-    "migrateEntity: stale handle. Stored gen=" & $world.generations[d.wid] &
+  check(genAt(world.generations, d.wid) == d.gen,
+    "migrateEntity: stale handle. Stored gen=" & $genAt(world.generations, d.wid) &
     " but handle gen=" & $d.gen & " (widx=" & $d.widx & "). Entity already deleted.")
-  check(not archNode.isNil, "migrateEntity: target ArchetypeNode is nil.")
-  checkWarn(archNode.id != e.archetypeId,
-    "migrateEntity: target archetype id=" & $archNode.id &
+  checkWarn(archNode != e.archetypeId,
+    "migrateEntity: target archetype id=" & $archNode &
     " is the same as the current archetype id=" & $e.archetypeId &
     ". Migration is a no-op. Verify addComponent/removeComponent logic.")
 
   # Only perform migration if the target archetype is different from the current one.
-  if archNode.id != e.archetypeId:
+  if archNode != e.archetypeId:
     let oldId = e.id # Keep this for events
 
     # Move the data.
@@ -187,132 +211,87 @@ proc migrateEntity*(world: var ECSWorld, d: DenseHandle, archNode: ArchetypeNode
 
     # Fix the handle pointers.
     # The handle at the *new* location must point to our entity.
-    world.handles[id+bid*DEFAULT_BLK_SIZE] = world.handles[e.id.toIdx]
+    let newSlotIdx = (id + bid * DEFAULT_BLK_SIZE.uint).int
+    let oldSlotIdx = (eid + beid * DEFAULT_BLK_SIZE.uint).int
+    let movedWidx = handleAt(world.handles, lst.int)
+    setHandleAt(world.handles, newSlotIdx, handleAt(world.handles, e.id.toDenseIdx.int))
 
     # The handle at the *old* location (now occupied by the swapped entity) must point to that entity.
-    world.handles[eid+beid*DEFAULT_BLK_SIZE] = world.handles[lst]
+    setHandleAt(world.handles, oldSlotIdx, movedWidx)
 
     # Update the ID of the swapped entity to reflect its new physical position (the old spot).
-    world.entities[world.handles[lst]].id = e.id
+    setEntityIdAt(world.entities, movedWidx, e.id)
 
     # Update the migrating entity's ID to its new physical position.
     let oldArchId = e.archetypeId
     let newId = makeId(bid, id)
-    
-    e.id = newId
-    e.archetypeId = archNode.id
-    var ev = world.events#
-    ev.emitDenseEntityMigrated(d, oldId, lst.uint, oldArchId, archNode.id)
 
-## Batch migration for multiple entities (Dense storage).
-##
-## Optimizes moving a group of entities to a new archetype.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param ents: An open array of `DenseHandle` to migrate.
-## @param archNode: The target `ArchetypeNode`.
-template migrateEntity*(world: var ECSWorld, ents: openArray[DenseHandle],
-    archNode: ArchetypeNode) =
+    e.id = newId
+    e.archetypeId = archNode
+    var ev = world.events
+    ev.emitDenseEntityMigrated(d, oldId, lst, oldArchId, archNode)
+
+proc migrateEntity*(world: var ECSWorld, ents: openArray[DenseHandle],
+    archNode: ArchetypeId) =
+  ## Batch migration for multiple entities (Dense storage).
+  ##
+  ## Optimizes moving a group of entities to a new archetype.
+  ##
+  ## Parameters:
+  ## - world: The mutable `ECSWorld` instance.
+  ## - ents: An open array of `DenseHandle` to migrate.
+  ## - archNode: The target `ArchetypeNode`.
   if ents.len != 0:
-    check(not archNode.isNil, "migrateEntity batch: target ArchetypeNode is nil.")
     # Assume all entities in the batch share the same source archetype.
     let e = ents[0].obj
     let oldArchId = e.archetypeId
     when not defined(release) and not defined(danger):
       for batchCheckIdx in 1..<ents.len:
         let batchEnt = ents[batchCheckIdx].obj
-        if not batchEnt.isNil and batchEnt.archetypeId != oldArchId:
-          debugEcho "[ECS WARN] migrateEntity batch: entity[" & $batchCheckIdx &
+        checkWarn batchEnt.archetypeId != oldArchId, "migrateEntity batch: entity[" & $batchCheckIdx &
             "] has archetype " & $batchEnt.archetypeId &
             " but entity[0] has archetype " & $oldArchId &
             ". Mixed-archetype batches produce undefined behaviour."
-    if archNode.id != oldArchId:
+    if archNode != oldArchId:
       # Perform batch partition change.
       let (ids, toSwap, toAdd) = changePartition(world, ents, oldArchId, archNode)
       var ev = world.events
-      ev.emitDenseEntityMigratedBatch(ids, toSwap, toAdd, oldArchId, archNode.id)
+      ev.emitDenseEntityMigratedBatch(ids, toSwap, toAdd, oldArchId, archNode)
 
-## Immediately migrates an entity to a new archetype using a DWEntity.
-proc migrateEntity*(dw: var DWEntity, archNode: ArchetypeNode) =
-  migrateEntity(dw.w, dw.handle, archNode)
-
-template migrateEntity*(ents: var openArray[DWEntity],
-    archNode: ArchetypeNode) =
-  if ents.len != 0:
-    var hnd = newSeq[DenseHandle](ents.len)
-    for i in 0..<ents.len:
-      hnd[i] = ents[i].handle
-
-    ents[0].w.migrateEntity(hnd, archNode)
-
-
-## Defers the migration of an entity.
-##
-## Adds a migration command to the Command Buffer to be executed later.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param d: The `DenseHandle` of the entity to migrate.
-## @param archNode: The target `ArchetypeNode`.
-## @param buffer_id: The ID of the command buffer.
-template migrateEntityDefer*(buffer: var ECommandBuffer, d: DenseHandle,
-    archNode: ArchetypeNode) =
-  # Add a MigrateOp command: Destination Archetype ID, Source Archetype ID, Payload.
-  buffer.addCommand(eckRemEntity, d, archNode.id)
-
-## Adds components to an existing entity (Dense storage).
-##
-## This effectively changes the entity's archetype, triggering a migration.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param d: The `DenseHandle` of the entity.
-## @param components: Variadic list of Component IDs to add.
-proc addComponent*(world: var EcsWorld, d: DenseHandle, components: varargs[int]) =
-  check(components.len > 0,
-    "addComponent: component list is empty — no structural change will occur. " &
-    "Pass at least one component ID.")
-  let e = d.obj
-  let oldArch = world.archGraph.nodes[e.archetypeId]
-  for cid in components:
-    check(cid >= 0 and cid < MAX_COMPONENTS,
-      "addComponent: component ID=" & $cid &
-      " is out of valid range [0, " & $MAX_COMPONENTS & "). " &
-      "Ensure the component is registered before use.")
-  var archNode = oldArch
-
-  # Traverse the archetype graph, adding components one by one to find the target node.
+proc addComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[ComponentId]) =
+  ## Adds components to an existing entity (Dense storage).
+  ##
+  ## This effectively changes the entity's archetype, triggering a migration.
+  ##
+  ## Parameters:
+  ## - world: The mutable `ECSWorld` instance.
+  ## - d: The `DenseHandle` of the entity.
+  ## - components: Variadic list of Component IDs to add.
+  var archNode = d.obj.archetypeId
   for id in components:
     archNode = world.archGraph.addComponent(archNode, id)
 
-  # Perform the migration to the new archetype.
-  migrateEntity(world, d, archNode)
+  world.migrateEntity(d, archNode)
   var ev = world.events
   ev.emitDenseComponentAdded(d, components)
 
-## Adds components to an existing entity using a DWEntity.
-proc addComponent*(dw: var DWEntity, components: varargs[int]) =
-  addComponent(dw.w, dw.handle, components)
-
-## Removes components from an existing entity (Dense storage).
-##
-## This effectively changes the entity's archetype, triggering a migration.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param d: The `DenseHandle` of the entity.
-## @param components: Variadic list of Component IDs to remove.
-proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: varargs[int]) =
+proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: openArray[ComponentId]) =
+  ## Removes components from an existing entity (Dense storage).
+  ##
+  ## This effectively changes the entity's archetype, triggering a migration.
+  ##
+  ## Parameters:
+  ## - world: The mutable `ECSWorld` instance.
+  ## - d: The `DenseHandle` of the entity.
+  ## - components: Variadic list of Component IDs to remove.
   check(components.len > 0,
     "removeComponent: component list is empty — no structural change will occur.")
   let e = d.obj
-  let oldArch = world.archGraph.nodes[e.archetypeId]
   for cid in components:
     check(cid >= 0 and cid < MAX_COMPONENTS,
       "removeComponent: component ID=" & $cid &
       " is out of valid range [0, " & $MAX_COMPONENTS & ").")
-    check(oldArch.mask.hasComponent(cid),
-      "removeComponent: entity (archetypeId=" & $e.archetypeId &
-      ") does not have component ID=" & $cid &
-      ". Removing a non-existent component produces an undefined archetype edge.")
-  var archNode = oldArch
+  var archNode = e.archetypeId
 
   # Traverse the archetype graph, removing components one by one to find the target node.
   for id in components:
@@ -323,304 +302,217 @@ proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: varargs[i
   var ev = world.events
   ev.emitDenseComponentRemoved(d, components)
 
-## Removes components from an existing entity using a DWEntity.
-proc removeComponent*(dw: var DWEntity, components: varargs[int]) =
-  removeComponent(dw.w, dw.handle, components)
+proc addComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
+    components: C) =
+  var componentIds: seq[ComponentId] = @[]
+  for _, component in fieldPairs(components):
+    componentIds.add(world.registerComponent(typeof(component)).ComponentId)
+  world.addComponent(d, componentIds)
+  for _, component in fieldPairs(components):
+    world.set(d, component)
 
-###################################################################################################################################################
-########################################################## SPARSE OPERATIONS ######################################################################
-###################################################################################################################################################
+proc removeComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
+    components: typedesc[C]) =
+  var componentIds: seq[ComponentId] = @[]
+  for _, component in fieldPairs(default(C)):
+    componentIds.add(world.registry.toComponentId(typeof(component)).ComponentId)
+  world.removeComponent(d, componentIds)
 
-## createSparseEntity — typed, zero vtable.
-##
-## Replaces:
-##   proc createSparseEntity*(w, components:varargs[int])
-## which calls allocateSparseEntity → vtable chain.
-macro createSparseEntity*(world: ECSWorld, comps: varargs[
-    typed]): SparseHandle =
-  var compIds = newNimNode(nnkBracket)
-  var regis = newNimNode(nnkStmtList)
-  for c in comps:
-    compIds.add quote("@") do: toComponentId(`@c`)
-    regis.add quote("@") do: discard `@world`.registerComponent(`@c`)
-  if compIds.len == 0:
-    compIds = quote("@") do: array[0, int](`@compIds`)
+# ################################################################################################################################################# #
+# ######################################################### SPARSE OPERATIONS ##################################################################### #
+# ################################################################################################################################################# #
 
-  return quote("@") do:
-    block:
-      `@regis`
-      let archId = `@world`.archGraph.findArchetype(`@compIds`).id.uint32
-      let id = allocateSparseEntity(`@world`, `@comps`)
-      let gen = `@world`.sparse_gens[id].uint32
+proc createSparseEntity*(world: var ECSWorld, arch: ArchetypeId): SparseHandle =
+  let id = allocateSparseEntity(world, nodeAt(world.archGraph.nodes, arch).componentIds)
+  let idx = id.toSparseIdx.int
+  let gen = sparseGenAt(world.sparse_gens, idx)
 
-      var s = SparseHandle()
-      s.id = id
-      s.meta = (archID shl 16) or gen
-      var ev = `@world`.events
-      ev.emitSparseEntityCreated(s)
-      s
+  var s = SparseHandle(id: id, gen: gen)
+  setSparseArchAt(world.sparse_arch, idx, arch)
+  var ev = world.events
+  ev.emitSparseEntityCreated(s)
+  s
 
-## createSparseEntities — typed batch, zero vtable.
-macro createSparseEntities*(
-  world: ECSWorld,
-  n: typed,
-  comps: varargs[typed]
-): seq[SparseHandle] =
+proc createSparseEntity*(world: var ECSWorld,
+    comps: openArray[int]): SparseHandle =
+  let archID = world.archGraph.findArchetype(comps)
+  world.createSparseEntity(archID)
 
-  var compIds = newNimNode(nnkBracket)
-  for c in comps:
-    compIds.add quote("@") do: toComponentId(`@c`)
-  if compIds.len == 0:
-    compIds = quote("@") do: array[0, int](`@compIds`)
+proc createSparseEntity*[C: tuple](world: var ECSWorld,
+    components: C): SparseHandle =
+  var componentIds: seq[int] = @[]
+  for _, component in fieldPairs(components):
+    componentIds.add(world.registerComponent(typeof(component)))
+  result = world.createSparseEntity(componentIds)
+  for _, component in fieldPairs(components):
+    world.set(result, component)
 
-  return quote("@") do:
-    block:
-      let archNode = `@world`.archGraph.findArchetype(`@compIds`)
-      let archID = archNode.id.uint32
-      let ranges = allocateSparseEntities(`@world`, `@n`, `@comps`)
+proc createSparseEntities*(world: ECSWorld, n: int, archID: ArchetypeId): seq[SparseHandle] =
+  let eids = allocateSparseEntities(world, n, nodeAt(world.archGraph.nodes, archID).componentIds)
 
-      var res = newSeq[SparseHandle](`@n`)
-      var current = 0
-      for r in ranges:
-        for i in r.s..<r.e:
-          let gen = `@world`.sparse_gens[i].uint32
-          res[current] = SparseHandle(id: i.uint32, meta: (archID shl 16) or gen)
-          current += 1
+  result = newSeqOfCap[SparseHandle](eids.len)
+  for id in eids:
+    let idx = id.toSparseIdx.int
+    let gen = sparseGenAt(world.sparse_gens, idx)
+    setSparseArchAt(world.sparse_arch, idx, archID)
+    result.add(SparseHandle(id: id, gen: gen))
 
-      res
+proc createSparseEntities*(world: ECSWorld, n: int,
+    comps: openArray[ComponentId]): seq[SparseHandle] =
+  let archID = world.archGraph.findArchetype(comps)
+  world.createSparseEntities(n, archID)
 
-## addComponent (sparse, single) — typed, zero vtable.
-##
-## Only activates the NEW components — the entity already has the others.
-macro addComponent*(
+proc createSparseEntities*[C: tuple](world: var ECSWorld, n: int,
+    components: C): seq[SparseHandle] =
+  result = newSeqOfCap[SparseHandle](n)
+  for _ in 0..<n:
+    result.add(world.createSparseEntity(components))
+
+proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: ArchetypeId)
+
+proc addComponent*(world: var ECSWorld, s: SparseHandle,
+    addedComps: openArray[ComponentId]) =
+  ## Adds sparse components by migrating the entity to the resulting archetype.
+  let sIdx = s.id.toSparseIdx.int
+  let currentArch = sparseArchAt(world.sparse_arch, sIdx)
+  var targetArch = currentArch
+  for cid in addedComps:
+    check(cid >= 0 and cid < MAX_COMPONENTS,
+      "addComponent: component ID=" & $cid & " is out of range.")
+    targetArch = world.archGraph.addComponent(targetArch, cid)
+  world.migrateEntity(s, targetArch)
+  if targetArch != currentArch:
+    var ev = world.events
+    ev.emitSparseComponentAdded(s, addedComps)
+
+proc addComponent*(
   world: var ECSWorld,
-  s: var SparseHandle,
-  addedComps: varargs[typed]
-): untyped =
-  var addedIds = newNimNode(nnkBracket)
-  for c in addedComps:
-    addedIds.add quote("@") do: toComponentId(`@c`)
-  if addedIds.len == 0:
-    addedIds = quote("@") do: array[0, int](`@addedIds`)
+  entities: openArray[SparseHandle],
+  addedComps: openArray[ComponentId]) =
+  for entity in entities:
+    world.addComponent(entity, addedComps)
 
-  ## Direct typed activation — one castTo per added component.
-  var activateCode = newNimNode(nnkStmtList)
-  for c in addedComps:
-    activateCode.add quote("@") do:
-      block:
-        let rawp = `@world`.registry.entries[toComponentId(`@c`)].rawPointer
-        var fr = castTo(rawp, `@c`, DEFAULT_BLK_SIZE)
-        fr.activateSparseBit(`@s`.id)
+proc removeComponent*(world: var ECSWorld, s: SparseHandle,
+    removedComps: openArray[ComponentId]) =
+  ## Removes sparse components by migrating the entity to the resulting archetype.
+  check(removedComps.len > 0, "removeComponent: component list is empty.")
+  let sIdx = s.id.toSparseIdx.int
+  let currentArch = sparseArchAt(world.sparse_arch, sIdx)
+  var targetArch = currentArch
+  for cid in removedComps:
+    check(cid >= 0 and cid < MAX_COMPONENTS,
+      "removeComponent: component ID=" & $cid & " is out of range.")
+    targetArch = world.archGraph.removeComponent(targetArch, cid)
+  world.migrateEntity(s, targetArch)
+  if targetArch != currentArch:
+    var ev = world.events
+    ev.emitSparseComponentRemoved(s, removedComps)
 
-  return quote("@") do:
-    block addComp:
-      ## Walk the archetype graph with compile-time ids — result is runtime node.
-      var archNode = `@world`.archGraph.nodes[`@s`.archID]
-      for cid in `@addedIds`:
-        archNode = `@world`.archGraph.addComponent(archNode, cid)
+proc addComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
+    components: C) =
+  var componentIds: seq[ComponentId] = @[]
+  for _, component in fieldPairs(components):
+    componentIds.add(world.registerComponent(typeof(component)))
+  world.addComponent(s, componentIds)
+  for _, component in fieldPairs(components):
+    world.set(s, component)
 
-      if archNode.id == `@s`.archID: break addComp
+proc removeComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
+    components: typedesc[C]) =
+  var componentIds: seq[ComponentId] = @[]
+  for _, component in fieldPairs(default(C)):
+    componentIds.add(world.registry.toComponentId(typeof(component)))
+  world.removeComponent(s, componentIds)
 
-      `@s`.archID = archNode.id
+proc removeComponent*(world: var ECSWorld, entities: openArray[SparseHandle],
+    removedComps: openArray[ComponentId]) =
+  for entity in entities:
+    world.removeComponent(entity, removedComps)
 
-      ## Activate only the added components — typed, no vtable.
-      `@activateCode`
+proc addComponent*[C: tuple](world: var ECSWorld,
+    entities: openArray[SparseHandle], components: C) =
+  for entity in entities:
+    world.addComponent(entity, components)
 
+proc removeComponent*[C: tuple](world: var ECSWorld,
+    entities: openArray[SparseHandle], components: typedesc[C]) =
+  for entity in entities:
+    world.removeComponent(entity, components)
 
-## addComponent (sparse, single) — typed, zero vtable, SWEntity overload.
-macro addComponent*(
-  sw: var SWEntity,
-  addedComps: varargs[typed]
-): untyped =
-  quote do:
-    addComponent(`sw`.w, `sw`.handle, `addedComps`)
-
-
-## addComponent batch (sparse) — typed, zero vtable.
-##
-## Collects all entity ids once, then does one typed batch activation
-## per added component type — Component-Outside Entity-Inside pattern.
-macro addComponent*(
-  world: ECSWorld,
-  entities: var openArray[SparseHandle],
-  addedComps: varargs[typed]
-): untyped =
-
-  var addedIds = newNimNode(nnkBracket)
-  var batchIdent = ident("batchIds")
-  for c in addedComps:
-    addedIds.add quote("@") do: toComponentId(`@c`)
-  if addedIds.len == 0:
-    addedIds = quote("@") do: array[0, int](`@addedIds`)
-
-  ## One typed batch activateSparseBit per component.
-  var activateBatchCode = newNimNode(nnkStmtList)
-  for c in addedComps:
-    activateBatchCode.add quote("@") do:
-      block:
-        let rawp = `@world`.registry.entries[toComponentId(`@c`)].rawPointer
-        var fr = castTo(rawp, `@c`, DEFAULT_BLK_SIZE)
-        fr.activateSparseBit(`@batchIdent`)
-
-  return quote("@") do:
-    block addComp:
-      if `@entities`.len == 0: break addComp
-
-      ## Collect ids once — shared across all per-component passes.
-      var `@batchIdent` = newSeqOfCap[uint](`@entities`.len)
-
-      ## Update archetype node per entity (runtime graph walk).
-      var lastArchID = -1
-      var lastArch: ArchetypeNode = nil
-      for i in 0..<`@entities`.len:
-        `@batchIdent`.add(`@entities`[i].id)
-        let archId = `@entities`[i].archID
-        if lastArchID != archID.int:
-          lastArchId = archID.int
-          lastArch = `@world`.archGraph.nodes[`@entities`[i].archID]
-          for cid in `@addedIds`:
-            lastArch = `@world`.archGraph.addComponent(lastArch, cid)
-
-        `@entities`[i].archID = lastArch.id
-
-      ## Typed batch activation — one castTo + one pass per component.
-      `@activateBatchCode`
-
-
-## removeComponent (sparse, single) — typed, zero vtable.
-macro removeComponent*(
-  world: var ECSWorld,
-  s: var SparseHandle,
-  removedComps: varargs[typed]
-): untyped =
-  var removedIds = newNimNode(nnkBracket)
-  for c in removedComps:
-    removedIds.add quote("@") do: toComponentId(`@c`)
-  if removedIds.len == 0:
-    removedIds = quote("@") do: array[0, int](`@removedIds`)
-
-  var deactivateCode = newNimNode(nnkStmtList)
-  for c in removedComps:
-    deactivateCode.add quote("@") do:
-      block:
-        let rawp = `@world`.registry.entries[toComponentId(`@c`)].rawPointer
-        var fr = castTo(rawp, `@c`, DEFAULT_BLK_SIZE)
-        fr.deactivateSparseBit(`@s`.id)
-
-  return quote("@") do:
-    block remComp:
-      var archNode = `@world`.archGraph.nodes[`@s`.archID]
-      for cid in `@removedIds`:
-        archNode = `@world`.archGraph.removeComponent(archNode, cid)
-
-      if archNode.id == `@s`.archID: break remComp
-
-      `@s`.archID = archNode.id
-      `@deactivateCode`
-
-## removeComponent (sparse, single) — typed, zero vtable, SWEntity overload.
-macro removeComponent*(
-  sw: var SWEntity,
-  removedComps: varargs[typed]
-): untyped =
-  quote do:
-    removeComponent(`sw`.w, `sw`.handle, `removedComps`)
-
-
-## removeComponent batch (sparse) — typed, zero vtable.
-macro removeComponent*(
-  world: ECSWorld,
-  entities: var openArray[SparseHandle],
-  removedComps: varargs[typed]
-): untyped =
-
-  var removedIds = newNimNode(nnkBracket)
-  for c in removedComps:
-    removedIds.add quote("@") do: toComponentId(`@c`)
-  if removedIds.len == 0:
-    removedIds = quote("@") do: array[0, int](`@removedIds`)
-
-  var deactivateBatchCode = newNimNode(nnkStmtList)
-  for c in removedComps:
-    deactivateBatchCode.add quote("@") do:
-      block:
-        let rawp = `@world`.registry.entries[toComponentId(`@c`)].rawPointer
-        var fr = castTo(rawp, `@c`, DEFAULT_BLK_SIZE)
-        fr.deactivateSparseBit(batchIds)
-
-  return quote("@") do:
-    block remComp:
-      if `@entities`.len == 0: break remComp
-
-      var batchIds = newSeqOfCap[uint](`@entities`.len)
-      for i in 0..<`@entities`.len:
-        batchIds.add(`@entities`[i].id)
-
-      
-      var lastArchID = -1
-      var lastArch: ArchetypeNode = nil
-      for i in 0..<`@entities`.len:
-        let archId = `@entities`[i].archID
-        if lastArchID != archID.int:
-          lastArchId = archID.int
-          lastArch = `@world`.archGraph.nodes[`@entities`[i].archID]
-
-          for cid in `@removedIds`:
-            lastArch = `@world`.archGraph.removeComponent(lastArch, cid)
-
-        `@entities`[i].archID = lastArch.id
-
-      `@deactivateBatchCode`
-## Deletes an entity from the sparse storage.
-##
-## @param w: The mutable `ECSWorld` instance.
-## @param s: The `SparseHandle` of the entity to delete.
 proc deleteEntity*(w: var ECSWorld, s: SparseHandle) =
+  ## Deletes an entity from the sparse storage.
+  ##
+  ## Parameters:
+  ## - w: The mutable `ECSWorld` instance.
+  ## - s: The `SparseHandle` of the entity to delete.
   var ev = w.events
   ev.emitSparseEntityDestroyed(s)
-  w.deleteSparseRow(s.id, w.archGraph.nodes[s.archID].componentIds)
+  let sIdx = s.id.toSparseIdx.int
+  let sArch = sparseArchAt(w.sparse_arch, sIdx)
+  let comps = nodeAt(w.archGraph.nodes, sArch).componentIds
+  w.deleteSparseRow(s.id, comps)
   # Increment generation to invalidate handles.
-  w.sparse_gens[s.id] += 1
+  incSparseGenAt(w.sparse_gens, sIdx)
 
-## Deletes an entity from the sparse storage using a SWEntity.
-proc deleteEntity*(sw: var SWEntity) =
-  deleteEntity(sw.w, sw.handle)
+proc migrateEntity*(w: var ECSWorld, s: SparseHandle, newArch: ArchetypeId) =
+  ## Migrates a sparse entity by activating and deactivating the component
+  ## slots that differ between its current archetype and `newArch`.
+  let sIdx = s.id.toSparseIdx.int
+  check(sIdx < w.sparse_arch.len,
+    "migrateEntity: sparse entity ID is out of bounds.")
+  check(s.gen == sparseGenAt(w.sparse_gens, sIdx),
+    "migrateEntity: stale sparse handle.")
+  check(newArch.uint16 < w.archGraph.nodes.len.uint16,
+    "migrateEntity: target archetype ID is out of bounds.")
+  let oldArch = sparseArchAt(w.sparse_arch, sIdx)
+  if newArch == oldArch: return
 
-proc migrateEntity(w: var ECSWorld, s: var SparseHandle,
-    newArch: var ArchetypeNode) =
-  let oldNode = addr w.archGraph.nodes[s.archID]
-  if newArch.id == s.archID: return
-
-  let toActivate = newArch.mask and not (oldNode.mask)
-  let toDeactivate = oldNode.mask and not (newArch.mask)
+  let oldMask = nodeAt(w.archGraph.nodes, oldArch).mask
+  let newMask = nodeAt(w.archGraph.nodes, newArch).mask
+  let toActivate = newMask and not oldMask
+  let toDeactivate = oldMask and not newMask
 
   w.deactivateComponentsSparse(s.id, toDeactivate)
-  s.archID = newArch.id
+  setSparseArchAt(w.sparse_arch, sIdx, newArch)
   w.activateComponentsSparse(s.id, toActivate)
 
-proc isAlive*(dw: DWEntity): bool = isAlive(dw.w, dw.handle)
-proc isAlive*(sw: SWEntity): bool = sw.handle.gen == sw.w.sparse_gens[sw.handle.id]
+proc migrateEntity*(w: var ECSWorld, entities: openArray[SparseHandle],
+    newArch: ArchetypeId) =
+  for entity in entities:
+    w.migrateEntity(entity, newArch)
 
-###################################################################################################################################################
-#################################################### SPARSE/DENSE OPERATIONS ######################################################################
-###################################################################################################################################################
+proc isAlive*(w: ECSWorld, s: SparseHandle): bool =
+  let sIdx = s.id.toSparseIdx.int
+  # s.id is an EntityId so toSparseIdx >= 0; guard against sparse_gens.len
+  {.assume: sIdx >= 0.}
+  sIdx < w.sparse_gens.len and s.gen == sparseGenAt(w.sparse_gens, sIdx)
 
-## Converts a Sparse entity into a Dense entity.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param s: The `SparseHandle` to convert.
-## @return: A new `DWEntity` representing the entity in dense storage.
+# ################################################################################################################################################# #
+# ################################################### SPARSE/DENSE OPERATIONS ##################################################################### #
+# ################################################################################################################################################# #
+
 proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
-  var archNode = world.archGraph.nodes[s.archID]
-  var d = world.createEntity()
-  world.migrateEntity(d, archNode)
+  ## Converts a Sparse entity into a Dense entity.
+  ##
+  ## Parameters:
+  ## - world: The mutable `ECSWorld` instance.
+  ## - s: The `SparseHandle` to convert.
+  ##
+  var d = world.createDenseEntity(ArchetypeId(0'u16))
+  let sIdx = s.id.toSparseIdx.int
+  let sArch = sparseArchAt(world.sparse_arch, sIdx)
+  world.migrateEntity(d, sArch)
 
   # Iterate through the component mask to find active components.
-  for id in archNode.componentIds:
-    var entry = world.registry.entries[id]
+  let comps = nodeAt(world.archGraph.nodes, sArch).componentIds
+  for ci in 0 ..< comps.len:
+    let id = comps[ci]
+    var entry = entryAt(world.registry.entries, id.int)
 
     # Invoke the specific copy operation (Sparse to Dense).
-    entry.overrideDSOp(entry.rawPointer, d.id, s.id)
+    # d is a live DenseHandle so d.widx < world.entities.len
+    {.assume: d.widx.int >= 0 and d.widx.int < world.entities.len.}
+    entry.raw.overrideDS(d.id, s.id)
 
   # Cleanup the original Sparse entity.
   var ev = world.events
@@ -629,34 +521,34 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
 
   return d
 
-## Converts a SWEntity into a DWEntity.
-proc makeDense*(sw: var SWEntity): DWEntity =
-  DWEntity(handle: makeDense(sw.w, sw.handle), w: sw.w)
-
-## Converts a Dense entity into a Sparse entity.
-##
-## @param world: The mutable `ECSWorld` instance.
-## @param d: The `DenseHandle` to convert.
-## @return: A new `SWEntity` representing the entity in sparse storage.
 proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
-  var comps = world.archGraph.nodes[d.obj.archetypeId].componentIds
-  var s = world.createSparseEntity()
-  world.migrateEntity(s, world.archGraph.nodes[d.obj.archetypeId])
+  ## Converts a Dense entity into a Sparse entity.
+  ##
+  ## Parameters:
+  ## - world: The mutable `ECSWorld` instance.
+  ## - d: The `DenseHandle` to convert.
+  ##
+  # d is a live DenseHandle pointing to a valid Entity and ArchetypeId
+  {.assume: d.widx.int >= 0 and d.widx.int < world.entities.len.}
+  let dArch = d.obj.archetypeId
+  var comps = nodeAt(world.archGraph.nodes, dArch).componentIds
+  var s = world.createSparseEntity(ArchetypeId(0'u16))
+  world.migrateEntity(s, dArch)
 
   # Iterate through the component mask.
   for id in comps:
-    var entry = world.registry.entries[id]
+    var entry = entryAt(world.registry.entries, id.int)
 
     # Invoke the specific copy operation (Dense to Sparse).
-    entry.overrideSDOp(entry.rawPointer, s.id, d.id)
+    # d is a live DenseHandle so d.widx < world.entities.len
+    {.assume: d.widx.int >= 0 and d.widx.int < world.entities.len.}
+    entry.raw.overrideSD(s.id, d.id)
 
   # Cleanup the original Dense entity.
   var ev = world.events
   ev.emitSparsified(d, s)
+  # d.widx remains valid until deleteEntity(d) completes
+  {.assume: d.widx.int >= 0 and d.widx.int < world.entities.len.}
   world.deleteEntity(d)
 
   return s
-
-## Converts a DWEntity into a SWEntity.
-proc makeSparse*(dw: var DWEntity): SWEntity =
-  SWEntity(handle: makeSparse(dw.w, dw.handle), w: dw.w)

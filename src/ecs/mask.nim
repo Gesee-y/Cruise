@@ -1,166 +1,153 @@
-####################################################################################################################################################
-################################################################ ARCHETYPES MASK ###################################################################
-####################################################################################################################################################
+# ################################################################################################################################################## #
+# ############################################################### ARCHETYPES MASK ################################################################## #
+# ################################################################################################################################################## #
 
-const 
-  MAX_COMPONENTS = MAX_COMPONENT_LAYER * sizeof(uint) * 8
+import std/[bitops, hashes]
+import ./constants
 
-type
-  ComponentId* = range[0..MAX_COMPONENTS-1]
+{.feature: "staticContracts".}
 
-template `and`(a,b:ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+type ArchetypeMask* = array[MAX_COMPONENT_LAYER, uint]
+
+func `and`*(a,b:ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] and b[i])
 
   res
 
-template `or`(a,b:ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+func `or`*(a,b:ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] or b[i])
 
   res
 
-template `xor`(a,b:ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+func `xor`*(a,b:ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = (a[i] xor b[i])
 
   res
-  
-template `not`(a: ArchetypeMask | ptr ArchetypeMask):untyped =
-  var res:ArchetypeMask
+
+func `not`*(a: ArchetypeMask): ArchetypeMask =
+  var res: ArchetypeMask = default(ArchetypeMask)
 
   for i in 0..<MAX_COMPONENT_LAYER:
     res[i] = not a[i]
 
   res
 
-template setBit(a:var ArchetypeMask, i,j:int) =
+func setBit*(a:var ArchetypeMask, i,j:int) {.requires: i >= 0 and i < MAX_COMPONENT_LAYER and j >= 0 and j < UINT_BITS.} =
   a[i] = a[i] or 1.uint shl j
 
-template setBit(a:var ArchetypeMask, i:int) =
-  let s = sizeof(uint)*8
-  a.setBit(i div s, i mod s)
+func setBit*(a:var ArchetypeMask, i:int) {.requires: i >= 0 and i < MAX_COMPONENTS.} =
+  let r = i shr BIT_DIVIDER
+  let c = i and BIT_REMAINDER
 
-template setBit(a:var ArchetypeMask, ids:openArray) =
-  let s = sizeof(uint)*8
+  a.setBit(r, c)
 
-  for i in ids:
-    a.setBit(i div s, i mod s)
-
-template unSetBit(a:var ArchetypeMask, i,j:int) =
+func unSetBit*(a:var ArchetypeMask, i,j:int) {.requires: i >= 0 and i < MAX_COMPONENT_LAYER and j >= 0 and j < UINT_BITS.} =
   a[i] = a[i] and not (1.uint shl j)
 
-template unSetBit(a:var ArchetypeMask, ids:openArray) =
-  let s = sizeof(uint)*8
+func unSetBit*(a:var ArchetypeMask, i:int) {.requires: i >= 0 and i < MAX_COMPONENTS.} =
+  let r = i shr BIT_DIVIDER
+  let c = i and BIT_REMAINDER
 
-  for i in ids:
-    a.unSetBit(i div s, i mod s)
+  a.unSetBit(r, c)
 
-template unSetBit(a:var ArchetypeMask, i:int) =
-  let s = sizeof(uint)*8
-  a.unSetBit(i div s, i mod s)
+template getBit*(a:var ArchetypeMask, i,j:int):uint {.requires: i >= 0 and i < MAX_COMPONENT_LAYER and j >= 0 and j < UINT_BITS.} =
+  (a[i] shr j).uint and 1.uint
 
-template getBit(a:var ArchetypeMask, i,j:int):uint =
-  (a[i] shr j) and 1
+template getBit*(a:var ArchetypeMask, i:int):uint {.requires: i >= 0 and i < MAX_COMPONENTS.} =
+  let r = i shr BIT_DIVIDER
+  let c = i and BIT_REMAINDER
 
-template getBit(a:var ArchetypeMask, i:int):uint =
-  let s = sizeof(uint)*8
-  a.getBit(i div s, i mod s)
+  a.getBit(r, c)
 
 {.push inline.}
 
-proc maskOf(ids: varargs[int]): ArchetypeMask =
-  var m: ArchetypeMask
-  let S = sizeof(uint)*8
+func maskOf*(ids: varargs[ComponentId]): ArchetypeMask =
+  var m: ArchetypeMask = default(ArchetypeMask)
   for id in ids:
-    let layer = id shr 6
-    let bit   = id and 63
+    let layer = id shr BIT_DIVIDER
+    let bit = id and BIT_REMAINDER
     m[layer] = m[layer] or (1.uint shl bit)
   return m
 
-proc isEmpty*(mask: ArchetypeMask): bool =
+func isEmpty*(mask: ArchetypeMask): bool =
   for layer in mask:
     if layer != 0:
       return false
   return true
 
-proc `==`*(a, b: ArchetypeMask | ptr ArchetypeMask): bool =
+func `==`*(a, b: ArchetypeMask): bool =
   for i in 0..<MAX_COMPONENT_LAYER:
     if a[i] != b[i]:
       return false
   return true
 
-proc withComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
-  let layer = comp shr 6  # div 64
-  let bit = comp and 63   # mod 64
+func withComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
+  let layer = comp shr BIT_DIVIDER
+  let bit = comp and BIT_REMAINDER
   mask[layer] = mask[layer] or (1'u shl bit)
 
-proc withComponent*(mask: ArchetypeMask | ptr ArchetypeMask, comp: ComponentId): ArchetypeMask =
+func withComponent*(mask: ArchetypeMask, comp: ComponentId): ArchetypeMask =
   result = mask
-  let layer = comp shr 6  # div 64
-  let bit = comp and 63   # mod 64
+  let layer = comp shr BIT_DIVIDER
+  let bit = comp and BIT_REMAINDER
   result[layer] = result[layer] or (1'u shl bit)
 
-proc withoutComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
-  let layer = comp shr 6  # div 64
-  let bit = comp and 63   # mod 64
+func withoutComponentInPlace*(mask: var ArchetypeMask, comp: ComponentId) =
+  let layer = comp shr BIT_DIVIDER
+  let bit = comp and BIT_REMAINDER
   mask[layer] = mask[layer] and not (1'u shl bit)
 
-proc withoutComponent*(mask: ArchetypeMask | ptr ArchetypeMask, comp: ComponentId): ArchetypeMask =
+func withoutComponent*(mask: ArchetypeMask, comp: ComponentId): ArchetypeMask =
   result = mask
-  let layer = comp shr 6
-  let bit = comp and 63
+  let layer = comp shr BIT_DIVIDER
+  let bit = comp and BIT_REMAINDER
   result[layer] = result[layer] and not (1'u shl bit)
 
-proc hasComponent*(mask: ArchetypeMask | ptr ArchetypeMask, comp: ComponentId | int): bool =
-  let layer = comp shr 6
-  let bit = comp and 63
+func hasComponent*(mask: ArchetypeMask, comp: ComponentId): bool =
+  let layer = comp shr BIT_DIVIDER
+  let bit = comp and BIT_REMAINDER
   return (mask[layer] and (1'u shl bit)) != 0
 
-proc componentCount*(mask: ArchetypeMask | ptr ArchetypeMask): int =
+func componentCount*(mask: ArchetypeMask): int {.ensures: result >= 0 and result <= MAX_COMPONENTS.} =
   result = 0
-  for layer in mask:
-    result += popcount(layer)
+  for i in 0..<MAX_COMPONENT_LAYER:
+    let layer = mask[i]
+    result = popcount(layer)
+
+  {.assume: result >= 0 and result <= MAX_COMPONENTS.}
 
 {.pop.}
 
-proc hash*(mask: ArchetypeMask | ptr ArchetypeMask): Hash =
-  result = !$(hash(mask[0]) !& hash(mask[1]) !& hash(mask[2]) !& hash(mask[3]))
+func hash*(mask: ArchetypeMask): Hash =
+  result = !$(hash(mask[0]))
+  for i in 1..<mask.len:
+    result = result !& hash(mask[i])
 
-proc getComponents*(mask: ArchetypeMask | ptr ArchetypeMask): seq[int] =
+func getComponents*(mask: ArchetypeMask): seq[ComponentId] =
   let count = mask.componentCount()
-  result = newSeqOfCap[int](count)
-  
+  result = newSeqOfCap[ComponentId](count)
+
   for layer in 0..<MAX_COMPONENT_LAYER:
     var bits = mask[layer]
     if bits == 0: continue
-    
+
     let baseId = layer shl 6  # * 64
-    
+
     while bits != 0:
-      let tz = countTrailingZeroBits(bits)
+      let tz = trailingZeroBits(bits)
       result.add(baseId + tz)
       bits = bits and (bits - 1)
 
-
-proc matches*(arch, incl, excl: ArchetypeMask): bool {.inline.} =
-  ## Aggressive, single-pass archetype matching.
-  ## Checks if (arch and incl) == incl AND (arch and excl) == 0.
-  for i in 0..<MAX_COMPONENT_LAYER:
-    let a = arch[i]
-    let in_m = incl[i]
-    let ex_m = excl[i]
-    if (a and in_m) != in_m: return false
-    if (a and ex_m) != 0: return false
-  return true
-
-proc matches*(arch, incl, excl: ptr ArchetypeMask): bool {.inline.} =
+func matches*(arch, incl, excl: ArchetypeMask): bool {.inline.} =
   ## Aggressive, single-pass archetype matching.
   ## Checks if (arch and incl) == incl AND (arch and excl) == 0.
   for i in 0..<MAX_COMPONENT_LAYER:

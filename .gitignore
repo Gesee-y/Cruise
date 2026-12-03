@@ -1,2 +1,8 @@
+/testresults/
+/tests/megatest.nim
+/nimcache/
 *.exe
 *.txt
+.nimcache
+nimcache*
+test_frag.nim

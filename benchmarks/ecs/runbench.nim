@@ -1,13 +1,13 @@
-include "../../src/ecs/table.nim"
+import "../../src/ecs/table.nim"
 
 # =========================
 # Benchmark template
 # =========================
-include "../../src/profile/benchmarks.nim"
+import "../../src/profile/benchmarks.nim"
 
-const SAMPLE = 10000
+const SAMPLE = 100
 const WARMUP = 1
-const ENTITY_COUNT = 1000
+const ENTITY_COUNT = 10000
 
 # =========================
 # Components
@@ -31,11 +31,8 @@ type
   Timer[T] = object
     remaining:T
 
-proc newTimer[T](r:T):Timer[T] = Timer[T]() 
+proc newTimer[T: HasDefault](r:T):Timer[T] = Timer[T]() 
 proc newPosition(x,y:float32):Position = Position() 
-proc setComponent[T](blk: ptr T, i:uint, v:Position) =
-  blk.data.x[i] = v.x*2
-  blk.data.y[i] = v.y/2
 
 # =========================
 # World setup
@@ -67,24 +64,64 @@ proc runDenseBenchmarks() =
   # Create single sparse entity
   # ------------------------------
   suite.add benchmarkWithSetup(
-    "create entity",
+    "create entity with component objects",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
       var node = w.archGraph.findArchetype([0, 1])
-      var ents:seq[DenseHandle]
+      var ents:seq[DenseHandle] = @[]
       for i in 0..<ENTITY_COUNT:
-        ents.add w.createEntity(Position, Velocity)
+        ents.add w.createDenseEntity((Position(), Velocity()))
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
       for i in 0..<ENTITY_COUNT:
-        discard w.createEntity(Position, Velocity)
+        discard w.createDenseEntity((Position(), Velocity()))
     )
   )
-  showDetailed(suite.benchmarks[0])
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "create entity with components id",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var node = [0.ComponentId, 1.ComponentId]
+      var ents:seq[DenseHandle] = @[]
+      for i in 0..<ENTITY_COUNT:
+        ents.add w.createDenseEntity(node)
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (
+      for i in 0..<ENTITY_COUNT:
+        discard w.createDenseEntity(node)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "create entity with archetype",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var node = w.archGraph.findArchetype([0, 1])
+      var ents:seq[DenseHandle] = @[]
+      for i in 0..<ENTITY_COUNT:
+        ents.add w.createDenseEntity(node)
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (
+      for i in 0..<ENTITY_COUNT:
+        discard w.createDenseEntity(node)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "create entity batch",
@@ -92,33 +129,68 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
-      discard w.createEntities(ENTITY_COUNT, Position, Velocity)
+      discard w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
     )
   )
-  showDetailed(suite.benchmarks[1])
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "create entity batch with components id",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var node = [0.ComponentId, 1.ComponentId]
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, node)
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (
+      discard w.createDenseEntities(ENTITY_COUNT, node)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "create entity batch with archetype",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var node = w.archGraph.findArchetype([0, 1])
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, node)
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (
+      discard w.createDenseEntities(ENTITY_COUNT, node)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
 
   # ------------------------------
   # Delete dense entity
   # ------------------------------
   suite.add benchmarkWithSetup(
     "delete entity",
-    Sample,
-    Warmup,
+    SAMPLE,
+    WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
     )
     ,
     for e in ents.mitems:
       w.deleteEntity(e)
   )
-  showDetailed(suite.benchmarks[2])
+  showDetailed(suite.benchmarks[^1])
 
+#[
   suite.add benchmarkWithSetup(
     "query creation",
     SAMPLE,
@@ -131,7 +203,7 @@ proc runDenseBenchmarks() =
       discard query(w, Position and Velocity)
     )
   )
-  showDetailed(suite.benchmarks[3])
+  showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "dense query creation",
@@ -146,7 +218,7 @@ proc runDenseBenchmarks() =
         continue
     )
   )
-  showDetailed(suite.benchmarks[4])
+  showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "iteration",
@@ -163,15 +235,12 @@ proc runDenseBenchmarks() =
       for (bid, r) in w.denseQuery(query(w, Position and Velocity)):
         var x = addr posc.blocks[bid].data.x
         let dx = addr velc.blocks[bid].data.x
-        var y = addr posc.blocks[bid].data.y
-        let dy = addr velc.blocks[bid].data.y
 
         for i in r:
           x[i] += dx[i]
-          y[i] += dy[i]
     )
   )
-  showDetailed(suite.benchmarks[5])
+  showDetailed(suite.benchmarks[^1])
 
   var s = 0'f32
   suite.add benchmarkWithSetup(
@@ -189,7 +258,7 @@ proc runDenseBenchmarks() =
         s += posc[e].x
     )
   )
-  showDetailed(suite.benchmarks[6])
+  showDetailed(suite.benchmarks[^1])
   
   suite.add benchmarkWithSetup(
     "write",
@@ -205,7 +274,7 @@ proc runDenseBenchmarks() =
         posc[e] = Position(x:s)
     )
   )
-  showDetailed(suite.benchmarks[7])
+  showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "add component",
@@ -216,16 +285,38 @@ proc runDenseBenchmarks() =
       var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
       
       for e in ents:
-        w.addComponent(e, Acceleration.toComponentId)
+        w.addComponent(e, Acceleration)
       for e in ents:
-        w.removeComponent(e, Acceleration.toComponentId)
+        w.removeComponent(e, Acceleration)
     ),
     (
       for e in ents:
-        w.addComponent(e, Acceleration.toComponentId)
+        w.addComponent(e, Acceleration)
     )
   )
-  showDetailed(suite.benchmarks[8])
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "add component typed",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var ents:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
+      var entsRes:seq[TDHandle[[7'u, 0'u, 0'u, 0'u]]]
+      var entsRun:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]]
+
+      for e in ents:
+        entsRes.add w.addComponent(e, Acceleration)
+      for e in entsRes:
+        entsRun.add w.removeComponent(e, Acceleration)
+    ),
+    (
+      for e in ents:
+        discard w.addComponent(e, Acceleration)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "remove component",
@@ -236,14 +327,34 @@ proc runDenseBenchmarks() =
       var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
       
       for e in ents:
-        w.addComponent(e, Velocity.toComponentId)
+        w.addComponent(e, Velocity)
     ),
     (
       for e in ents:
-        w.removeComponent(e, Velocity.toComponentId)
+        w.removeComponent(e, Velocity)
     )
   )
-  showDetailed(suite.benchmarks[9])
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "remove component typed",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var ents:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
+      var entsRes:seq[TDHandle[[7'u, 0'u, 0'u, 0'u]]]
+      var entsRun:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]]
+
+      for e in ents:
+        entsRes.add w.addComponent(e, Acceleration)
+    ),
+    (
+      for e in entsRes:
+        discard w.removeComponent(e, Acceleration)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "add remove component",
@@ -254,17 +365,40 @@ proc runDenseBenchmarks() =
       var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
       
       for e in ents:
-        w.addComponent(e, Acceleration.toComponentId)
+        w.addComponent(e, Acceleration)
       for e in ents:
-        w.removeComponent(e, Acceleration.toComponentId)
+        w.removeComponent(e, Acceleration)
     ),
     (
       for e in ents:
-        w.addComponent(e, Acceleration.toComponentId)
-        w.removeComponent(e, Acceleration.toComponentId)
+        w.addComponent(e, Acceleration)
+        w.removeComponent(e, Acceleration)
     )
   )
-  showDetailed(suite.benchmarks[10])
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "add/remove component typed",
+    SAMPLE,
+    WARMUP,
+    (
+      var w = setupWorldNoEnt()
+      var ents:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
+      var entsRes:seq[TDHandle[[7'u, 0'u, 0'u, 0'u]]]
+      var entsRun:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]]
+
+      for e in ents:
+        entsRes.add w.addComponent(e, Acceleration)
+      for e in entsRes:
+        entsRun.add w.removeComponent(e, Acceleration)
+    ),
+    (
+      for e in ents:
+        let re = w.addComponent(e, Acceleration)
+        discard w.removeComponent(re, Acceleration)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "migrate_dense_entity",
@@ -286,7 +420,7 @@ proc runDenseBenchmarks() =
         migrateEntity(w, e, archDest)
     )
   )
-  showDetailed(suite.benchmarks[11])
+  showDetailed(suite.benchmarks[^1])
   
   suite.add benchmarkWithSetup(
     "migrate dense entity batch",
@@ -305,8 +439,8 @@ proc runDenseBenchmarks() =
       migrateEntity(w, ents, archDest)
     )
   )
-  showDetailed(suite.benchmarks[12])
+  showDetailed(suite.benchmarks[^1])
   suite.showSummary()
 #  suite.saveSummary("cr_dense")
-
+]#
 runDenseBenchmarks()

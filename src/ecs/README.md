@@ -92,6 +92,36 @@ world.registerComponent(Tag)
 world.registerComponent(Inventory[Sword])
 ```
 
+* **Dynamic components**: Cruise allows you to use **dynamic components** which are evaluated at runtime and create a new archetype. It's the building block that allows you to build complex relationships.
+
+```nim
+let e = world.createEntity(Pos, Vel, 6, myRuntimeFunc(5))
+let q = world.query(Pos and myRuntimeFunc(5))
+```
+
+```nim
+# Assuming there is a function to get the id of the parent
+# Just a conceptual example
+
+proc executeTransform(world: ECSWorld, parentID=someRootID)
+for (bid, r, transform) in world.executeDQuery(world.query(Transform and parentId)):
+  for i in r:
+    doStuff()
+    
+  for i in r:
+    executeTransform(world, e.getId())
+```
+
+* **Typed functional API**: That allows for way faster operations per entities by encoding the entity signature in the handle. This is totally compatible with the old API
+
+```nim
+let e = world.createEntity(Position) # or createTEntity to directly make a typed entity
+let et = e.toTyped(Position) # We list the component that the entity has
+let et2 = world.addComponent(et, Position) # Now et2 has the new signature, this is way faster that doing it with `e` which would use vtable
+```
+
+* **GPU Compatible**: Through [Cruise GPGPU](../gpuarray), you can easily use GPU based fragments blocks and use Cruise abstractions to work on them
+
 * **Setters / getters**: Cruise allows you to define setters and getters for your components. This makes tracking changes easier and simplifies component usage. The compiler ensures they have no side effects.
 
 ```nim
@@ -142,11 +172,11 @@ for (bid, r) in world.denseQuery(sig):
 newSystem myPlugin, mySys[Pos, var Vel]:
   # Some fields
 
-method update(sys::mySys) =
+method update(sys: mySys) =
   # my update
 ```
 
-* **Integrated event system**: Cruise ECS allowsq you to listen for events such as entity creation and more:
+* **Integrated event system**: Cruise ECS allows you to listen for events such as entity creation and more:
 
 ```nim
 world.events.onDenseComponentAdded do _:
@@ -156,7 +186,7 @@ world.events.onDenseComponentAdded do _:
 * **Powerful query system**: Cruise ECS provides a powerful and expressive query syntax:
 
 ```nim
-var sig = world.query(Modified[Position] and Velocity and not Tag)
+var sig = world.query(Modified[Position] and Velocity and myRuntimeValue and not Tag)
 sig.addFilter(MyCustomQueryFilter)
 # The signature can then be used for sparse or dense queries
 ```

@@ -1,5 +1,9 @@
 # Cruise : Game engine kernel in Nim
 
+![Tests status](https://github.com/Gesee-y/Cruise/actions/workflows/tests.yml/badge.svg)
+![Docs](https://img.shields.io/github/actions/workflow/status/Gesee-y/Cruise/docs.yml?label=docs&status=latest)
+[Support the project]((https://github.com/Gesee-y/Cruise/blob/undertale-engine/FUNDING.md))
+
 Once upon a time, making a game was long, tremendous and insane task. People would often need to build their own game engine before being able to make their game logics. But nowadays, the rise of game engines has allowed peoples to focus on creativity rather than fighting with low level details.
 While being an extreme time saver, regular game engines often have their limitations which may be **cost**, **technical debt**, **performances**, etc.
 So here is **Cruise**, not a game engine in the regular sense (you can't have a full game JUST by using Cruise) but a **kernel**. This means it offers all the core functionnality ones need for their engine or game.
@@ -8,7 +12,7 @@ So here is **Cruise**, not a game engine in the regular sense (you can't have a 
 
 So, why bother using Cruise ? What does it offer the plethora of game engines out there doesn't offer ? It's simple and can be covered in multiple point.
 
-* A **Shader VM** entirely built in Nim. This is a shader program that interprets other shader program. Through Nim metaprogramming capabilities, Cruise builds his own IR that convert your program to your shader language and to a custom bytecode. That bytecode can then be loaded in the interpreter shader to execute your original shader **without recompilation**, giving you time to load the original, specific and optimized shader asynchronously without object magically popping from nowhere. **No more compilation stutter**, **No more ubershaders**, **No more loading screens for shaders**. The interpreter is written in Nim, you shader written in Nim, the bytecode from Nim. One language and target any shader language.
+* A **Shader VM** entirely built in Nimony. This is a shader program that interprets other shader program. Through Nimony's compiler plugins, Cruise builds his own IR that convert your program to your shader language and to a custom bytecode. That bytecode can then be loaded in the interpreter shader to execute your original shader **without recompilation**, giving you enough time to load the original, specific and optimized shader asynchronously without object magically popping from nowhere. **No more compilation stutter**, **No more ubershaders**, **No more loading screens for shaders**. The interpreter is written in Nim, you shader written in Nim, the bytecode from Nim. One language and target any shader language.
 
 * A flexible, extensible, performant, and simple core architecture.
 All that through a **Dual DAG** (Direct Acyclic Graph) architecture.
@@ -35,8 +39,6 @@ This architecture offers several advantages:
 
 - **[Secure and flexible plugin system](https://github.com/Gesee-y/Cruise/tree/main/src/plugins)**: Built around a Dual DAG, it allows you to extend Cruise, share your own plugin and collaborate without too much hassle. Each system of the plugin have his own inteface to safely interact with his dependencies.
 
-- **Optimal system scheduling**: Through topological sort, Cruise ensure your systems are executed in the most efficient way.
-
 - **Game logics as first class citizens**: Your customs systems have as much power as the core ones. They are easy to define and scheduled.
 
 - **[CLI tool](https://github.com/Gesee-y/Cruise/tree/main/src/cli)**: To manage plugins, get them, solve dependencies, etc. ![Cruise CLI overview](https://github.com/Gesee-y/Cruise/blob/main/assets%2Fcruise_cli.PNG)
@@ -53,6 +55,8 @@ let c = a.cross(b)
 
 - **[Projective Geometrical Algebra](https://github.com/Gesee-y/Cruise/tree/main/src/pga)**: Being one of the first Nim's engine to provide this, Cruise allows your to use PGA for your games which allows unified 2D and 3D logics, simple collision detection, and more.
 
+- **[Vector spaces](https://github.com/Gesee-y/Cruise/tree/main/src/vspace)**: Offers a generalized interface for vector/color space, allowing the use of user defined type as colors or coordinates.
+
 - **[Event System](https://github.com/Gesee-y/Cruise/tree/main/src/events)**: Cruise provides you 2 event system, a lightweight synchronous one that can be use for simple cases, and a complex one leveraging the full powers of reactive programming such as merging, filtering, delays, throttling,  etc.
 
 - **[File System](https://github.com/Gesee-y/Cruise/tree/main/src/filesys)**: Easy to use file management system for editors and file watching enable hot reload independently of the OS.
@@ -61,7 +65,7 @@ let c = a.cross(b)
 
 - **[GPGPU](https://github.com/Gesee-y/Cruise/tree/main/src/gpuarray)**: Cruise allows you to port seq/arrays operations on GPU to accelerate your calculations. It's provide the abstract `GPUSeq` and `GPUArray` that are easy to extend. There is already a CPU and OpenCL backend.
 
-- **[Optional ECS](https://github.com/Gesee-y/Cruise/tree/main/src/assets)**: Cruise provides a high performances, optional ECS based on a fragmented storage. Allowing to mimick archetypes and sparse sets in the same structure without losing the best of both.
+- **[Optional ECS](https://github.com/Gesee-y/Cruise/tree/main/src/ecs)**: Cruise provides a high performances, optional ECS based on a fragmented storage. Allowing to mimick archetypes and sparse sets in the same structure without losing the best of both.
 
 - **[Audio engine](https://github.com/Gesee-y/Cruise/blob/main/src/audio)**: Cruise offers an audio engine, abstracted across platforms allowing you to audio on windows, linux, macos, web.
 
@@ -71,14 +75,21 @@ let c = a.cross(b)
 
 - **[Backend agnostic rendering](https://github.com/Gesee-y/Cruise/tree/main/src/render)**: Command buffer based renderer, an everything as resource philosophy, 
 
-- **[Nim Shaders]**: Cruise allows you to write your shader in nim, compile them to OpenCL or ~~GLSL 4.3, then use [shaderc](https://github.com/RowDaBoat/shadercnim) to compile it to other shading backend~~. This even allows you to test your shader on CPU!
+- **[Nim Shaders](https://github.com/Gesee-y/Cruise/tree/main/src/CVM)**: Cruise allows you to write your shader in nim, compile them to OpenCL or GLSL 3.3, then use [shaderc](https://github.com/RowDaBoat/shadercnim) to compile it to other shading backend. This even allows you to test your shader on CPU!
+Through the VM availables in CVM, you can even execute dynamic CPU code in it, or just use it as a placeholder during shader compilation to avoid stutter without losing quality
 
 ```nim
-proc myShader(fragCoord: MyVec4, uv: MyVec2) =
-  fragCoord.x = uv.x
-  fragCoord.y = uv.y
+import CVM/bytecode
 
-let result = compileToGLSL(myShader)
+translateToBytecode()
+translateToOpenCL()
+setShaderName("myShader")
+
+var N {.uniform.}: int = 0
+
+proc main(i {.globalIndex.}: int, a {.ssbo.}: seq[int], b {.ssbo.}: seq[int], c {.ssbo.}: var seq[int]):
+  if i < N:
+    c[i] = a[i] + b[i]
 ```
 
 - **[Standard Plugins](https://github.com/Gesee-y/Cruise/tree/main/stdplugin)**: Cruise offers a set of default plugins like: render graph with multi-pass, aliasing, fully backend-agnostic. A SceneTree, SDL implementation of the abstraction,and more.
@@ -129,7 +140,7 @@ app.quitSDL3App()
 - **[SDL Render](https://github.com/Gesee-y/Cruise/tree/main/stdplugin/sdlrender)**: An implementation of a renderer using the rendering interface, allows you to draw, manage resources and batch draw calls or even integrate it with a render graph.
 ```nim
 import Cruise/src/render/render
-import Cruise/stdplugin//rendergraph/core
+import Cruise/stdplugin/rendergraph/core
 import Cruise/stdplugin/sdlrender/sdlrender
 import Cruise/stdplugin/sdlwin/sdlwin
 import math
@@ -159,7 +170,7 @@ while running:
     ren.beginFrame()
 
     ren.DrawCircleAdv(
-      fpoint(float32(W)*0.5 + cos(t)*150, float32(H)*0.5 + sin(t)*150),
+      fpoint(float32(800)*0.5 + cos(t)*150, float32(600)*0.5 + sin(t)*150),
       30, rgba(255,100,50,200), filled=true)
 
     ren.endFrame()
@@ -171,6 +182,12 @@ ren.teardown()
 ## Example
 
 You can see examples and some little games made with Cruise [here](https://github.com/Gesee-y/Cruise/tree/main/examples)
+
+## Contribution
+
+Contribution for any of the modules of Cruise are welcome!
+If you would like to support it's creator, leave a tip [here]((https://github.com/Gesee-y/Cruise/blob/undertale-engine/FUNDING.md))
+
 
 ## License
 

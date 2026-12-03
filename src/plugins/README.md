@@ -16,17 +16,17 @@ Systems are built around the `EffectivePluginNode` concept, which requires imple
 * `awake`: Initialize the system
 * `update`: Run the system every frame
 * `shutdown`: Stop the system and release resources
-* `getCapability`: Provide an interface for dependent systems
 
 ## Capability
 
-A capability is the interface a system exposes to its dependencies. For example:
+A capability is the interface a system exposes to its dependencies.
+This is simply done through exported field.
 
 ```nim
 type
   MySys = object of PluginNode
     count: int
-    value: int
+    value*: int # Can only access `value`
 
 method update(s: var MySys, dt: float) =
   s.count += s.value
@@ -34,29 +34,8 @@ method update(s: var MySys, dt: float) =
 ## In a dependent system
 
 var dep = node.getDependency[MySys]()
-dep.value = 1
-dep.count = 0  # Modifying count here can break MySys unexpectedly
-```
-
-Using capabilities makes this safer:
-
-```nim
-type
-  Incrementer = ref object
-    value: int
-
-  MySys = object of PluginNode
-    count: int
-    cap: Incrementer
-
-method getCapability(s: MySys): Incrementer = s.cap
-method update(s: var MySys, dt: float) =
-  s.count += s.cap.value
-
-## In a dependent system
-
-var inc = node.getDependency[MySys]() # Only access the interface provided
-inc[].value = 1
+dep.value = 1 # Ok
+dep.count = 0 # Error: Can't access `count`
 ```
 
 With this approach, multiple independent plugins can interact safely, without risking corruption of internal state.
@@ -73,6 +52,33 @@ gameLogic MyLogic:
   ## Some code
 
 var logic:MyLogic
+```
+
+## Message Passing
+
+Systems can only access their dependencies, but if we let them modify those dependencies to solve our feedback problem, we end up with two issues:
+
+* This can cause race conditions if multiple systems try to modify the same dependency simultaneously.
+* We still can't access systems that aren't in the current node's graph.
+
+A way to solve both of these is to use **message passing**, a concept from **Event-Driven Architecture**. This allows any system to have an impact on another by simply passing a message onto the bus. Wherever the target system is, it will catch the message at some point — on the next run if it's earlier in the graph, or the current run if it's later — and act accordingly.
+
+But aren't we just inheriting all the problems of event-driven architecture?
+
+* Unknown ordering
+* Traceability hell
+* Unstable system ordering
+* Copies and no mechanism to handle shared data
+
+...
+
+Wait — haven't we already solved the first three issues with our DAG? That's the magic. We get the best of EDA without its pain points. But we still have the shared data issue
+
+So this looks like this
+
+```nim
+let messages = sys.getMessage[:MyType]()
+sys.addMessage(SomeType())
 ```
 
 ## World data
@@ -114,3 +120,5 @@ Except that you're not limited to components, you can for example use it for saf
 
 Then the dependency DAG and resource DAG are used to compute the final execution order of the systems.
 Both graphs are dynamic. You can change dependencies between systems at runtime and the data they access but it's recommended to do it in one phase then at the next call to `update` the graph will detect the changes and recompute the correct order.
+
+The status is to notify depedent systems about what happened

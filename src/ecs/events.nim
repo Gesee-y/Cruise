@@ -1,69 +1,66 @@
-import tables
+# ################################################################################################# #
+# ########################################### EVENTS ############################################## #
+# ################################################################################################# #
 
-###################################################################################################
-############################################ EVENTS ##############################################
-###################################################################################################
-
-## Event emitted when a dense entity is created.
-## Fired after the entity has been allocated and registered.
 type
   DenseEntityCreatedEvent* = object
-    ## Handle of the newly created dense entity.
+    ## Event emitted when a dense entity is created.
+    ## Fired after the entity has been allocated and registered.
     entity*: DenseHandle
 
-  ## Event emitted when a dense entity is destroyed.
-  ## `last` represents the last valid dense index before destruction.
   DenseEntityDestroyedEvent* = object
+    ## Event emitted when a dense entity is destroyed.
+    ## `last` represents the last valid dense index before destruction.
     entity*: DenseHandle
-    last*: uint
+    last*: EntityId
     w*: pointer
 
-  ## Event emitted when one or more components are added to a dense entity.
   DenseComponentAddedEvent* = object
+    ## Event emitted when one or more components are added to a dense entity.
     entity*: DenseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
-  ## Event emitted when one or more components are removed from a dense entity.
   DenseComponentRemovedEvent* = object
+    ## Event emitted when one or more components are removed from a dense entity.
     entity*: DenseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
-  ## Event emitted when a dense entity migrates between archetypes.
-  ## This usually happens after a structural change.
   DenseEntityMigratedEvent* = object
+    ## Event emitted when a dense entity migrates between archetypes.
+    ## This usually happens after a structural change.
     entity*: DenseHandle
-    oldId*: uint
-    lastId*: uint
-    oldArchetype*: uint16
-    newArchetype*: uint16
+    oldId*: EntityId
+    lastId*: EntityId
+    oldArchetype*: ArchetypeId
+    newArchetype*: ArchetypeId
 
   DenseEntityMigratedBatchEvent* = object
-    ids*: seq[uint32]
-    oldIds*: seq[uint32]
-    newIds*: seq[uint32]
-    oldArchetype*: uint16
-    newArchetype*: uint16
+    ids*: seq[EntityId]
+    oldIds*: seq[EntityId]
+    newIds*: seq[EntityId]
+    oldArchetype*: ArchetypeId
+    newArchetype*: ArchetypeId
 
-  ## Event emitted when a sparse entity is created.
   SparseEntityCreatedEvent* = object
+    ## Event emitted when a sparse entity is created.
     entity*: SparseHandle
 
-  ## Event emitted when a sparse entity is destroyed.
   SparseEntityDestroyedEvent* = object
+    ## Event emitted when a sparse entity is destroyed.
     entity*: SparseHandle
 
-  ## Event emitted when one or more components are added to a sparse entity.
   SparseComponentAddedEvent* = object
+    ## Event emitted when one or more components are added to a sparse entity.
     entity*: SparseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
-  ## Event emitted when one or more components are removed from a sparse entity.
   SparseComponentRemovedEvent* = object
+    ## Event emitted when one or more components are removed from a sparse entity.
     entity*: SparseHandle
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
-  ## Event emitted when a sparse entity is converted into a dense entity.
   DensifiedEvent* = object
+    ## Event emitted when a sparse entity is converted into a dense entity.
     oldSparse*: SparseHandle
     newDense*: DenseHandle
 
@@ -72,35 +69,28 @@ type
     oldDense*: DenseHandle
     newSparse*: SparseHandle
 
-  ## Event emitted when a command buffer has been flushed.
-  ## Useful for synchronization, profiling or debugging.
-  CommandBufferFlushedEvent* = object
-    bufferId*: int
-    entitiesProcessed*: int
-    operationCount*: int
-
-  ## Event emitted when a new archetype is created.
   ArchetypeCreatedEvent* = object
-    archetypeId*: int
+    ## Event emitted when a new archetype is created.
+    archetypeId*: ArchetypeId
     mask*: ArchetypeMask
-    componentIds*: seq[int]
+    componentIds*: seq[ComponentId]
 
-###################################################################################################
-######################################## EVENT SYSTEM ############################################
-###################################################################################################
+# ################################################################################################# #
+# ######################################## EVENT SYSTEM ########################################### #
+# ################################################################################################# #
 
-## Generic callback signature for events of type `T`.
 type
   EventCallback*[T] = proc(event: T) {.closure.}
 
-  ## Pool storing callbacks for a given event type.
-  ## Uses a free-list to avoid reallocations.
   EventPool*[T] = object
+    ## Pool storing callbacks for a given event type.
+    ## Uses a free-list to avoid reallocations.
     callbacks: seq[EventCallback[T]]
+    active: seq[bool]
     freeSlots: seq[int]
 
-  ## Central event manager holding all ECS events.
   EventManager* = ref object
+    ## Central event manager holding all ECS events.
     denseEntityCreated: EventPool[DenseEntityCreatedEvent]
     denseEntityDestroyed: EventPool[DenseEntityDestroyedEvent]
     denseComponentAdded: EventPool[DenseComponentAddedEvent]
@@ -116,51 +106,62 @@ type
     densifiedEvent: EventPool[DensifiedEvent]
     sparsifiedEvent: EventPool[SparsifiedEvent]
 
-    commandBufferFlushed: EventPool[CommandBufferFlushedEvent]
     archetypeCreated: EventPool[ArchetypeCreatedEvent]
 
-###################################################################################################
-###################################### EVENT POOL API ############################################
-###################################################################################################
+# ################################################################################################# #
+# ##################################### EVENT POOL API ############################################ #
+# ################################################################################################# #
 
-## Initialize an empty event pool.
 proc initEventPool*[T](): EventPool[T] =
-  result.callbacks = @[]
-  result.freeSlots = @[]
+  ## Initialize an empty event pool.
+  result = EventPool[T](callbacks: @[], active: @[], freeSlots: @[])
 
-## Subscribe a callback to an event pool.
-## Returns an integer subscription ID that can be used to unsubscribe.
 proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
+  ## Subscribe a callback to an event pool.
+  ## Returns an integer subscription ID that can be used to unsubscribe.
   if pool.freeSlots.len > 0:
     result = pool.freeSlots.pop()
+    # freeSlots only stores indices previously allocated in pool.callbacks/pool.active
+    {.assume: result >= 0 and result < pool.callbacks.len and result < pool.active.len.}
     pool.callbacks[result] = callback
+    # pool.active has the same length as pool.callbacks
+    {.assume: result >= 0 and result < pool.active.len.}
+    pool.active[result] = true
   else:
     result = pool.callbacks.len
     pool.callbacks.add(callback)
+    pool.active.add(true)
 
-## Unsubscribe a callback using its subscription ID.
 proc unsubscribe*[T](pool: var EventPool[T], id: int) =
+  ## Unsubscribe a callback using its subscription ID.
   if id >= 0 and id < pool.callbacks.len:
-    pool.callbacks[id] = nil
+    # pool.active and pool.callbacks are always grown/cleared in lockstep
+    {.assume: id < pool.active.len.}
+    pool.active[id] = false
     pool.freeSlots.add(id)
 
-## Trigger an event and notify all subscribed callbacks.
 proc trigger*[T](pool: var EventPool[T], event: T) =
-  for callback in pool.callbacks:
-    if callback != nil:
-      callback(event)
+  ## Trigger an event and notify all subscribed callbacks.
+  for i in 0 ..< pool.callbacks.len:
+    # pool.active and pool.callbacks always have the same length
+    {.assume: i < pool.active.len.}
+    if pool.active[i]:
+      # Callback invocation does not shrink pool.callbacks
+      {.assume: i < pool.callbacks.len.}
+      pool.callbacks[i](event)
 
-## Clear all callbacks from the pool.
 proc clear*[T](pool: var EventPool[T]) =
+  ## Clear all callbacks from the pool.
   pool.callbacks.setLen(0)
+  pool.active.setLen(0)
   pool.freeSlots.setLen(0)
 
-###################################################################################################
-#################################### EVENT MANAGER API ############################################
-###################################################################################################
+# ################################################################################################# #
+# ################################### EVENT MANAGER API ########################################### #
+# ################################################################################################# #
 
-## Initialize a fully populated event manager.
 proc initEventManager*(): EventManager =
+  ## Initialize a fully populated event manager.
   new(result)
   result.denseEntityCreated = initEventPool[DenseEntityCreatedEvent]()
   result.denseEntityDestroyed = initEventPool[DenseEntityDestroyedEvent]()
@@ -177,7 +178,6 @@ proc initEventManager*(): EventManager =
   result.densifiedEvent = initEventPool[DensifiedEvent]()
   result.sparsifiedEvent = initEventPool[SparsifiedEvent]()
 
-  result.commandBufferFlushed = initEventPool[CommandBufferFlushedEvent]()
   result.archetypeCreated = initEventPool[ArchetypeCreatedEvent]()
 
 
@@ -216,9 +216,6 @@ proc onDensified*(em: var EventManager, cb: EventCallback[DensifiedEvent]): int 
 
 proc onSparsified*(em: var EventManager, cb: EventCallback[SparsifiedEvent]): int =
   em.sparsifiedEvent.subscribe(cb)
-
-proc onCommandBufferFlushed*(em: var EventManager, cb: EventCallback[CommandBufferFlushedEvent]): int =
-  em.commandBufferFlushed.subscribe(cb)
 
 proc onArchetypeCreated*(em: var EventManager, cb: EventCallback[ArchetypeCreatedEvent]): int =
   em.archetypeCreated.subscribe(cb)
@@ -259,9 +256,6 @@ proc offDensified*(em: var EventManager, id: int) =
 proc offSparsified*(em: var EventManager, id: int) =
   em.sparsifiedEvent.unsubscribe(id)
 
-proc offCommandBufferFlushed*(em: var EventManager, id: int) =
-  em.commandBufferFlushed.unsubscribe(id)
-
 proc offArchetypeCreated*(em: var EventManager, id: int) =
   em.archetypeCreated.unsubscribe(id)
 
@@ -270,27 +264,27 @@ proc emitDenseEntityCreated*(em: var EventManager, entity: DenseHandle) =
     entity: entity,
   ))
 
-proc emitDenseEntityDestroyed*(em: var EventManager, entity: DenseHandle, last:uint, world: pointer) =
+proc emitDenseEntityDestroyed*(em: var EventManager, entity: DenseHandle, last:EntityId, world: pointer) =
   em.denseEntityDestroyed.trigger(DenseEntityDestroyedEvent(
     entity: entity,
     last: last,
     w: world
   ))
 
-proc emitDenseComponentAdded*(em: var EventManager, entity: DenseHandle, componentIds: openArray[int]) =
+proc emitDenseComponentAdded*(em: var EventManager, entity: DenseHandle, componentIds: openArray[ComponentId]) =
   em.denseComponentAdded.trigger(DenseComponentAddedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
   ))
 
-proc emitDenseComponentRemoved*(em: var EventManager, entity: DenseHandle, componentIds: openArray[int]) =
+proc emitDenseComponentRemoved*(em: var EventManager, entity: DenseHandle, componentIds: openArray[ComponentId]) =
   em.denseComponentRemoved.trigger(DenseComponentRemovedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
   ))
 
-proc emitDenseEntityMigrated*(em: var EventManager, entity: DenseHandle, old,lst:uint, 
-                             oldArchetype, newArchetype: uint16) =
+proc emitDenseEntityMigrated*(em: var EventManager, entity: DenseHandle, old,lst:EntityId,
+                             oldArchetype, newArchetype: ArchetypeId) =
   em.denseEntityMigrated.trigger(DenseEntityMigratedEvent(
     entity: entity,
     oldId: old,
@@ -299,8 +293,8 @@ proc emitDenseEntityMigrated*(em: var EventManager, entity: DenseHandle, old,lst
     newArchetype: newArchetype
   ))
 
-proc emitDenseEntityMigratedBatch*(em: var EventManager, ids,old,lst:seq[uint32], 
-                             oldArchetype, newArchetype: uint16) =
+proc emitDenseEntityMigratedBatch*(em: var EventManager, ids,old,lst:seq[EntityId],
+                             oldArchetype, newArchetype: ArchetypeId) =
   em.denseEntityMigratedBatch.trigger(DenseEntityMigratedBatchEvent(
     ids: ids,
     oldIds: old,
@@ -319,41 +313,34 @@ proc emitSparseEntityDestroyed*(em: var EventManager, entity: SparseHandle) =
     entity: entity,
   ))
 
-proc emitSparseComponentAdded*(em: var EventManager, entity: SparseHandle, componentIds: openArray[int]) =
+proc emitSparseComponentAdded*(em: var EventManager, entity: SparseHandle, componentIds: openArray[ComponentId]) =
   em.sparseComponentAdded.trigger(SparseComponentAddedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
   ))
 
-proc emitSparseComponentRemoved*(em: var EventManager, entity: SparseHandle, componentIds: openArray[int]) =
+proc emitSparseComponentRemoved*(em: var EventManager, entity: SparseHandle, componentIds: openArray[ComponentId]) =
   em.sparseComponentRemoved.trigger(SparseComponentRemovedEvent(
     entity: entity,
     componentIds: componentIds.toSeq
   ))
 
-proc emitDensified*(em: var EventManager, oldSparse: SparseHandle, 
+proc emitDensified*(em: var EventManager, oldSparse: SparseHandle,
                    newDense: DenseHandle) =
   em.densifiedEvent.trigger(DensifiedEvent(
     oldSparse: oldSparse,
     newDense: newDense,
   ))
 
-proc emitSparsified*(em: var EventManager, oldDense: DenseHandle, 
+proc emitSparsified*(em: var EventManager, oldDense: DenseHandle,
                     newSparse: SparseHandle) =
   em.sparsifiedEvent.trigger(SparsifiedEvent(
     oldDense: oldDense,
     newSparse: newSparse,
   ))
 
-proc emitCommandBufferFlushed*(em: var EventManager, bufferId, entitiesProcessed, operationCount: int) =
-  em.commandBufferFlushed.trigger(CommandBufferFlushedEvent(
-    bufferId: bufferId,
-    entitiesProcessed: entitiesProcessed,
-    operationCount: operationCount
-  ))
-
-proc emitArchetypeCreated*(em: var EventManager, archetypeId: int, 
-                          mask: ArchetypeMask, componentIds: seq[int]) =
+proc emitArchetypeCreated*(em: var EventManager, archetypeId: ArchetypeId,
+                          mask: ArchetypeMask, componentIds: seq[ComponentId]) =
   em.archetypeCreated.trigger(ArchetypeCreatedEvent(
     archetypeId: archetypeId,
     mask: mask,

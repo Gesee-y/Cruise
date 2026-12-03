@@ -38,10 +38,10 @@ const UPSIZE_OFFSET = 100
 proc getKind(d:DenseHandle): RootKind = rDense
 proc getKind(s:SparseHandle): RootKind = rSparse
 
-proc getId(d:DenseHandle):uint = d.wid.uint
-proc getId(s:SparseHandle):uint = s.id
+proc getId(d:DenseHandle): EntityId = d.wid
+proc getId(s:SparseHandle): EntityId = s.id
 
-proc reset*(tree: var SceneTree) =
+proc resetTree*(tree: var SceneTree) =
   tree.root = -1
   tree.toDFilter = @[]
   tree.toSFilter = @[]
@@ -51,9 +51,6 @@ proc reset*(tree: var SceneTree) =
 proc isRoot(tree: SceneTree, d:DenseHandle|SparseHandle):bool =
   let rid = tree.getRoot().id
   rid.kind == d.getKind and rid.id == d.getId()
-
-proc dDestroyNode(tree:var SceneTree, id:uint)
-proc sDestroyNode(tree:var SceneTree, id:uint)
 
 proc dGetNode(tree:SceneTree, id:uint): ptr SceneNode =
   if id.int < tree.toDFilter.len and tree.toDFilter[id] > 0:
@@ -179,19 +176,28 @@ proc makeNode(tree:var SceneTree, s:SparseHandle): SceneNode =
 proc setUpNode(tree:var SceneTree, id:int, d:DenseHandle)=
   tree.nodes[id].id = SceneID(kind:rDense, id:d.getId)
   tree.nodes[id].parent = -1
-  tree.nodes[id].children.clear()
+  if tree.nodes[id].children.isNil:
+    tree.nodes[id].children = newQueryFilter()
+  else:
+    tree.nodes[id].children.clear()
 
 proc setUpNode(tree:var SceneTree, id:int, s:SparseHandle)=
   tree.nodes[id].id = SceneID(kind:rSparse, id:s.getId)
   tree.nodes[id].parent = -1
   tree.nodes[id].children.clear()
+  if tree.nodes[id].children.isNil:
+    tree.nodes[id].children = newQueryFilter()
+  else:
+    tree.nodes[id].children.clear()
+
 
 #=###################################################################################################################################=#
 #=####################################################### EXPORTED API ##############################################################=#
 #=###################################################################################################################################=#
 
 proc setRoot*(tree: var SceneTree, h:DenseHandle|SparseHandle) =
-  tree.reset()
+  tree.resetTree()
+
   var id = tree.getFreeId()
   tree.setUpNode(id, h)
   
