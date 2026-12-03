@@ -38,8 +38,8 @@ const UPSIZE_OFFSET = 100
 proc getKind(d:DenseHandle): RootKind = rDense
 proc getKind(s:SparseHandle): RootKind = rSparse
 
-proc getId(d:DenseHandle):uint = d.wid.uint
-proc getId(s:SparseHandle):uint = s.id
+proc getId(d:DenseHandle): EntityId = d.wid
+proc getId(s:SparseHandle): EntityId = s.id
 
 proc resetTree*(tree: var SceneTree) =
   tree.root = -1
@@ -51,9 +51,6 @@ proc resetTree*(tree: var SceneTree) =
 proc isRoot(tree: SceneTree, d:DenseHandle|SparseHandle):bool =
   let rid = tree.getRoot().id
   rid.kind == d.getKind and rid.id == d.getId()
-
-proc dDestroyNode(tree:var SceneTree, id:uint)
-proc sDestroyNode(tree:var SceneTree, id:uint)
 
 proc dGetNode(tree:SceneTree, id:uint): ptr SceneNode =
   if id.int < tree.toDFilter.len and tree.toDFilter[id] > 0:

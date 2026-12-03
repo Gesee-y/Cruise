@@ -255,7 +255,7 @@ template requireComponent*(w: var ECSWorld, base: typedesc, comps: typedesc, lay
     let cid = w.registerComponent(comps, layout = layout)
     w.archGraph.requiredComps[bid].add(cid)
 
-template get*[T: object, P: static bool](world: ECSWorld, t: typedesc[T]): untyped =
+template get*[T: object, P: static bool](world: ECSWorld): untyped =
   ## Let you get the components pool for the component `T`
   ## `P` is to enable change tracking on that specific instance.
   let entries = world.registry.entries

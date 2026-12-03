@@ -1,4 +1,5 @@
 import ./test_support
+import std/[syncio]
 include "../../src/ecs/table.nim"
 
 type
@@ -144,7 +145,7 @@ suite "Dense query change tracking":
   test "modified component only":
     let e1 = w.createDenseEntity((Position(x: 0, y: 0),))
     let e2 = w.createDenseEntity((Position(x: 0, y: 0),))
-    var pos = get[Position, true](w, Position)
+    var pos = get[Position, true](w)
     var c = 0
 
     pos[e1] = Position(x:1, y:2)
@@ -202,7 +203,7 @@ suite "Sparse query change tracking":
   test "modified sparse":
     let s1 = w.createSparseEntity((Position(x: 0, y: 0),))
     let s2 = w.createSparseEntity((Position(x: 0, y: 0),))
-    var pos = w.get(Position)
+    var pos = get[Position, true](w)
     var c = 0
 
     #w.clearChanges()

@@ -572,6 +572,8 @@ func setChanged*[N: static int, P: static bool, B: object, T, S: AllFragment[B]]
   let (bid, i) = getFragmentMeta[N](id)
 
   f.tick += 1
+
+  # Only called from a previously checked index access, so assumed to be correct
   {.assume: bid >= 0 and bid < f.blkTicks.len.}
   f.blkTicks[bid] = f.tick
   {.assume: bid >= 0 and bid < f.blocks.sparse.len.}
@@ -580,13 +582,15 @@ func setChanged*[N: static int, P: static bool, B: object, T, S: AllFragment[B]]
 
 func setChangedSparse*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], id: uint) =
   ## Mark a sparse entry as modified.
-  let sbid = id shr BIT_DIVIDER.uint
+  let sbid = (id shr BIT_DIVIDER.uint).int
   let si = id and BIT_REMAINDER.uint
+  {.assume: sbid >= 0 and sbid < f.toSparse.len.}
   let physIdx = f.toSparse[sbid] - 1
 
-  {.assume: physIdx >= 0 and physIdx < f.sparseTicks.len and physIdx < f.sparse.len.}
   f.tick += 1
+  {.assume: physIdx >= 0 and physIdx < f.sparseTicks.len.}
   f.sparseTicks[physIdx] = f.tick
+  {.assume: physIdx >= 0 and physIdx < f.sparse.sparse.len.}
   f.sparse[physIdx].setFragmentTick(si.int, f.tick)
   f.changeFilter.sSet(id.int)
 
