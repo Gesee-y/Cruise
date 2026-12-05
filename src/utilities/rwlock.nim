@@ -1,5 +1,4 @@
-import std/tables
-import std/locks
+import std/[assertions, locks, tables]
 
 # ############################################################################## #
 #                           REENTRANT RW LOCK                                    #
@@ -106,7 +105,7 @@ proc release*(l: var RWLock, mode: LockMode) =
         l.writer = 0
         broadcast(l.c)
     else:
-      doAssert(l.readers > 0, "Release read lock without readers")
+      assert(l.readers > 0, "Release read lock without readers")
       dec l.readers
       if l.readers == 0:
         signal(l.c)

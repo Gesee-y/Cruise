@@ -308,7 +308,7 @@ func rem_edge*(d: var DiGraph, u, v: Natural):bool =
 
   return true
 
-template topo_sort*(d:var DiGraph):untyped =
+func topo_sort*(d:var DiGraph): seq[Natural] =
   if d.dirty:
     var indegrees = d.indegrees
 
@@ -327,10 +327,12 @@ template topo_sort*(d:var DiGraph):untyped =
       inc queue_cursor
 
       for i in indexIterator(d.outedges,v):
-        dec indegrees[i]
+        let idx = i
+        {.assume: idx < indegrees.len.}
+        dec indegrees[idx]
 
-        if indegrees[i] == 0:
-          queue.add(i)
+        if indegrees[idx] == 0:
+          queue.add(idx)
 
     d.sort_cache = res
     d.dirty = false

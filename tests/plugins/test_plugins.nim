@@ -1,4 +1,5 @@
-import unittest, tables
+import ../support
+import std/[tables, assertions]
 include "../../src/plugins/plugins.nim"
 
 template genSystem(name) =

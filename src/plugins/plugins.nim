@@ -2,7 +2,7 @@
 ######################################################### PLUGIN SYSTEM ############################################################################
 ####################################################################################################################################################
 
-import tables, typetraits, macros, options, std/monotimes, atomics, locks, std/threadpool, hashes
+import std/[tables, typetraits, macros, options, assertions, monotimes, atomics, locks, threadpool, hashes]
 import ../graph/graph
 import ../events/events
 import ../utilities/rwlock
