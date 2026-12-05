@@ -2,13 +2,15 @@
 ############################################################# GRAPHS IMPLEMENTATION ################################################################
 ####################################################################################################################################################
 
-import algorithm
+import std/[syncio, algorithm]
 
 # digraph.nim
 # Directed graph (dynamic) with O(1) edge removal via swap-remove + back-index.
 # - outedges[u]: seq[EdgeInfo]  => children of u (u -> v)
 # - inedges[v]: seq[EdgeInfo] => parents of v (u <- v)
 # - EdgeInfo.back = index in the opposite list
+
+{.feature: "staticContracts".}
 
 type
   EdgeInfo* = object
@@ -25,7 +27,8 @@ type
 
 # ---------- Construction ----------
 
-proc newGraph*(initialNodes = 0): DiGraph =
+proc newGraph*(initialNodes = 0): DiGraph {.requires: initialNodes >= 0.} =
+  result = DiGraph()
   result.outedges = newSeq[seq[EdgeInfo]](initialNodes)
   result.inedges = newSeq[seq[EdgeInfo]](initialNodes)
   result.indegrees = newSeq[int](initialNodes)
@@ -44,11 +47,11 @@ iterator indexIterator(s:seq[seq[EdgeInfo]], v:int):int =
 
 # ----------- Utilities ----------
 
-proc isValid*(d: DiGraph, v: int): bool =
-  result = v >= 0 and v < d.indegrees.len and d.indegrees[v] >= 0
+func isValid*(d: DiGraph, v: Natural): bool =
+  result = v < d.indegrees.len and d.indegrees[v] >= 0
 
 # find position of neighbor 'target' in edges[u]; returns -1 if not found
-proc findPosChild*(d: DiGraph, u, target: int): int =
+func findPosChild*(d: DiGraph, u, target: Natural): int =
   result = -1
   if not isValid(d, u): return
   for i in 0..<d.outedges[u].len:
@@ -57,7 +60,7 @@ proc findPosChild*(d: DiGraph, u, target: int): int =
       break
 
 # find position of neighbor 'target' in outedges[v]; returns -1 if not found
-proc findPosParent*(d: DiGraph, v, target: int): int =
+func findPosParent*(d: DiGraph, v, target: int): Natural =
   result = -1
   if not isValid(d, v): return
   for i in 0..<d.inedges[v].len:
@@ -65,12 +68,12 @@ proc findPosParent*(d: DiGraph, v, target: int): int =
       result = i
       break
 
-proc has_edge*(d: DiGraph, u, v: int):bool =
+func has_edge*(d: DiGraph, u, v: Natural):bool =
   if not d.isValid(u) or not d.isValid(v): return false
   return findPosChild(d, u, v) >= 0 or findPosParent(d, v, u) >= 0
 
 # swap-remove helper for children list edges[u] at position pos
-proc swapPopChild(d: var DiGraph, u, pos: int) =
+func swapPopChild(d: var DiGraph, u, pos: int) =
   let last = d.outedges[u].len - 1
   if pos < 0 or pos > last: return
   if pos != last:
@@ -82,7 +85,7 @@ proc swapPopChild(d: var DiGraph, u, pos: int) =
   d.outedges[u].setLen(last)
 
 # swap-remove helper for parents list outedges[v] at position pos
-proc swapPopParent(d: var DiGraph, v, pos: int) =
+func swapPopParent(d: var DiGraph, v, pos: int) =
   let last = d.inedges[v].len - 1
   if pos < 0 or pos > last: return
   if pos != last:
@@ -92,7 +95,7 @@ proc swapPopParent(d: var DiGraph, v, pos: int) =
     d.outedges[moved.idx][moved.back].back = pos
   d.inedges[v].setLen(last)
 
-proc has_cycle*(d:DiGraph):bool =
+func has_cycle*(d:DiGraph):bool =
   var indegrees = d.indegrees
 
   var queue:seq[int] = newSeq[int]()
@@ -117,7 +120,7 @@ proc has_cycle*(d:DiGraph):bool =
 
 # ---------- Vertex ops ----------
 
-proc add_vertex*(d: var DiGraph): int =
+func add_vertex*(d: var DiGraph): int =
   d.dirty = true
   if d.free_list.len > 0:
     let id = d.free_list.pop()
@@ -129,7 +132,7 @@ proc add_vertex*(d: var DiGraph): int =
     d.indegrees.add(0)
     return id
 
-proc rem_vertex*(d: var DiGraph, v: int) =
+func rem_vertex*(d: var DiGraph, v: int) =
   if not isValid(d, v): return
   d.dirty = true
 
@@ -166,7 +169,7 @@ proc rem_vertex*(d: var DiGraph, v: int) =
 # ---------- Edge ops ----------
 
 # reachable search: does 'start' reach 'target' ? (DFS iterative)
-proc reachable*(d: DiGraph, start, target: int): bool =
+func reachable*(d: DiGraph, start, target: int): bool =
   if not isValid(d, start) or not isValid(d, target): return false
   if start == target: return true
   
@@ -189,7 +192,7 @@ proc reachable*(d: DiGraph, start, target: int): bool =
 
 # Add directed edge u -> v if it doesn't create a cycle.
 # Returns true if added, false otherwise.
-proc add_edge*(d: var DiGraph, u, v: int): bool =
+func add_edge*(d: var DiGraph, u, v: int): bool =
   if not isValid(d,u) or not isValid(d,v) or u == v: return false
   # if edge already exists, nothing to do
   if findPosChild(d, u, v) >= 0:
@@ -208,7 +211,7 @@ proc add_edge*(d: var DiGraph, u, v: int): bool =
   inc d.indegrees[v]
   return true
 
-proc rem_edge*(d: var DiGraph, u, v: int):bool =
+func rem_edge*(d: var DiGraph, u, v: int):bool =
   if not isValid(d,u) or not isValid(d,v): return false
   
   d.dirty = true
@@ -221,28 +224,6 @@ proc rem_edge*(d: var DiGraph, u, v: int):bool =
   dec d.indegrees[v]
 
   return true
-
-
-template DFSTopoSort*(d): untyped =
-
-  ## Eval to a topological sort of the graph, or `len==0 seq` if cyclic.
-  if d.dirty:                      # scope for `procs`
-    var did = newSeq[bool](d.indegrees.len)     # Could save space with `result: HashSet[I]` or
-    var result: seq[int]            #..just `seq[T].contains` for really small TCs.
-    
-    proc visit(x: int) =          # Depth First Search (DFS)
-      did[x] = true             # Mark current node as visited.
-      for y in indexIterator(d.outedges,x):    # Recurse to all kids of this node
-        if not did[y]: visit(y)
-      result.add x              # Add node to stack storing reversed result                                                            
-    for b in 0..<d.indegrees.len:
-      if not did[b]: visit(b)
-    result.reverse
-    
-    d.sort_cache = result
-    d.dirty = false
-
-  d.sort_cache
 
 template topo_sort*(d:var DiGraph):untyped =
   if d.dirty:
@@ -278,7 +259,7 @@ template topo_sort*(d:var DiGraph):untyped =
 # Merge src into dst in-place.
 # Nodes of src are added as new vertices in dst; edges are reproduced.
 # Returns a mapping: src node index -> dst node index
-proc mergeInto*(dst: var DiGraph, src: DiGraph): seq[int] =
+func mergeInto*(dst: var DiGraph, src: DiGraph): seq[int] =
   let n = src.indegrees.len
   result = newSeq[int](n)
 
@@ -297,7 +278,7 @@ proc mergeInto*(dst: var DiGraph, src: DiGraph): seq[int] =
       if src.indegrees[v] < 0: continue
       discard dst.add_edge(result[u], result[v])
 
-proc mergeEdgeInto*(dst: var DiGraph, src: DiGraph) =
+func mergeEdgeInto*(dst: var DiGraph, src: DiGraph) =
   # Assume dst and src have matching vertex, we just need to merge edges
   let n = dst.indegrees.len
   for u in 0..<n:
@@ -310,7 +291,7 @@ proc mergeEdgeInto*(dst: var DiGraph, src: DiGraph) =
 
 # Non in-place version: returns a brand new DiGraph that is the merge of a and b.
 # Also returns the two mappings (a -> merged, b -> merged) as a tuple.
-proc merge*(a, b: DiGraph): tuple[g: DiGraph, mapA: seq[int], mapB: seq[int]] =
+func merge*(a, b: DiGraph): tuple[g: DiGraph, mapA: seq[int], mapB: seq[int]] =
   # Start from a copy of a
   var g = a
   var mapA = newSeq[int](a.indegrees.len)
@@ -322,7 +303,7 @@ proc merge*(a, b: DiGraph): tuple[g: DiGraph, mapA: seq[int], mapB: seq[int]] =
 
   return (g: g, mapA: mapA, mapB: mapB)
 
-proc mergeEdge*(a, b: DiGraph): DiGraph =
+func mergeEdge*(a, b: DiGraph): DiGraph =
   # Start from a copy of a
   var g = a
 
@@ -331,7 +312,7 @@ proc mergeEdge*(a, b: DiGraph): DiGraph =
 
 # ---------- Debug helpers ----------
 
-proc debugPrint*(d: DiGraph) =
+func debugPrint*(d: DiGraph) =
   echo "Graph:"
   for i in 0..<d.outedges.len:
     if d.indegrees[i] < 0: continue

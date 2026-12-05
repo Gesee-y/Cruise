@@ -19,16 +19,16 @@ type
     ax, ay: int
 
 var w = newECSWorld()
-var posID = w.registerComponent(Pos)
-var velID = w.registerComponent(Vel)
-var accID = w.registerComponent(Acc)
 
+# You can manually register components and use their id to create entities
+# If you want to
+var posID = w.registerComponent(Pos)
 var poscolumn = get[Pos](w)
 
-var e = w.createEntity((Pos(), ))
+var e = w.createEntity((Pos(), Vel()))
 poscolumn[e] = Pos()
 
-for (bid, r) in w.denseQuery(query(w, w.toComponentId(Pos))):
+for (bid, r) in w.denseQuery(query(w, posId)):
   var xdata = poscolumn.getDenseField(bid, x)
   for i in r:
     xdata[i] += 1
@@ -74,7 +74,7 @@ Querying consists of intersecting the hibitsets of the requested components. Ite
 
 * **Entirely dynamic**: No magic macro, just raw low level code. Cruise ECS avoids vtable through raw byte manipulation. You can make as many world as you want, register components if you want, and easily serialize them.
 
-* **Statically proven with Nimony**: The ECS is entirely build around nimony `{.staticContracts.}`, so no bound is left unchecked (or unexplained to the prover) at compile times.
+* **Statically proven with Nimony**: The ECS is entirely build around nimony `{.staticContracts.}`, so no bound is left unchecked (or unexplained to the prover) at compile times. Also pointer are proven valid, generics are type-checked and more.
 
 * **Minimal debug and release cost**: Since most bounds are proven at compile times, your debug code would be way faster than Nim 2 equivalent or any other language's debug mode
 
@@ -145,7 +145,7 @@ for (bid, r) in world.denseQuery(sig):
   # Modify the children
 ```
 
-* **Bitset-based Change tracking**: Cruise ECS allows querying only entities that have changed for a given component using the syntax `Modified[Type]` for a given frame through query filters. You can also query components that have not changed using `not Modified[Type]`. They are relative to frames, extremely performant and easily serializable/diffable.
+* **Bitset-based Change tracking**: Cruise ECS allows querying only entities that have changed for a given component using the syntax `modified(ComponentId)` for a given frame through query filters. You can also query components that have not changed using `not modified(ComponentId)`. They are relative to frames, extremely performant and easily serializable/diffable.
 
 * **Tick-based change tracking**: Cruise allows you for a more local change tracking using **Hierarchical ticks** per components, which are like hibitset but the summary of the lower structure is the highest tick in the underlying chunk, which allow fast entity skipping. They are relative to other ticks, have good performances and add extra information to the bitset change tracking.
 

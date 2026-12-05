@@ -1,4 +1,4 @@
-import std/unittest
+import ../support
 include "../../src/graph/graph.nim"
 
 suite "DiGraph basic operations":
@@ -64,7 +64,7 @@ suite "DiGraph basic operations":
     discard g.add_edge(a, c)
     discard g.add_edge(b, c)
 
-    let sorted = g.DFSTopoSort()
+    let sorted = g.topo_sort()
     # Valid topological order must respect a → b → c
     let pos = proc(x:int): int = sorted.find(x)
 

@@ -9,7 +9,7 @@ import unsafeSeqV3
 
 {.feature: "staticContracts".}
 
-template toSoATuple*[T](ty: typedesc[T], N: static[int] = DEFAULT_BLK_SIZE): typedesc {.requires: N > 0, plugin: "deps/fragment"}
+template toSoATuple*[T](ty: typedesc[T], N: static[int] = DEFAULT_BLK_SIZE): typedesc[tuple] {.requires: N > 0, plugin: "deps/fragment"}
 
 type
   SoAFragment*[N: static int, P: static bool, B: object] = object
@@ -511,13 +511,13 @@ when not IS_NIM3:
 
 else:
   template toObject*[T: object, C: tuple, I: uint](Ty: typedesc[T],
-      c: C, idx: I): T {.plugin: "deps/object".}
+      c: C, idx: I): untyped {.plugin: "deps/object".}
 
   template toObjectParam*[T: object, C: tuple, I: uint](Ty: typedesc[T],
-      c: C, idx: I): T {.plugin: "deps/object".}
+      c: C, idx: I): untyped {.plugin: "deps/object".}
 
   template toObjectParam*[T: object, N: static[int], I: uint](Ty: typedesc[T],
-      c: array[N, T], idx: I): T = c[idx]
+      c: array[N, T], idx: I): untyped = c[idx]
 
   template toObjectMod*[T: object, C: tuple, I: uint](Ty: typedesc[T],
       c: var C, idx: I, value: T) {.plugin: "deps/object".}
@@ -646,7 +646,6 @@ proc newSparseBlocks*[N: static int, P: static bool, B: object, T, S: AllFragmen
   for c in 0..<masks.len:
     let m = masks[c]
     let i = base + c
-    let j = i shr BIT_DIVIDER
 
     if i >= f.toSparse.len:
       f.toSparse.setLen(i+1)
