@@ -74,7 +74,7 @@ Querying consists of intersecting the hibitsets of the requested components. Ite
 
 * **Entirely dynamic**: No magic macro, just raw low level code. Cruise ECS avoids vtable through raw byte manipulation. You can make as many world as you want, register components if you want, and easily serialize them.
 
-* **Statically proven with Nimony**: The ECS is entirely build around nimony `{.staticContracts.}`, so no bound is left unchecked (or unexplained to the prover) at compile times. Also pointer are proven valid, generics are type-checked and more.
+* **Statically proven with Nimony**: The ECS is entirely build around nimony `{.staticContracts.}`, so no bound is left unchecked (or unexplained to the prover) at compile times. Also pointer are proven valid, generics are type-checked all thanks to Nimony.
 
 * **Minimal debug and release cost**: Since most bounds are proven at compile times, your debug code would be way faster than Nim 2 equivalent or any other language's debug mode
 
