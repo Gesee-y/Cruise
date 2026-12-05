@@ -61,7 +61,7 @@ func setEdge(s: var seq[EdgeInfo], i: Natural, edge: EdgeInfo) =
   {.assume: i < s.len.}
   s[i] = edge
 
-func getEdge(s: var seq[EdgeInfo], i: Natural): EdgeInfo =
+func getEdge(s: seq[EdgeInfo], i: Natural): EdgeInfo =
   # Proved by the caller
   {.assume: i < s.len.}
   s[i]
@@ -71,7 +71,7 @@ func setEdgeIdx(s: var seq[EdgeInfo], i: Natural, idx: Natural) =
   {.assume: i < s.len.}
   s[i].idx = idx
 
-func getEdgeIdx(s: var seq[EdgeInfo], i: Natural): Natural =
+func getEdgeIdx(s: seq[EdgeInfo], i: Natural): Natural =
   # Proved by the caller
   {.assume: i < s.len.}
   s[i].idx
@@ -81,7 +81,7 @@ func setEdgeBack(s: var seq[EdgeInfo], i: Natural, back: Natural) =
   {.assume: i < s.len.}
   s[i].back = back
 
-func getEdgeBack(s: var seq[EdgeInfo], i: Natural): Natural =
+func getEdgeBack(s: seq[EdgeInfo], i: Natural): Natural =
   # Proved by the caller
   {.assume: i < s.len.}
   s[i].back
@@ -89,7 +89,7 @@ func getEdgeBack(s: var seq[EdgeInfo], i: Natural): Natural =
 # find position of neighbor 'target' in edges[u]; returns -1 if not found
 func findPosChild*(d: DiGraph, u, target: Natural): int =
   result = -1
-  assert u >= d.indegrees.len
+  assert u < d.indegrees.len, "Invalid node `u` = " & $u
   if not isValid(d, u): return
   
   {.assume: u < d.outedges.len.}
@@ -101,7 +101,7 @@ func findPosChild*(d: DiGraph, u, target: Natural): int =
 # find position of neighbor 'target' in outedges[v]; returns -1 if not found
 func findPosParent*(d: DiGraph, v, target: Natural): int =
   result = -1
-  assert v >= d.indegrees.len
+  assert v < d.indegrees.len, "Invalid node `v` = " & $v
   if not isValid(d, v): return
 
   {.assume: v < d.inedges.len.}
@@ -312,8 +312,8 @@ template topo_sort*(d:var DiGraph):untyped =
   if d.dirty:
     var indegrees = d.indegrees
 
-    var queue:seq[Natural]
-    var res:seq[Natural]
+    var queue:seq[Natural] = @[]
+    var res:seq[Natural] = @[]
 
     var queue_cursor:int = 0
 
@@ -374,7 +374,6 @@ func mergeInto*(dst: var DiGraph, src: DiGraph): seq[int] =
 
 func mergeEdgeInto*(dst: var DiGraph, src: DiGraph) =
   # Assume dst and src have matching vertex, we just need to merge edges
-  let n = dst.indegrees.len
   assert dst.indegrees.len == src.indegrees.len
   # Al those stand from the properties of the graph
   {.assume: dst.indegrees.len == src.indegrees.len.}
@@ -411,7 +410,7 @@ func mergeEdge*(a, b: DiGraph): DiGraph =
 
 # ---------- Debug helpers ----------
 
-func debugPrint*(d: DiGraph) =
+proc debugPrint*(d: DiGraph) =
   echo "Graph:"
   {.assume: d.indegrees.len == d.outedges.len.}
   {.assume: d.indegrees.len == d.inedges.len.}

@@ -1,10 +1,10 @@
 import ../support
-include "../../src/graph/graph.nim"
+import "../../src/graph/graph.nim"
 
 suite "DiGraph basic operations":
 
   test "add_vertex allocates unique ids":
-    var g: DiGraph
+    var g = DiGraph()
     let a = g.add_vertex()
     let b = g.add_vertex()
     check a == 0
@@ -13,7 +13,7 @@ suite "DiGraph basic operations":
     check g.isValid(b)
 
   test "add_edge creates correct forward/back links":
-    var g: DiGraph
+    var g = DiGraph()
     let a = g.add_vertex()
     let b = g.add_vertex()
 
@@ -31,7 +31,7 @@ suite "DiGraph basic operations":
     check g.outedges[a][backB].idx == b
 
   test "rem_edge removes both directions correctly":
-    var g: DiGraph
+    var g = DiGraph()
     let a = g.add_vertex()
     let b = g.add_vertex()
 
@@ -43,7 +43,7 @@ suite "DiGraph basic operations":
     check g.indegrees[b] == 0
 
   test "cycle detection":
-    var g: DiGraph
+    var g = DiGraph()
     let a = g.add_vertex()
     let b = g.add_vertex()
     let c = g.add_vertex()
@@ -55,7 +55,7 @@ suite "DiGraph basic operations":
     check g.add_edge(c, a) == false
 
   test "topo_sort correctness":
-    var g: DiGraph
+    var g = DiGraph()
     let a = g.add_vertex()
     let b = g.add_vertex()
     let c = g.add_vertex()
@@ -66,7 +66,7 @@ suite "DiGraph basic operations":
 
     let sorted = g.topo_sort()
     # Valid topological order must respect a → b → c
-    let pos = proc(x:int): int = sorted.find(x)
+    let pos = proc(x:Natural): int {.closure.} = sorted.find(x)
 
     check pos(a) < pos(b)
     check pos(b) < pos(c)
@@ -74,7 +74,7 @@ suite "DiGraph basic operations":
     debugPrint(g)
 
   test "rem_vertex removes all its incoming and outgoing edges":
-    var g: DiGraph
+    var g = DiGraph()
     let a = g.add_vertex()
     let b = g.add_vertex()
     let c = g.add_vertex()
@@ -102,7 +102,7 @@ suite "DiGraph basic operations":
     check g.indegrees[c] == 1   # only edge a→c should remain
 
   test "free_list reuse vertices":
-    var g: DiGraph
+    var g = DiGraph()
     let a = g.add_vertex()
     let b = g.add_vertex()
     g.rem_vertex(a)
