@@ -144,7 +144,7 @@ template writeFloatWord(vm: var CpuVm, wordIndex: int, value: float32) =
 proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
   while not vm.halted:
     let word = program[vm.pc]
-    var op = vocNop
+    var op = default(VMOpCode)
     var dst = 0'u8
     var src = 0'u8
     var size = 0
@@ -878,7 +878,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       let vx = cast[ptr float32](unsafeAddr vm.memory[dst])[]
       let vy = cast[ptr float32](unsafeAddr vm.memory[dst + 4])[]
       let vz = if size >= 12: cast[ptr float32](unsafeAddr vm.memory[dst + 8])[] else: 1.0'f32
-      var res: array[3, float32]
+      var res = default(array[3, float32])
       for col in 0..<3:
         let vVal = if col == 0: vx elif col == 1: vy else: vz
         for row in 0..<3:
@@ -892,7 +892,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       let vx = cast[ptr int32](unsafeAddr vm.memory[dst])[]
       let vy = cast[ptr int32](unsafeAddr vm.memory[dst + 4])[]
       let vz = if size >= 12: cast[ptr int32](unsafeAddr vm.memory[dst + 8])[] else: 1'i32
-      var res: array[3, int32]
+      var res = default(array[3, int32])
       for col in 0..<3:
         let vVal = if col == 0: vx elif col == 1: vy else: vz
         for row in 0..<3:
@@ -907,7 +907,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       let vy = cast[ptr float32](unsafeAddr vm.memory[dst + 4])[]
       let vz = if size >= 12: cast[ptr float32](unsafeAddr vm.memory[dst + 8])[] else: 0.0'f32
       let vw = if size >= 16: cast[ptr float32](unsafeAddr vm.memory[dst + 12])[] else: 1.0'f32
-      var res: array[4, float32]
+      var res = default(array[4, float32])
       for col in 0..<4:
         let vVal = if col == 0: vx elif col == 1: vy elif col == 2: vz else: vw
         for row in 0..<4:
@@ -922,7 +922,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       let vy = cast[ptr int32](unsafeAddr vm.memory[dst + 4])[]
       let vz = if size >= 12: cast[ptr int32](unsafeAddr vm.memory[dst + 8])[] else: 0'i32
       let vw = if size >= 16: cast[ptr int32](unsafeAddr vm.memory[dst + 12])[] else: 1'i32
-      var res: array[4, int32]
+      var res = default(array[4, int32])
       for col in 0..<4:
         let vVal = if col == 0: vx elif col == 1: vy elif col == 2: vz else: vw
         for row in 0..<4:
@@ -933,7 +933,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocMmat2f:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[4, float32]
+      var res = default(array[4, float32])
       for c in 0..<2:
         for r in 0..<2:
           var sum = 0.0'f32
@@ -947,7 +947,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocMmat2i:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[4, int32]
+      var res = default(array[4, int32])
       for c in 0..<2:
         for r in 0..<2:
           var sum = 0'i32
@@ -961,7 +961,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocMmat3f:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[9, float32]
+      var res = default(array[9, float32])
       for c in 0..<3:
         for r in 0..<3:
           var sum = 0.0'f32
@@ -975,7 +975,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocMmat3i:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[9, int32]
+      var res = default(array[9, int32])
       for c in 0..<3:
         for r in 0..<3:
           var sum = 0'i32
@@ -989,7 +989,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocMmat4f:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[16, float32]
+      var res = default(array[16, float32])
       for c in 0..<4:
         for r in 0..<4:
           var sum = 0.0'f32
@@ -1003,7 +1003,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocMmat4i:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[16, int32]
+      var res = default(array[16, int32])
       for c in 0..<4:
         for r in 0..<4:
           var sum = 0'i32
@@ -1108,7 +1108,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocTranspose2:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[4, float32]
+      var res = default(array[4, float32])
       for c in 0..<2:
         for r in 0..<2:
           res[c * 2 + r] = cast[ptr float32](unsafeAddr vm.memory[int(src) + (r * 2 + c) * 4])[]
@@ -1117,7 +1117,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocTranspose3:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[9, float32]
+      var res = default(array[9, float32])
       for c in 0..<3:
         for r in 0..<3:
           res[c * 3 + r] = cast[ptr float32](unsafeAddr vm.memory[int(src) + (r * 3 + c) * 4])[]
@@ -1126,7 +1126,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocTranspose4:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var res: array[16, float32]
+      var res = default(array[16, float32])
       for c in 0..<4:
         for r in 0..<4:
           res[c * 4 + r] = cast[ptr float32](unsafeAddr vm.memory[int(src) + (r * 4 + c) * 4])[]
