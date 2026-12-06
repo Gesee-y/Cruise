@@ -1,12 +1,6 @@
 # Event system for Cruise
 # This implements a stateful event system. You can change the state of the events to make them behave differently 
-import macros
-import locks
-import threadpool
-import asyncdispatch
-import os
-import algorithm
-import sequtils
+import std/[macros, locks, threadpool, asyncdispatch, os, algorithm, sequtils]
 
 ## Cruise Events is an event system built for game development. Inspired by godot signal, it offers an ergonomic and highly flexible event pipeline.
 
@@ -259,7 +253,6 @@ macro notifier*(args:untyped) =
   var types = newNimNode(nnkPar)
   var namedtypes = newNimNode(nnkTupleTy)
   var procty = newNimNode(nnkProcTy)
-  var ty = args[1..<args.len]
   
   var params = newNimNode(nnkFormalParams)
   params.add(newNimNode(nnkEmpty))
@@ -268,7 +261,8 @@ macro notifier*(args:untyped) =
 
   if args.len > 1:
     # Process each parameter and build the tuple and proc types
-    for col in ty:
+    for i in 1..<args.len:
+      let col = args[i]
       let ident = newNimNode(nnkIdentDefs)
       let id = col[0]
       let t = col[1]
@@ -286,7 +280,7 @@ macro notifier*(args:untyped) =
 # Call a function with tuple elements as separate arguments.  
 # This macro unpacks a tuple and passes each element as an individual argument to the function.
 # Allows calling fn(tup[0], tup[1], ..., tup[n]) with cleaner syntax.
-macro destructuredCall(fn:untyped, tup:typed) =
+macro destructuredCall(fn:untyped, tup: tuple) =
   let n = len(getType(tup))-1
   var callex = newNimNode(nnkCall)
   callex.add(fn)
