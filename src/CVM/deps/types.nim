@@ -356,7 +356,7 @@ proc addTypeInstance*(tyDef: NifCursor): TypeInst =
           var f = TypeField()
           var field = firstChild(fieldCursor)
           let fieldName = field.symText.split(".")[0]
-          let fieldSym = field.symId
+          let fieldSym {.used.} = field.symId
           skip field # export marker
           skip field # pragmas
           skip field
@@ -406,7 +406,7 @@ proc addProcTypeInstance*(pDef: NifCursor): TypeInst =
           var f = TypeField()
           var field = firstChild(fieldCursor)
           let fieldName = field.symText
-          let fieldSym = field.symId
+          let fieldSym {.used.} = field.symId
           skip field
           skip field # export marker
           skip field # pragmas

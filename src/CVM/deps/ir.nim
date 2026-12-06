@@ -294,7 +294,7 @@ proc renderIR*(node: CIRNode, indent: int = 0): string =
       result = ""
   of cnkForStmt:
     if node.args.len >= 3:
-      let iterVar = renderIR(node.args[1], 0)
+      let iterVar {.used.} = renderIR(node.args[1], 0)
       let body = renderIR(node.args[^1], indent + 1)
       result = ind & "for ...:\n" & body
     else:
@@ -569,7 +569,7 @@ proc toIR(n: NifCursor): CIRNode =
     of AddX, SubX, MulX, DivX, EqX, NeqX, LtX, LeX, AndX, OrX, XorX:
       result = newCIRNode(c.info, cnkInfix)
       var it = firstChild(c)
-      var ty = it.getTypeName
+      var ty {.used.} = it.getTypeName
       result.add(newCIRSym(it.info, c.toInfixOp))
       skip it # Skip type
 
@@ -578,7 +578,7 @@ proc toIR(n: NifCursor): CIRNode =
       result.add(toIR(it))
     of NotX, NegX:
       var it = firstChild(c)
-      var ty = it.getTypeName
+      var ty {.used.} = it.getTypeName
       result = newCIRNode(c.info, cnkPrefix)
       result.add(newCIRSym(c.info, toPrefixOp(c)))
       skip it

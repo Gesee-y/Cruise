@@ -357,7 +357,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
   of cnkInfix:
     let opName = c.args[0].name
     let opTypeName = ctx.cache.inferType(c)
-    let isCmp = opName in ["<", "<=", "==", "!="]
+    let isCmp {.used.} = opName in ["<", "<=", "==", "!="]
     let operandTyName = ctx.cache.inferType(c.args[1])
     let opIsFloat  = operandTyName.isFloatName or
       (operandTyName.startsWith("vec") and operandTyName.endsWith("f"))
@@ -1096,7 +1096,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
 proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
   let symDef = c.args[0]
-  let varName = symDef.args[0].name
+  let varName {.used.} = symDef.args[0].name
   let typeName = symDef.args[1].name
   let ty = ctx.cache.getType(typeName)
 
@@ -1204,7 +1204,7 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   ctx.genVar(loopVarNode)
 
   let symDef = loopVarNode.args[0]
-  let varName = symDef.args[0].name
+  let varName {.used.} = symDef.args[0].name
   let varAlloc = ctx.resolveSymbol(symDef.args[0])
 
   let iter = c.args[1]
@@ -1435,7 +1435,7 @@ proc genInfix(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation
   result = default(CAllocation)
   let sourceOp = c.args[0].name
   let inplaceOp = sourceOp.inplaceBaseOperator
-  let opName = if inplaceOp.len > 0: inplaceOp else: sourceOp
+  let opName {.used.} = if inplaceOp.len > 0: inplaceOp else: sourceOp
   let operandTyName = ctx.cache.inferType(c.args[1])
   let opIsFloat  = operandTyName.isFloatName or
     (operandTyName.startsWith("vec") and operandTyName.endsWith("f"))
