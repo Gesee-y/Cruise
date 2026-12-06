@@ -2,6 +2,8 @@ import std/[math]
 import ../deps/vmops
 import ./object_config
 
+{.feature: "lenientnils".}
+
 const
   MAX_MEM* = 256
   SIZE_POS   = 24
@@ -22,6 +24,7 @@ type
     halted*: bool
 
 proc initCpuVm*(globalId: int = 0, uniforms: seq[uint32] = @[], buffers: seq[pointer] = @[]): CpuVm =
+  result = default(CpuVm)
   result.pc = 0
   result.globalId = globalId
   result.uniform = uniforms
@@ -41,8 +44,8 @@ proc setUniforms*(vm: var CpuVm, uniforms: seq[uint32]) =
   vm.uniform = uniforms
 
 proc setBuffer*(vm: var CpuVm, bufId: int, bufPtr: pointer) =
-  if vm.buffers.len <= bufId:
-    vm.buffers.setLen(bufId + 1)
+  while vm.buffers.len <= bufId:
+    vm.buffers.add(nil)
   vm.buffers[bufId] = bufPtr
 
 proc configure*(vm: var CpuVm, config: VmObjectConfig) =
@@ -57,9 +60,9 @@ proc configure*(vm: var CpuVm, config: VmObjectConfig) =
   var bufferCount = 0
   for buffer in config.buffers:
     bufferCount = max(bufferCount, buffer.id + 1)
-  vm.buffers.setLen(bufferCount)
+  vm.buffers = @[]
   for index in 0 ..< bufferCount:
-    vm.buffers[index] = nil
+    vm.buffers.add(nil)
   for buffer in config.buffers:
     let data = if buffer.bytes.len > 0: unsafeAddr buffer.bytes[0] else: nil
     vm.setBuffer(buffer.id, cast[pointer](data))
@@ -141,9 +144,10 @@ template writeFloatWord(vm: var CpuVm, wordIndex: int, value: float32) =
 proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
   while not vm.halted:
     let word = program[vm.pc]
-    var op: VMOpCode
-    var dst, src: uint8
-    var size: int
+    var op = vocNop
+    var dst = 0'u8
+    var src = 0'u8
+    var size = 0
 
     decodeWord(word, op, dst, src, size)
     inc vm.pc
@@ -692,7 +696,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
 
     of vocRet:
       if vm.callFrameBase >= 0 and vm.callFrameBase + 16 <= vm.stack.len:
-        var frame: array[4, uint32]
+        var frame: array[4, uint32] = default(array[4, uint32])
         copyMem(addr frame[0], unsafeAddr vm.stack[vm.callFrameBase], sizeof(frame))
         let parentRegisterBase = int(frame[1] and 0xFFFF'u32)
         let parentStackBase = int(frame[1] shr 16)
@@ -1247,7 +1251,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
       let dim = if op == vocDet2: 2 elif op == vocDet3: 3 else: 4
-      var matrix: array[16, float32]
+      var matrix: array[16, float32] = default(array[16, float32])
       for i in 0..<(dim * dim):
         matrix[i] = cast[ptr float32](unsafeAddr vm.memory[int(src) + i * 4])[]
       var determinant = 1.0'f32
@@ -1262,7 +1266,9 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
           break
         if pivot != col:
           for j in 0..<dim:
-            swap(matrix[col * dim + j], matrix[pivot * dim + j])
+            let tmp = matrix[col * dim + j]
+            matrix[col * dim + j] = matrix[pivot * dim + j]
+            matrix[pivot * dim + j] = tmp
           determinant = -determinant
         let diagonal = matrix[col * dim + col]
         determinant *= diagonal

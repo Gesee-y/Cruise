@@ -1,5 +1,7 @@
 ## Backend-independent data for one VM workload or rendered object.
 
+import std/assertions
+
 type
   VmUniformStage* = enum
     vusShared, vusVertex, vusFragment
