@@ -3,6 +3,7 @@
 /nimcache/
 *.exe
 *.txt
+*.cbc
 .nimcache
 nimcache*
 test_frag.nim
