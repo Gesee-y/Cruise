@@ -4,8 +4,6 @@
 
 proc resolveSymbol(cache: var TypeCache, n: CIRNode) =
   let isType = n.name in cache.functions or n.name in cache.nameToId or n.name in cache.equivalences
-  echo n.name
-  echo "symbol = ", cache.variables.getOrDefault(n.name, -1)
   if cache.variables.getOrDefault(n.name, -1) < 0:    
     if isType:
       if cache.getType(n.name).kind == RefType:
@@ -50,7 +48,6 @@ proc getTypeId(cache: var TypeCache, n: CIRNode): int =
 
 proc registerDefinition(cache: var TypeCache, n: CIRNode) =
   let vname = n.args[0].name
-  echo vname
   if cache.isValidDefinition(n):
     let typeId = cache.getTypeId(n.args[1])
     cache.variables[vname] = typeId
@@ -123,7 +120,6 @@ proc registerVertexInput(cache: var TypeCache, n: CIRNode) =
 
 proc registerSSBO(cache: var TypeCache, n: CIRNode) =
   let vname = n.args[0].name
-  echo vname
   if cache.isValidDefinition(n):
     let typeId = cache.getTypeId(n.args[1])
     cache.variables[vname] = typeId

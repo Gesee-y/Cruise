@@ -7,4 +7,5 @@ proc main(res {.ssbo.}: var seq[float32]) =
   var flag: bool = true
   var a: float32 = 2.0'f32
   var b: float32 = 3.0'f32
-  res[0] = a + b
+  if flag:
+    res[0] = a + b
