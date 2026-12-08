@@ -96,6 +96,7 @@ type
 
   # Type cache, a global structure bookeeping informations about types
   TypeCache* = object
+    def: NifCursor
     programName: string
     nameToId*: Table[string, int]
     instances*: seq[TypeInst]
@@ -323,7 +324,7 @@ proc genContainerType(tyDef: NifCursor): TypeInst =
       result = TypeInst(kind: ContainerType, name: name, returnType: ty.getTypeName, size: 1)
 
 # Create a new type instance from a type definition
-proc addTypeInstance*(tyDef: NifCursor): TypeInst =
+proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
   result = TypeInst()
 
   let symNode = firstChild(tyDef) # Definition of the type
@@ -356,7 +357,6 @@ proc addTypeInstance*(tyDef: NifCursor): TypeInst =
           var f = TypeField()
           var field = firstChild(fieldCursor)
           let fieldName = field.symText.split(".")[0]
-          let fieldSym {.used.} = field.symId
           skip field # export marker
           skip field # pragmas
           skip field
@@ -374,7 +374,7 @@ proc addTypeInstance*(tyDef: NifCursor): TypeInst =
     else: discard
 
 # Directly get informations about procs
-proc addProcTypeInstance*(pDef: NifCursor): TypeInst =
+proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
   result = TypeInst()
 
   var symNode = firstChild(pDef) # Definition of the proc
@@ -406,12 +406,12 @@ proc addProcTypeInstance*(pDef: NifCursor): TypeInst =
           var f = TypeField()
           var field = firstChild(fieldCursor)
           let fieldName = field.symText
-          let fieldSym {.used.} = field.symId
           skip field
           skip field # export marker
           skip field # pragmas
           let fieldType = field
           let fieldTyName = fieldType.getTypeName
+          
           recordTypeWrappers(fieldType, f.subinfo)
 
           f.ty = fieldTyName
@@ -436,11 +436,11 @@ proc collectTypeDecls*(c: var TypeCache, root: NifCursor) =
     of TypeS:
       let tyDef = n
       let name = firstChild(tyDef).symText
-      let instance = if c.isGenericContainerType(name): genContainerType(tyDef) else: addTypeInstance(tyDef)
+      let instance = if c.isGenericContainerType(name): genContainerType(tyDef) else: c.addTypeInstance(tyDef)
       if instance.kind != UnknownType: c.addInstance(instance)
     of ProcS, FuncS:
       let pDef = n
-      let instance = addProcTypeInstance(pDef)
+      let instance = c.addProcTypeInstance(pDef)
       if instance.kind != UnknownType: c.addInstance(instance)
     else:
       discard

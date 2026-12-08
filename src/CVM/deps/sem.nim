@@ -4,14 +4,17 @@
 
 proc resolveSymbol(cache: var TypeCache, n: CIRNode) =
   let isType = n.name in cache.functions or n.name in cache.nameToId or n.name in cache.equivalences
-  if cache.variables.getOrDefault(n.name, -1) < 0 and not isType:
-    reportSemError n.info, """Unable to resolve symbol `""" & n.name & """`. May be a symbol inaccessible from the current module or not natively supported by GPU"""
+  echo n.name
+  echo "symbol = ", cache.variables.getOrDefault(n.name, -1)
+  if cache.variables.getOrDefault(n.name, -1) < 0:    
+    if isType:
+      if cache.getType(n.name).kind == RefType:
+        reportSemError n.info, "Ref types are not allowed on GPU: `" & n.name & "`."
 
-  if isType:
-    if cache.getType(n.name).kind == RefType:
-      reportSemError n.info, "Ref types are not allowed on GPU: `" & n.name & "`."
+      return
+    else:
+      reportSemError n.info, """Unable to resolve symbol `""" & n.name & """`. May be a symbol inaccessible from the current module or not natively supported by GPU"""
 
-    return
   try:
     cache.liveness[n.name].dead = n.info
   except:
@@ -39,10 +42,14 @@ proc getTypeName(cache: TypeCache, n: CIRNode): string =
   result = cache.equivalences.getOrDefault(n.name, n.name)
 
 proc getTypeId(cache: TypeCache, n: CIRNode): int =
-  result = cache.nameToId.getOrDefault(cache.getTypeName(n), -1)
+  echo cache.getTypeName(n)
+  echo cache.getType(cache.getTypeName(n)).name
+  
+  result = cache.nameToId.getOrDefault(cache.getType(cache.getTypeName(n)).name, -1)
 
 proc registerDefinition(cache: var TypeCache, n: CIRNode) =
   let vname = n.args[0].name
+  echo vname
   if cache.isValidDefinition(n):
     let typeId = cache.getTypeId(n.args[1])
     cache.variables[vname] = typeId
@@ -115,9 +122,11 @@ proc registerVertexInput(cache: var TypeCache, n: CIRNode) =
 
 proc registerSSBO(cache: var TypeCache, n: CIRNode) =
   let vname = n.args[0].name
+  echo vname
   if cache.isValidDefinition(n):
     let typeId = cache.getTypeId(n.args[1])
     cache.variables[vname] = typeId
+    cache.liveness[vname] = CLiveness(birth: n.args[0].info, dead: n.args[0].info)
     cache.addSSBO(vname, typeId)
 
 proc registerTexture(cache: var TypeCache, n: CIRNode) =

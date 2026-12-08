@@ -700,7 +700,7 @@ proc toIR(n: NifCursor): CIRNode =
             shortName == "translateToOpenCL":
           return newCIRNode(c.info, cnkEmpty)
 
-        let isMainEntry = name.startsWith(MAIN_ENTRY_NAME)
+        let isMainEntry = shortName == MAIN_ENTRY_NAME
         if isMainEntry and name.split(".")[1][0] > '0':
           reportIRError c.info, "Can't have multiple `main` entry point for GPU program."
         result.add(newCIRSym(symNode.info, name))

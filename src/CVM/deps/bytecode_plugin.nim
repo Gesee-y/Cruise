@@ -5,7 +5,7 @@
 # ################################################################################################################### #
 
 import plugins
-import std/[syncio, tables, strutils]
+import std/[syncio, tables, strutils, sets]
 
 type
   TranspilationMode = enum
@@ -32,12 +32,92 @@ proc writeBackendSource(path, source: string) =
 proc getShaderName(n: NifCursor): string =
   result = "generated"
 
+proc collectTypeExprSyms(ty: NifCursor; knownNames: HashSet[string];
+    seen: var HashSet[SymId]; missing: var seq[SymId]) =
+  var c = ty
+  if not c.hasMore or c.kind == DotToken:
+    return
+  if c.kind == Symbol:
+    let s = c.symId
+    let name = symText(s)
+    if name notin knownNames and not seen.containsOrIncl(s):
+      missing.add s
+  elif c.kind == TagLit:
+    c.into:
+      while c.hasMore:
+        collectTypeExprSyms(c, knownNames, seen, missing)
+        skip c
+
+proc collectMissingTypeSyms(root: NifCursor; knownNames: HashSet[string];
+    seen: var HashSet[SymId]; missing: var seq[SymId]) =
+  var c = root
+  if not c.hasMore or c.kind != TagLit:
+    return
+  case c.stmtKind
+  of TypeS:
+    let td = asTypeDecl(c)
+    collectTypeExprSyms(td.typevars, knownNames, seen, missing)
+    collectTypeExprSyms(td.body, knownNames, seen, missing)
+  of ProcS, FuncS, MethodS, IteratorS, ConverterS, TemplateS, MacroS:
+    let r = asRoutine(c)
+    var p = r.params
+    if p.kind == TagLit:
+      p.into:
+        while p.hasMore:
+          collectMissingTypeSyms(p, knownNames, seen, missing)
+          skip p
+    collectTypeExprSyms(r.retType, knownNames, seen, missing)
+    collectMissingTypeSyms(r.body, knownNames, seen, missing)
+  of LetS, VarS, ConstS, GvarS, TvarS, ResultS, CursorS:
+    let l = asLocal(c)
+    collectTypeExprSyms(l.typ, knownNames, seen, missing)
+    collectTypeExprSyms(l.val, knownNames, seen, missing)
+  else:
+    if c.otherKind in {ParamU, FldU, EfldU, GfldU}:
+      let l = asLocal(c)
+      collectTypeExprSyms(l.typ, knownNames, seen, missing)
+      collectTypeExprSyms(l.val, knownNames, seen, missing)
+    else:
+      c.into:
+        while c.hasMore:
+          collectMissingTypeSyms(c, knownNames, seen, missing)
+          skip c
+
+proc collectDeclaredTypeNames(root: NifCursor; knownNames: var HashSet[string]) =
+  var c = root
+  if not c.hasMore or c.kind != TagLit:
+    return
+  if c.stmtKind == TypeS:
+    let td = asTypeDecl(c)
+    if td.name.kind == SymbolDef:
+      knownNames.incl(td.name.symText)
+  c.into:
+    while c.hasMore:
+      collectDeclaredTypeNames(c, knownNames)
+      skip c
+
 proc generateBytecode(n: var NifCursor): NifBuilder =
   var cache = newTypeCache()
   result = createTree()
   var source = n
-  
+  let defs = loadTypeDefinitions()
+
   cache.collectTypeDecls(source)
+  cache.collectTypeDecls(defs)
+
+  var knownNames = initHashSet[string]()
+  for k in cache.nameToId.keys:
+    knownNames.incl(k)
+  collectDeclaredTypeNames(source, knownNames)
+  collectDeclaredTypeNames(defs, knownNames)
+
+  var seen = initHashSet[SymId]()
+  var missing: seq[SymId] = @[]
+  collectMissingTypeSyms(source, knownNames, seen, missing)
+  collectMissingTypeSyms(defs, knownNames, seen, missing)
+  if missing.len > 0:
+    return needTypes(missing)
+
   cache.propagateRefs()
   cache.computeLayouts()
 
@@ -96,11 +176,10 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   # while the generated program is consumed by the forthcoming backend API.
   result.takeTree n
   
-  if success:
-    var f = open(cache.programName & ".cbc", fmWrite)
-    if ctx.code.data.len > 0:
-      discard writeBuffer(f, addr ctx.code.data[0], ctx.code.data.len * sizeof(uint32))
-    close(f)
+  var f = open(cache.programName & ".cbc", fmWrite)
+  if ctx.code.data.len > 0:
+    discard writeBuffer(f, addr ctx.code.data[0], ctx.code.data.len * sizeof(uint32))
+  close(f)
 
 proc noTransform(n: var NifCursor): NifBuilder =
   result = createTree()
