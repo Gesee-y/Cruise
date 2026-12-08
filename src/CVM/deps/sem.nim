@@ -31,6 +31,8 @@ proc isValidDefinition(cache: var TypeCache, n: CIRNode): bool =
     let shortEq = cache.equivalences.getOrDefault(shortName, shortName)
     typeId = cache.nameToId.getOrDefault(shortEq, -1)
   if typeId < 0:
+    if n.args[1].kind == cnkSym:
+      cache.addMissingType(n.args[1].symId)
     reportSemError n.info, "Unknown type `" & tyName & "` for variable/uniform `" & vname  & "`. Maybe the type is not native to GPU or undeclared in the current module."
     return false
 
@@ -41,11 +43,10 @@ proc isValidDefinition(cache: var TypeCache, n: CIRNode): bool =
 proc getTypeName(cache: TypeCache, n: CIRNode): string =
   result = cache.equivalences.getOrDefault(n.name, n.name)
 
-proc getTypeId(cache: TypeCache, n: CIRNode): int =
-  echo cache.getTypeName(n)
-  echo cache.getType(cache.getTypeName(n)).name
-  
-  result = cache.nameToId.getOrDefault(cache.getType(cache.getTypeName(n)).name, -1)
+proc getTypeId(cache: var TypeCache, n: CIRNode): int =
+  result = cache.nameToId.getOrDefault(cache.getTypeName(n), -1)
+  if result < 0 and n.kind == cnkSym:
+    cache.addMissingType(n.symId)
 
 proc registerDefinition(cache: var TypeCache, n: CIRNode) =
   let vname = n.args[0].name
@@ -460,6 +461,8 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
   of cnkObjConstr:
     if not inFunc:
       reportSemError n.info, "Top level statements are unsupported on GPU."
+    if n.args.len > 0 and n.args[0].kind == cnkSym:
+      discard cache.getTypeId(n.args[0])
     for i in 1..<n.args.len:
       cache.resolveNode(n.args[i].args[1], inFunc = inFunc)
       n.args[i].args[0].n = n.args[i].args[0].name.split(".")[0]

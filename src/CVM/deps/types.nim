@@ -106,6 +106,13 @@ type
     equivalences*: Table[string, string]
     shaderParams*: ShaderParameters
     transpilation*: set[TranspilationMode]
+    missingTypes*: seq[SymId]
+    requestedTypes*: HashSet[SymId]
+
+proc addMissingType*(cache: var TypeCache, symId: SymId) =
+  if symId != SymId(0) and symId notin cache.requestedTypes:
+    cache.requestedTypes.incl(symId)
+    cache.missingTypes.add(symId)
 
 # ######################################################################################################### #
 # ############################################# CONSTRUCTORS ############################################## #
@@ -616,7 +623,7 @@ proc newVectorType4(cache: var TypeCache, name, ty: string, size: int) =
 
 # Instantiate a new `TypeCache` with primitive types already registered
 proc newTypeCache(): TypeCache =
-  result = TypeCache(programName: "generated")
+  result = TypeCache(programName: "generated", requestedTypes: initHashSet[SymId](), missingTypes: @[])
   result.nameToId["auto"] = result.instances.len
   result.instances.add TypeInst(kind: UnknownType, name: "auto", size: 0)
   result.nameToId["int"] = result.instances.len

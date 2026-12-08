@@ -78,6 +78,7 @@ type
     case kind*: CIRNodeKind
     of cnkSym:
       na: string
+      symId*: SymId
     of cnkRSym:
       n: string
       tid*: int
@@ -98,7 +99,8 @@ type
 
 proc newCIRNode*(info: LineInfo, kind: static CIRNodeKind): CIRNode {.inline.} = CIRNode(src: info, kind: kind)
 proc add*(a: var CIRNode, b: CIRNode) {.inline.} = a.args.add(b)
-proc newCIRSym*(info: LineInfo, name: string): CIRNode {.inline.} = CIRNode(src: info, kind: cnkSym, na: name)
+proc newCIRSym*(info: LineInfo, name: string, symId: SymId = SymId(0)): CIRNode {.inline.} =
+  CIRNode(src: info, kind: cnkSym, na: name, symId: symId)
 proc newCIRRSym*(info: LineInfo, name: string, tid: int): CIRNode {.inline.} = CIRNode(src: info, kind: cnkRSym, n: name, tid: tid)
 proc newCIRIntLit*(info: LineInfo, i: int): CIRNode {.inline.} = CIRNode(src: info, kind: cnkIntLit, intVal: i)
 proc newCIRCharLit*(info: LineInfo, i: char): CIRNode {.inline.} = CIRNode(src: info, kind: cnkCharLit, charVal: i)
@@ -352,7 +354,7 @@ proc makeCallIR(c: NifCursor): CIRNode =
   elif it.symText.startsWith("setShaderType"):
     result = newCIRNode(c.info, cnkTypeEqv)
     skip it
-    result.add newCIRSym(it.info, it.getTypeName)
+    result.add newCIRSym(it.info, it.getTypeName, it.getTypeSymId)
     skip it
     result.add newCIRSym(it.info, it.stringValue)
     return
@@ -417,7 +419,7 @@ proc makeForIR(c: NifCursor): CIRNode =
       skip typ
       var name = symNode.symText
       sd.add(newCIRSym(symNode.info, name))
-      sd.add(newCIRSym(typ.info, typ.getTypeName))
+      sd.add(newCIRSym(typ.info, typ.getTypeName, typ.getTypeSymId))
       v.add(sd)
 
       sec.add(v)
@@ -522,13 +524,22 @@ proc applyGPUFlag(f: var CIRNode, c, pragmas: NifCursor, flags: set[GPUPragma],
   elif gpFragIn in flags:
     f = newCIRNode(c.info, cnkFragmentInput)
 
+proc getTypeSymId(ty: NifCursor): SymId =
+  var n = stripTypeWrappers(ty)
+  if n.kind == DotToken: return SymId(0)
+  if n.kind in {Symbol, SymbolDef}: return n.symId
+  if n.kind == TagLit:
+    inc n
+    if n.kind in {Symbol, SymbolDef}: return n.symId
+  SymId(0)
+
 proc toIR(n: NifCursor): CIRNode =
   var c = n
   result = newCIRNode(n.info, cnkEmpty)
   
   case c.kind:
   of Symbol, SymbolDef:
-    result = newCIRSym(c.info, c.symText)
+    result = newCIRSym(c.info, c.symText, c.symId)
   of DotToken: discard
   of IntLit:
     result = newCIRIntLit(c.info, c.intVal)
@@ -557,7 +568,7 @@ proc toIR(n: NifCursor): CIRNode =
     of ConvX, HconvX:
       var it = firstChild(c)
       result = newCIRNode(it.info, cnkConv)
-      result.add(newCIRSym(it.info, it.getTypeName))
+      result.add(newCIRSym(it.info, it.getTypeName, it.getTypeSymId))
       skip it
       result.add(toIR(it))
     of TrueX:
@@ -664,7 +675,7 @@ proc toIR(n: NifCursor): CIRNode =
               result = newCIRNode(c.info, cnkGlobalIndex)
 
         sd.add(newCIRSym(symNode.info, name))
-        sd.add(newCIRSym(typ.info, typ.getTypeName))
+        sd.add(newCIRSym(typ.info, typ.getTypeName, typ.getTypeSymId))
         result.add(sd)
         skip typ
 
@@ -746,8 +757,8 @@ proc toIR(n: NifCursor): CIRNode =
                 else: 
                   f.applyGPUFlag(c, pragmas, flags, hasGlobalIndex, hasFragOut, hasVertOut, wrappers)
               
-              f.add(newCIRSym(fieldName.info, fieldName.symText))
-              f.add(newCIRSym(fieldType.info, fieldTyName))
+              f.add(newCIRSym(fieldName.info, fieldName.symText, fieldName.symId))
+              f.add(newCIRSym(fieldType.info, fieldTyName, fieldType.getTypeSymId))
               p.add(f)
             skip fieldCursor
 
@@ -755,11 +766,13 @@ proc toIR(n: NifCursor): CIRNode =
 
         var retNode = symNode
         var returnType = "void"
+        var returnSymId = SymId(0)
         skip retNode # Skip ParamsU to reach return type slot
         if retNode.hasMore and retNode.kind != DotToken:
           returnType = retNode.getTypeName
+          returnSymId = retNode.getTypeSymId
 
-        result.add(newCIRSym(retNode.info, returnType))
+        result.add(newCIRSym(retNode.info, returnType, returnSymId))
         skip symNode
         skip symNode
         skip symNode
