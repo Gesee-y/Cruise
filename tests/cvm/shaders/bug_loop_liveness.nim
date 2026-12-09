@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_loop_liveness")
+setShaderName("bug_loop_liveness")
 
 proc main(res {.ssbo.}: var seq[int32]) =
   var limit: int32 = 5'i32

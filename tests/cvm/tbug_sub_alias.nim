@@ -6,3 +6,4 @@ import ../../src/cvm/[bytecode]
 let res = runInt32Shader("shaders/bug_sub_alias.cbc")
 echo "[Test: a = b - a aliasing]"
 assert res[0] == 7'i32
+echo "ok"

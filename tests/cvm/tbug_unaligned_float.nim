@@ -7,3 +7,4 @@ import ../../src/cvm/[bytecode]
 let res = runFloat32Shader("shaders/bug_unaligned_float.cbc")
 echo "[Test: unaligned float32 shr 2]"
 assert res[0] == 5.0'f32
+echo "ok"

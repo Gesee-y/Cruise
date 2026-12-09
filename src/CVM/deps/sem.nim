@@ -18,6 +18,17 @@ proc resolveSymbol(cache: var TypeCache, n: CIRNode) =
   except:
     discard
 
+proc extendLifetime(cache: var TypeCache, n: CIRNode, pos: LineInfo) =
+  echo "extending"
+  echo n.kind
+  if n.kind in {cnkSym, cnkSymDef}:
+    try:
+      let name = if n.kind == cnkSymDef: n.args[0].name else: n.name
+      echo "extended: ", name
+      cache.liveness[name].dead = pos
+    except:
+      discard
+
 proc isValidDefinition(cache: var TypeCache, n: CIRNode): bool =
   result = true
   let ty = n.args[1].name
@@ -443,15 +454,20 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
     cache.resolveNode(n.args[3], inFunc = true)
   of cnkForStmt:
     cache.resolveNode(n.args[0], inFunc = inFunc)
+    
+    # Loop info
     if n.args[1].args.len >= 3:
       cache.resolveNode(n.args[1].args[1], inFunc = inFunc)
       cache.resolveNode(n.args[1].args[2], inFunc = inFunc)
     cache.resolveNode(n.args[2], inFunc = inFunc)
     
-    # Can't fail since the structure is already valide, just there to satisfy nimony
-    try:
-      cache.liveness[n.args[0].args[0].args[0].name].dead = LineInfo(line: n.args[2].args[^1].info.line+1, col: 0)
-    except: discard
+    # Can't fail since the structure is already valid, just there to satisfy nimony
+    let endInfo = LineInfo(line: n.args[2].args[^1].info.line+1, col: 0)
+    cache.extendLifetime(n.args[0].args[0].args[0], endInfo)
+
+    # Also extend the lifetime of the loop start and end position, to avoid them being recycled befors the end of the loop
+    cache.extendLifetime(n.args[1].args[1], endInfo)
+    cache.extendLifetime(n.args[1].args[2], endInfo)
   of cnkTypeEqv:
     cache.equivalences[n.args[0].name] = n.args[1].name
   of cnkObjConstr:
