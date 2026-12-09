@@ -184,9 +184,15 @@ template execIntLaneDivModOp(vm: var CpuVm, dst, src: uint8, lanes: int, elemByt
 template execFloat32LaneBinOp(vm: var CpuVm, dst, src: uint8, lanes: int, op: untyped) =
   let dWord = (int(dst) + vm.registerBase) shr 2
   let sWord = (int(src) + vm.registerBase) shr 2
+  echo "run"
+  echo lanes
+  echo dWord
+  echo sWord
   for lane in 0 ..< lanes:
     let a {.inject.} = vm.readFloatWord(dWord + lane)
     let b {.inject.} = vm.readFloatWord(sWord + lane)
+    echo a
+    echo b
     vm.writeFloatWord(dWord + lane, op)
 
 template execFloat16LaneBinOp(vm: var CpuVm, dst, src: uint8, lanes: int, op: untyped) =

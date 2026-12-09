@@ -87,14 +87,14 @@ proc updateTick(c: var CVramAllocator, line, col: int) =
 # ########################################################################################################################################## #
 
 proc alloc*(c: var CVramAllocator, size, line, col: int,
-            lline = 0, lcol = 0, cleanup = true): CAllocation =
+            lline = 0, lcol = 0, cleanup = true, elemSize = -1): CAllocation =
   ## Allocate `size` words at birth position `(line, col)`.
   ## The allocation lives until `(lline, lcol)` (its last use); when a later
   ## `alloc` call triggers `updateTick`, stale allocations are freed
   ## automatically.  Returns a `CAllocation` with `isTemp = false`.
   if cleanup: c.updateTick(line, col)
 
-  let s          = c.allocator.getSpace(size)
+  let s          = c.allocator.getSpace(size, elemSize)
   let allocation = CAllocation(pos: s, size: size,
                                 lastUse: compactifyLineInfo(lline, lcol),
                                 isTemp: false)
@@ -103,11 +103,11 @@ proc alloc*(c: var CVramAllocator, size, line, col: int,
   c.active[compactifyLineInfo(line, col)] = allocation
   result = allocation
 
-proc alloc*(c: var CVramAllocator, size: int): CAllocation =
+proc alloc*(c: var CVramAllocator, size: int, elemSize = -1): CAllocation =
   ## Allocate `size` words as an anonymous temporary.
   ## The caller **must** free the returned allocation manually via `free`.
   ## `isTemp` is set to `true` to signal this obligation.
-  let s = c.allocator.getSpace(size)
+  let s = c.allocator.getSpace(size, elemSize)
   c.allocator.fillAlloc(s, size)
   c.maxMem = max(c.maxMem, s + size)
   result = CAllocation(pos: s, size: size, isTemp: true)

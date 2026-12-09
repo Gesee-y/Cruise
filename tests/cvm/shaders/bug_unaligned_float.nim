@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_unaligned_float")
+setShaderName("bug_unaligned_float")
 
 proc main(res {.ssbo.}: var seq[float32]) =
   var flag: bool = true

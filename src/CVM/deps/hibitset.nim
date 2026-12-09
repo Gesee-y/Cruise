@@ -123,7 +123,7 @@ proc clear*(h: var CAHiBitSet) =
   for i in 0..<h.layer1.len: h.layer1[i] = 0
   for i in 0..<h.layer2.len: h.layer2[i] = 0
 
-proc getSpace*(c: var CAHiBitSet, size: int = 4): int =
+proc getSpace*(c: var CAHiBitSet, size: int = 4, elemSize = -1): int =
   ## Return the starting point of the index with enough space for the request.
   ## `size` in words (needed slots = size * 2)
   if size <= 0: return 0
@@ -179,13 +179,14 @@ proc getSpace*(c: var CAHiBitSet, size: int = 4): int =
     let l0Idx = slot shr L0_SHIFT
     let bitPos = slot and L0_MASK
     let isOccupied = (c.layer0[l0Idx] and (BitBlock(1) shl bitPos)) != 0
+    let alignment = if elemSize < 0: size else: elemSize
     inc slot
 
-    if isOccupied:
+    if isOccupied or ((slot - count - 1) mod alignment != 0):
       count = 0
     else:
       inc count
-      if count >= needed:
+      if count >= needed :
         return slot - count
 
 # Fills a space in an allocator with one in order to make it unavailave for future allocations

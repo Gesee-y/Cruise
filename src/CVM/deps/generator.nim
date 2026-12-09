@@ -1160,18 +1160,24 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 # ############################################################## STATEMENTS ###################################################### #
 # ################################################################################################################################ #
 
+proc getElemSize(ctx: CodeGenCtx, name: string, current = -1): int =
+  result = current
+  if name != "":
+    result = ctx.cache.getType(name).size
+    result = ctx.getElemSize(ctx.cache.getType(name).returnType, result)
+
 proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
   let symDef = c.args[0]
   let varName {.used.} = symDef.args[0].name
   let typeName = symDef.args[1].name
   let ty = ctx.cache.getType(typeName)
-
+  let elemSize = ctx.getElemSize(ty.returnType)
   let l = ctx.cache.liveness.getOrDefault(varName)
   let bp = l.birth
   var lline = l.dead.line
   var lcol  = l.dead.col
 
-  let alloc = ctx.code.allocator.alloc(max(1, ty.size), bp.line, bp.col, lline, lcol)
+  let alloc = ctx.code.allocator.alloc(max(1, ty.size), bp.line, bp.col, lline, lcol, elemSize = elemSize)
   if c.args.len > 1:
     let initAlloc = ctx.genExpr(c.args[1], target = alloc)
     if initAlloc.pos != alloc.pos:
