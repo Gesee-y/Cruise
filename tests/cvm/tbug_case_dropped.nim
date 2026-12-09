@@ -2,7 +2,7 @@ import std/[syncio, assertions]
 import ../../src/cvm/bytecode
 import ../../src/cvm/vms/[cpu, object_config]
 
-echo "[Bug 7: case statement dropped in toIR]"
+echo "[Test: case statement dropped in toIR]"
 
 let code = readBytecode("tests/cvm/shaders/bug_case_dropped.cbc")
 assert code.len > 0, "Missing bytecode: tests/cvm/shaders/bug_case_dropped.cbc"
