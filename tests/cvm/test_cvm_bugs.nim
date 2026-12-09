@@ -31,12 +31,12 @@ block:
   echo "[Bug 2: unaligned float32 shr 2] expected=5.0 actual=", res[0]
   assert res[0] != 5.0'f32
 
-# Bug 3: Vec3 + Vec3 lowers to scalar vocAddf (only lane 0 added), leaving y and z wrong.
+# Fixed (was Bug 3): Vec3 + Vec3 now uses lane-based vocAddf (size = 3 lanes).
 block:
   let res = runFloat32Shader("tests/cvm/shaders/bug_vec_add.cbc")
-  echo "[Bug 3: Vec3 + Vec3 scalar lowering] expected=(5.0, 7.0, 9.0) actual=(",
+  echo "[Fixed: Vec3 + Vec3 lane add] expected=(5.0, 7.0, 9.0) actual=(",
     res[0], ", ", res[1], ", ", res[2], ")"
-  assert res[1] != 7.0'f32 or res[2] != 9.0'f32
+  assert res[0] == 5.0'f32 and res[1] == 7.0'f32 and res[2] == 9.0'f32
 
 # Bug 4: Non-commutative infix with dst == rhs (`a = b - a`) overwrites `a` with `b` before reading `a`, giving 0 instead of 7.
 block:

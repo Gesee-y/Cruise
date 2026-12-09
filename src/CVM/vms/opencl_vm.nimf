@@ -87,6 +87,49 @@ inline void writeFloatWord(uchar *mem, int wordIndex, float value) {
     ((__private float*)mem)[wordIndex] = value;
 }
 
+inline float halfToFloat32(ushort h) {
+    uint sign = ((uint)(h & 0x8000u)) << 16;
+    uint exp = (uint)((h >> 10) & 0x1Fu);
+    uint mant = (uint)(h & 0x03FFu);
+    uint fBits;
+    if (exp == 0u) {
+        if (mant == 0u) {
+            fBits = sign;
+        } else {
+            uint m = mant;
+            uint e = 127u - 14u;
+            while ((m & 0x0400u) == 0u) {
+                m <<= 1;
+                e--;
+            }
+            fBits = sign | (e << 23) | ((m & 0x03FFu) << 13);
+        }
+    } else if (exp == 31u) {
+        fBits = sign | 0x7F800000u | (mant << 13);
+    } else {
+        fBits = sign | ((exp + (127u - 15u)) << 23) | (mant << 13);
+    }
+    return as_float(fBits);
+}
+
+inline ushort float32ToHalf(float f) {
+    uint bits = as_uint(f);
+    ushort sign = (ushort)((bits >> 16) & 0x8000u);
+    int exp = (int)((bits >> 23) & 0xFFu) - 127 + 15;
+    uint mant = bits & 0x007FFFFFu;
+    if (exp <= 0) {
+        if (exp < -10) return sign;
+        uint m = (mant | 0x00800000u) >> (uint)(1 - exp + 13);
+        return (ushort)(sign | (ushort)m);
+    } else if (exp >= 31) {
+        if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
+            return (ushort)(sign | 0x7E00u | (ushort)(mant >> 13));
+        }
+        return (ushort)(sign | 0x7C00u);
+    }
+    return (ushort)(sign | (ushort)(exp << 10) | (ushort)(mant >> 13));
+}
+
 __attribute__((noinline)) ulong readMemUInt(const uchar *mem, int address, int size) {
     if (size == 8) return *(const ulong*)(mem + address);
     if (size == 4) return (ulong)(*(const uint*)(mem + address));
@@ -171,14 +214,8 @@ __kernel void runVM(
             case 1: { // vocAddi
                 dst += registerBase;
                 src += registerBase;
-                if (size == 8) {
-                    *(long*)(mem + dst) += *(const long*)(mem + src);
-                } else if (size == 4) {
-                    *(int*)(mem + dst) += *(const int*)(mem + src);
-                } else {
-                    long a = readMemInt(mem, dst, size);
-                    long b = readMemInt(mem, src, size);
-                    writeMemInt(mem, dst, size, a + b);
+                for (int lane = 0; lane < size; lane++) {
+                    *(int*)(mem + dst + lane * 4) += *(const int*)(mem + src + lane * 4);
                 }
                 break;
             }
@@ -186,14 +223,8 @@ __kernel void runVM(
             case 2: { // vocSubi
                 dst += registerBase;
                 src += registerBase;
-                if (size == 8) {
-                    *(long*)(mem + dst) -= *(const long*)(mem + src);
-                } else if (size == 4) {
-                    *(int*)(mem + dst) -= *(const int*)(mem + src);
-                } else {
-                    long a = readMemInt(mem, dst, size);
-                    long b = readMemInt(mem, src, size);
-                    writeMemInt(mem, dst, size, a - b);
+                for (int lane = 0; lane < size; lane++) {
+                    *(int*)(mem + dst + lane * 4) -= *(const int*)(mem + src + lane * 4);
                 }
                 break;
             }
@@ -201,14 +232,8 @@ __kernel void runVM(
             case 3: { // vocMuli
                 dst += registerBase;
                 src += registerBase;
-                if (size == 8) {
-                    *(long*)(mem + dst) *= *(const long*)(mem + src);
-                } else if (size == 4) {
-                    *(int*)(mem + dst) *= *(const int*)(mem + src);
-                } else {
-                    long a = readMemInt(mem, dst, size);
-                    long b = readMemInt(mem, src, size);
-                    writeMemInt(mem, dst, size, a * b);
+                for (int lane = 0; lane < size; lane++) {
+                    *(int*)(mem + dst + lane * 4) *= *(const int*)(mem + src + lane * 4);
                 }
                 break;
             }
@@ -216,32 +241,30 @@ __kernel void runVM(
             case 4: { // vocDivi
                 dst += registerBase;
                 src += registerBase;
-                long a = readMemInt(mem, dst, size);
-                long b = readMemInt(mem, src, size);
-                if (b != 0) writeMemInt(mem, dst, size, a / b);
+                for (int lane = 0; lane < size; lane++) {
+                    int b = *(const int*)(mem + src + lane * 4);
+                    if (b != 0) *(int*)(mem + dst + lane * 4) /= b;
+                }
                 break;
             }
 
             case 5: { // vocMod
                 dst += registerBase;
                 src += registerBase;
-                long a = readMemInt(mem, dst, size);
-                long b = readMemInt(mem, src, size);
-                if (b != 0) writeMemInt(mem, dst, size, a % b);
+                for (int lane = 0; lane < size; lane++) {
+                    int b = *(const int*)(mem + src + lane * 4);
+                    if (b != 0) *(int*)(mem + dst + lane * 4) %= b;
+                }
                 break;
             }
 
             case 6: { // vocAddf
                 dst += registerBase;
                 src += registerBase;
-                if (size == 4) {
-                    int dstWord = dst >> 2;
-                    int srcWord = src >> 2;
-                    writeFloatWord(mem, dstWord, readFloatWord(mem, dstWord) + readFloatWord(mem, srcWord));
-                } else {
-                    vm_float_t a = readMemFloat(mem, dst, size);
-                    vm_float_t b = readMemFloat(mem, src, size);
-                    writeMemFloat(mem, dst, size, a + b);
+                int dstWord = dst >> 2;
+                int srcWord = src >> 2;
+                for (int lane = 0; lane < size; lane++) {
+                    writeFloatWord(mem, dstWord + lane, readFloatWord(mem, dstWord + lane) + readFloatWord(mem, srcWord + lane));
                 }
                 break;
             }
@@ -249,14 +272,10 @@ __kernel void runVM(
             case 7: { // vocSubf
                 dst += registerBase;
                 src += registerBase;
-                if (size == 4) {
-                    int dstWord = dst >> 2;
-                    int srcWord = src >> 2;
-                    writeFloatWord(mem, dstWord, readFloatWord(mem, dstWord) - readFloatWord(mem, srcWord));
-                } else {
-                    vm_float_t a = readMemFloat(mem, dst, size);
-                    vm_float_t b = readMemFloat(mem, src, size);
-                    writeMemFloat(mem, dst, size, a - b);
+                int dstWord = dst >> 2;
+                int srcWord = src >> 2;
+                for (int lane = 0; lane < size; lane++) {
+                    writeFloatWord(mem, dstWord + lane, readFloatWord(mem, dstWord + lane) - readFloatWord(mem, srcWord + lane));
                 }
                 break;
             }
@@ -264,14 +283,10 @@ __kernel void runVM(
             case 8: { // vocMulf
                 dst += registerBase;
                 src += registerBase;
-                if (size == 4) {
-                    int dstWord = dst >> 2;
-                    int srcWord = src >> 2;
-                    writeFloatWord(mem, dstWord, readFloatWord(mem, dstWord) * readFloatWord(mem, srcWord));
-                } else {
-                    vm_float_t a = readMemFloat(mem, dst, size);
-                    vm_float_t b = readMemFloat(mem, src, size);
-                    writeMemFloat(mem, dst, size, a * b);
+                int dstWord = dst >> 2;
+                int srcWord = src >> 2;
+                for (int lane = 0; lane < size; lane++) {
+                    writeFloatWord(mem, dstWord + lane, readFloatWord(mem, dstWord + lane) * readFloatWord(mem, srcWord + lane));
                 }
                 break;
             }
@@ -279,15 +294,57 @@ __kernel void runVM(
             case 9: { // vocDivf
                 dst += registerBase;
                 src += registerBase;
-                if (size == 4) {
-                    int dstWord = dst >> 2;
-                    int srcWord = src >> 2;
-                    writeFloatWord(mem, dstWord, readFloatWord(mem, dstWord) / readFloatWord(mem, srcWord));
-                } else {
-                    vm_float_t a = readMemFloat(mem, dst, size);
-                    vm_float_t b = readMemFloat(mem, src, size);
-                    writeMemFloat(mem, dst, size, a / b);
+                int dstWord = dst >> 2;
+                int srcWord = src >> 2;
+                for (int lane = 0; lane < size; lane++) {
+                    writeFloatWord(mem, dstWord + lane, readFloatWord(mem, dstWord + lane) / readFloatWord(mem, srcWord + lane));
                 }
+                break;
+            }
+
+            case 156: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(char*)(mem + dst + l) += *(const char*)(mem + src + l); break; } // vocAddi8
+            case 157: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(short*)(mem + dst + l * 2) += *(const short*)(mem + src + l * 2); break; } // vocAddi16
+            case 158: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(long*)(mem + dst + l * 8) += *(const long*)(mem + src + l * 8); break; } // vocAddi64
+
+            case 159: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(char*)(mem + dst + l) -= *(const char*)(mem + src + l); break; } // vocSubi8
+            case 160: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(short*)(mem + dst + l * 2) -= *(const short*)(mem + src + l * 2); break; } // vocSubi16
+            case 161: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(long*)(mem + dst + l * 8) -= *(const long*)(mem + src + l * 8); break; } // vocSubi64
+
+            case 162: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(char*)(mem + dst + l) *= *(const char*)(mem + src + l); break; } // vocMuli8
+            case 163: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(short*)(mem + dst + l * 2) *= *(const short*)(mem + src + l * 2); break; } // vocMuli16
+            case 164: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(long*)(mem + dst + l * 8) *= *(const long*)(mem + src + l * 8); break; } // vocMuli64
+
+            case 165: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) { char b = *(const char*)(mem + src + l); if (b != 0) *(char*)(mem + dst + l) /= b; } break; } // vocDivi8
+            case 166: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) { short b = *(const short*)(mem + src + l * 2); if (b != 0) *(short*)(mem + dst + l * 2) /= b; } break; } // vocDivi16
+            case 167: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) { long b = *(const long*)(mem + src + l * 8); if (b != 0) *(long*)(mem + dst + l * 8) /= b; } break; } // vocDivi64
+
+            case 168: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) { char b = *(const char*)(mem + src + l); if (b != 0) *(char*)(mem + dst + l) %= b; } break; } // vocMod8
+            case 169: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) { short b = *(const short*)(mem + src + l * 2); if (b != 0) *(short*)(mem + dst + l * 2) %= b; } break; } // vocMod16
+            case 170: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) { long b = *(const long*)(mem + src + l * 8); if (b != 0) *(long*)(mem + dst + l * 8) %= b; } break; } // vocMod64
+
+            case 171: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(ushort*)(mem + dst + l * 2) = float32ToHalf(halfToFloat32(*(const ushort*)(mem + dst + l * 2)) + halfToFloat32(*(const ushort*)(mem + src + l * 2))); break; } // vocAddf16
+            case 173: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(ushort*)(mem + dst + l * 2) = float32ToHalf(halfToFloat32(*(const ushort*)(mem + dst + l * 2)) - halfToFloat32(*(const ushort*)(mem + src + l * 2))); break; } // vocSubf16
+            case 175: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(ushort*)(mem + dst + l * 2) = float32ToHalf(halfToFloat32(*(const ushort*)(mem + dst + l * 2)) * halfToFloat32(*(const ushort*)(mem + src + l * 2))); break; } // vocMulf16
+            case 177: { dst += registerBase; src += registerBase; for (int l = 0; l < size; l++) *(ushort*)(mem + dst + l * 2) = float32ToHalf(halfToFloat32(*(const ushort*)(mem + dst + l * 2)) / halfToFloat32(*(const ushort*)(mem + src + l * 2))); break; } // vocDivf16
+
+            case 172: { // vocAddf64
+                dst += registerBase; src += registerBase;
+                for (int l = 0; l < size; l++) writeMemFloat(mem, dst + l * 8, 8, readMemFloat(mem, dst + l * 8, 8) + readMemFloat(mem, src + l * 8, 8));
+                break;
+            }
+            case 174: { // vocSubf64
+                dst += registerBase; src += registerBase;
+                for (int l = 0; l < size; l++) writeMemFloat(mem, dst + l * 8, 8, readMemFloat(mem, dst + l * 8, 8) - readMemFloat(mem, src + l * 8, 8));
+                break;
+            }
+            case 176: { // vocMulf64
+                dst += registerBase; src += registerBase;
+                for (int l = 0; l < size; l++) writeMemFloat(mem, dst + l * 8, 8, readMemFloat(mem, dst + l * 8, 8) * readMemFloat(mem, src + l * 8, 8));
+                break;
+            }
+            case 178: { // vocDivf64
+                dst += registerBase; src += registerBase;
+                for (int l = 0; l < size; l++) writeMemFloat(mem, dst + l * 8, 8, readMemFloat(mem, dst + l * 8, 8) / readMemFloat(mem, src + l * 8, 8));
                 break;
             }
 

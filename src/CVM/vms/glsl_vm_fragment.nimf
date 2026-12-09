@@ -83,6 +83,49 @@ void writeScalar(uint byteAddress, uint value, uint byteSize) {
     }
 }
 
+float halfToFloat32(uint h) {
+    uint sign = (h & 0x8000u) << 16;
+    uint exp = (h >> 10) & 0x1Fu;
+    uint mant = h & 0x03FFu;
+    uint fBits;
+    if (exp == 0u) {
+        if (mant == 0u) {
+            fBits = sign;
+        } else {
+            uint m = mant;
+            uint e = 127u - 14u;
+            while ((m & 0x0400u) == 0u) {
+                m <<= 1u;
+                e--;
+            }
+            fBits = sign | (e << 23u) | ((m & 0x03FFu) << 13u);
+        }
+    } else if (exp == 31u) {
+        fBits = sign | 0x7F800000u | (mant << 13u);
+    } else {
+        fBits = sign | ((exp + (127u - 15u)) << 23u) | (mant << 13u);
+    }
+    return uintBitsToFloat(fBits);
+}
+
+uint float32ToHalf(float f) {
+    uint bits = floatBitsToUint(f);
+    uint sign = (bits >> 16u) & 0x8000u;
+    int exp = int((bits >> 23u) & 0xFFu) - 127 + 15;
+    uint mant = bits & 0x007FFFFFu;
+    if (exp <= 0) {
+        if (exp < -10) return sign;
+        uint m = (mant | 0x00800000u) >> uint(1 - exp + 13);
+        return sign | m;
+    } else if (exp >= 31) {
+        if ((bits & 0x7FFFFFFFu) > 0x7F800000u) {
+            return sign | 0x7E00u | (mant >> 13u);
+        }
+        return sign | 0x7C00u;
+    }
+    return sign | (uint(exp) << 10u) | (mant >> 13u);
+}
+
 uint readVaryingByte(uint byteAddress) {
     int vectorIndex = int(byteAddress >> 4u);
     int componentIndex = int((byteAddress >> 2u) & 3u);
@@ -148,67 +191,95 @@ void main() {
         case 1u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
+            uint count = max(1u, size);
             for (uint i = 0u; i < count; ++i) cvmMem[d + int(i)] += cvmMem[s + int(i)];
             break;
         }
         case 2u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
+            uint count = max(1u, size);
             for (uint i = 0u; i < count; ++i) cvmMem[d + int(i)] -= cvmMem[s + int(i)];
             break;
         }
         case 3u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
+            uint count = max(1u, size);
             for (uint i = 0u; i < count; ++i) cvmMem[d + int(i)] *= cvmMem[s + int(i)];
             break;
         }
         case 4u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
-            for (uint i = 0u; i < count; ++i) cvmMem[d + int(i)] = uint(int(cvmMem[d + int(i)]) / int(cvmMem[s + int(i)]));
+            uint count = max(1u, size);
+            for (uint i = 0u; i < count; ++i) {
+                int b = int(cvmMem[s + int(i)]);
+                if (b != 0) cvmMem[d + int(i)] = uint(int(cvmMem[d + int(i)]) / b);
+            }
             break;
         }
-        case 5: { // vocMod
-            dst += $registerBase;
-            src += $registerBase;
-            uint a = readScalarUnsigned(mem, dst, size);
-            uint b = readScalarUnsigned(mem, src, size);
-            if (b != 0) writeScalar(dst, a % b, size);
+        case 5u: { // vocMod
+            dst += $registerBase; d = int(dst >> 2);
+            src += $registerBase; s = int(src >> 2);
+            uint count = max(1u, size);
+            for (uint i = 0u; i < count; ++i) {
+                int b = int(cvmMem[s + int(i)]);
+                if (b != 0) cvmMem[d + int(i)] = uint(int(cvmMem[d + int(i)]) % b);
+            }
             break;
         }
         case 6u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
+            uint count = max(1u, size);
             for (uint i = 0u; i < count; ++i) writeFloatWord(uint(d) + i, readFloatWord(uint(d) + i) + readFloatWord(uint(s) + i));
             break;
         }
         case 7u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
+            uint count = max(1u, size);
             for (uint i = 0u; i < count; ++i) writeFloatWord(uint(d) + i, readFloatWord(uint(d) + i) - readFloatWord(uint(s) + i));
             break;
         }
         case 8u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
+            uint count = max(1u, size);
             for (uint i = 0u; i < count; ++i) writeFloatWord(uint(d) + i, readFloatWord(uint(d) + i) * readFloatWord(uint(s) + i));
             break;
         }
         case 9u: {
             dst += $registerBase; d = int(dst >> 2);
             src += $registerBase; s = int(src >> 2);
-            uint count = max(1u, size >> 2);
+            uint count = max(1u, size);
             for (uint i = 0u; i < count; ++i) writeFloatWord(uint(d) + i, readFloatWord(uint(d) + i) / readFloatWord(uint(s) + i));
             break;
         }
+        case 156u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i, uint(readScalarSigned(dst + i, 1u) + readScalarSigned(src + i, 1u)), 1u); break; }
+        case 157u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 2u, uint(readScalarSigned(dst + i * 2u, 2u) + readScalarSigned(src + i * 2u, 2u)), 2u); break; }
+        case 158u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 8u, uint(readScalarSigned(dst + i * 8u, 4u) + readScalarSigned(src + i * 8u, 4u)), 4u); break; }
+        case 159u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i, uint(readScalarSigned(dst + i, 1u) - readScalarSigned(src + i, 1u)), 1u); break; }
+        case 160u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 2u, uint(readScalarSigned(dst + i * 2u, 2u) - readScalarSigned(src + i * 2u, 2u)), 2u); break; }
+        case 161u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 8u, uint(readScalarSigned(dst + i * 8u, 4u) - readScalarSigned(src + i * 8u, 4u)), 4u); break; }
+        case 162u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i, uint(readScalarSigned(dst + i, 1u) * readScalarSigned(src + i, 1u)), 1u); break; }
+        case 163u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 2u, uint(readScalarSigned(dst + i * 2u, 2u) * readScalarSigned(src + i * 2u, 2u)), 2u); break; }
+        case 164u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 8u, uint(readScalarSigned(dst + i * 8u, 4u) * readScalarSigned(src + i * 8u, 4u)), 4u); break; }
+        case 165u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) { int b = readScalarSigned(src + i, 1u); if (b != 0) writeScalar(dst + i, uint(readScalarSigned(dst + i, 1u) / b), 1u); } break; }
+        case 166u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) { int b = readScalarSigned(src + i * 2u, 2u); if (b != 0) writeScalar(dst + i * 2u, uint(readScalarSigned(dst + i * 2u, 2u) / b), 2u); } break; }
+        case 167u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) { int b = readScalarSigned(src + i * 8u, 4u); if (b != 0) writeScalar(dst + i * 8u, uint(readScalarSigned(dst + i * 8u, 4u) / b), 4u); } break; }
+        case 168u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) { int b = readScalarSigned(src + i, 1u); if (b != 0) writeScalar(dst + i, uint(readScalarSigned(dst + i, 1u) % b), 1u); } break; }
+        case 169u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) { int b = readScalarSigned(src + i * 2u, 2u); if (b != 0) writeScalar(dst + i * 2u, uint(readScalarSigned(dst + i * 2u, 2u) % b), 2u); } break; }
+        case 170u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) { int b = readScalarSigned(src + i * 8u, 4u); if (b != 0) writeScalar(dst + i * 8u, uint(readScalarSigned(dst + i * 8u, 4u) % b), 4u); } break; }
+        case 171u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 2u, float32ToHalf(halfToFloat32(readScalarUnsigned(dst + i * 2u, 2u)) + halfToFloat32(readScalarUnsigned(src + i * 2u, 2u))), 2u); break; }
+        case 172u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeFloatWord((dst >> 2) + i * 2u, readFloatWord((dst >> 2) + i * 2u) + readFloatWord((src >> 2) + i * 2u)); break; }
+        case 173u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 2u, float32ToHalf(halfToFloat32(readScalarUnsigned(dst + i * 2u, 2u)) - halfToFloat32(readScalarUnsigned(src + i * 2u, 2u))), 2u); break; }
+        case 174u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeFloatWord((dst >> 2) + i * 2u, readFloatWord((dst >> 2) + i * 2u) - readFloatWord((src >> 2) + i * 2u)); break; }
+        case 175u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 2u, float32ToHalf(halfToFloat32(readScalarUnsigned(dst + i * 2u, 2u)) * halfToFloat32(readScalarUnsigned(src + i * 2u, 2u))), 2u); break; }
+        case 176u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeFloatWord((dst >> 2) + i * 2u, readFloatWord((dst >> 2) + i * 2u) * readFloatWord((src >> 2) + i * 2u)); break; }
+        case 177u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeScalar(dst + i * 2u, float32ToHalf(halfToFloat32(readScalarUnsigned(dst + i * 2u, 2u)) / halfToFloat32(readScalarUnsigned(src + i * 2u, 2u))), 2u); break; }
+        case 178u: { dst += $registerBase; src += $registerBase; for (uint i = 0u; i < max(1u, size); ++i) writeFloatWord((dst >> 2) + i * 2u, readFloatWord((dst >> 2) + i * 2u) / readFloatWord((src >> 2) + i * 2u)); break; }
 
         case 11: { // vocAnd
             dst += $registerBase;

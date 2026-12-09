@@ -1,4 +1,4 @@
-import std/[strutils, strformat]#, syncio]
+import std/[strutils, strformat, syncio]
 import deps/vmops
 
 const

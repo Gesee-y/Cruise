@@ -123,6 +123,92 @@ template writeMemUInt(vm: var CpuVm, address: int, size: int, val: uint64) =
     var tmp = val
     copyMem(addr vm.memory[address], addr tmp, min(size, 8))
 
+proc halfToFloat32(h: uint16): float32 {.inline.} =
+  let sign = uint32(h and 0x8000'u16) shl 16
+  let exp = uint32((h shr 10) and 0x1F'u16)
+  let mant = uint32(h and 0x03FF'u16)
+  var fBits: uint32
+  if exp == 0'u32:
+    if mant == 0'u32:
+      fBits = sign
+    else:
+      var m = mant
+      var e = 127'u32 - 14'u32
+      while (m and 0x0400'u32) == 0'u32:
+        m = m shl 1
+        dec e
+      fBits = sign or (e shl 23) or ((m and 0x03FF'u32) shl 13)
+  elif exp == 31'u32:
+    fBits = sign or 0x7F800000'u32 or (mant shl 13)
+  else:
+    fBits = sign or ((exp + (127'u32 - 15'u32)) shl 23) or (mant shl 13)
+  cast[float32](fBits)
+
+proc float32ToHalf(f: float32): uint16 {.inline.} =
+  let bits = cast[uint32](f)
+  let sign = uint16((bits shr 16) and 0x8000'u32)
+  let exp = int32((bits shr 23) and 0xFF'u32) - 127 + 15
+  let mant = bits and 0x007FFFFF'u32
+  if exp <= 0:
+    if exp < -10:
+      return sign
+    let m = (mant or 0x00800000'u32) shr uint32(1 - exp + 13)
+    return sign or uint16(m)
+  elif exp >= 31:
+    if (bits and 0x7FFFFFFF'u32) > 0x7F800000'u32:
+      return sign or 0x7E00'u16 or uint16(mant shr 13)
+    return sign or 0x7C00'u16
+  result = sign or uint16(exp shl 10) or uint16(mant shr 13)
+
+template execIntLaneBinOp(vm: var CpuVm, dst, src: uint8, lanes: int, elemBytes: int, op: untyped) =
+  let dBase = int(dst) + vm.registerBase
+  let sBase = int(src) + vm.registerBase
+  for lane in 0 ..< lanes:
+    let dAddr = dBase + lane * elemBytes
+    let sAddr = sBase + lane * elemBytes
+    let a {.inject.} = vm.readMemInt(dAddr, elemBytes)
+    let b {.inject.} = vm.readMemInt(sAddr, elemBytes)
+    vm.writeMemInt(dAddr, elemBytes, op)
+
+template execIntLaneDivModOp(vm: var CpuVm, dst, src: uint8, lanes: int, elemBytes: int, op: untyped) =
+  let dBase = int(dst) + vm.registerBase
+  let sBase = int(src) + vm.registerBase
+  for lane in 0 ..< lanes:
+    let dAddr = dBase + lane * elemBytes
+    let sAddr = sBase + lane * elemBytes
+    let a {.inject.} = vm.readMemInt(dAddr, elemBytes)
+    let b {.inject.} = vm.readMemInt(sAddr, elemBytes)
+    if b != 0:
+      vm.writeMemInt(dAddr, elemBytes, op)
+
+template execFloat32LaneBinOp(vm: var CpuVm, dst, src: uint8, lanes: int, op: untyped) =
+  let dWord = (int(dst) + vm.registerBase) shr 2
+  let sWord = (int(src) + vm.registerBase) shr 2
+  for lane in 0 ..< lanes:
+    let a {.inject.} = vm.readFloatWord(dWord + lane)
+    let b {.inject.} = vm.readFloatWord(sWord + lane)
+    vm.writeFloatWord(dWord + lane, op)
+
+template execFloat16LaneBinOp(vm: var CpuVm, dst, src: uint8, lanes: int, op: untyped) =
+  let dBase = int(dst) + vm.registerBase
+  let sBase = int(src) + vm.registerBase
+  for lane in 0 ..< lanes:
+    let dAddr = dBase + lane * 2
+    let sAddr = sBase + lane * 2
+    let a {.inject.} = halfToFloat32(cast[ptr uint16](unsafeAddr vm.memory[dAddr])[])
+    let b {.inject.} = halfToFloat32(cast[ptr uint16](unsafeAddr vm.memory[sAddr])[])
+    cast[ptr uint16](addr vm.memory[dAddr])[] = float32ToHalf(op)
+
+template execFloat64LaneBinOp(vm: var CpuVm, dst, src: uint8, lanes: int, op: untyped) =
+  let dBase = int(dst) + vm.registerBase
+  let sBase = int(src) + vm.registerBase
+  for lane in 0 ..< lanes:
+    let dAddr = dBase + lane * 8
+    let sAddr = sBase + lane * 8
+    let a {.inject.} = cast[ptr float64](unsafeAddr vm.memory[dAddr])[]
+    let b {.inject.} = cast[ptr float64](unsafeAddr vm.memory[sAddr])[]
+    cast[ptr float64](addr vm.memory[dAddr])[] = op
+
 template readMemFloat(vm: CpuVm, address: int, size: int): float64 =
   if size == 8:
     cast[ptr float64](unsafeAddr vm.memory[address])[]
@@ -390,93 +476,42 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       of vocMulCf: vm.writeMemFloat(int(dst), size, value * immediate)
       else: discard
 
-    of vocAddi:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      if size == 8:
-        cast[ptr int64](addr vm.memory[dst])[] += cast[ptr int64](unsafeAddr vm.memory[src])[]
-      elif size == 4:
-        cast[ptr int32](addr vm.memory[dst])[] += cast[ptr int32](unsafeAddr vm.memory[src])[]
-      else:
-        let a = vm.readMemInt(int(dst), size)
-        let b = vm.readMemInt(int(src), size)
-        vm.writeMemInt(int(dst), size, a + b)
+    of vocAddi:   vm.execIntLaneBinOp(dst, src, size, 4, a + b)
+    of vocAddi8:  vm.execIntLaneBinOp(dst, src, size, 1, a + b)
+    of vocAddi16: vm.execIntLaneBinOp(dst, src, size, 2, a + b)
+    of vocAddi64: vm.execIntLaneBinOp(dst, src, size, 8, a + b)
 
-    of vocSubi:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      if size == 8:
-        cast[ptr int64](addr vm.memory[dst])[] -= cast[ptr int64](unsafeAddr vm.memory[src])[]
-      elif size == 4:
-        cast[ptr int32](addr vm.memory[dst])[] -= cast[ptr int32](unsafeAddr vm.memory[src])[]
-      else:
-        let a = vm.readMemInt(int(dst), size)
-        let b = vm.readMemInt(int(src), size)
-        vm.writeMemInt(int(dst), size, a - b)
+    of vocSubi:   vm.execIntLaneBinOp(dst, src, size, 4, a - b)
+    of vocSubi8:  vm.execIntLaneBinOp(dst, src, size, 1, a - b)
+    of vocSubi16: vm.execIntLaneBinOp(dst, src, size, 2, a - b)
+    of vocSubi64: vm.execIntLaneBinOp(dst, src, size, 8, a - b)
 
-    of vocMuli:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      if size == 8:
-        cast[ptr int64](addr vm.memory[dst])[] *= cast[ptr int64](unsafeAddr vm.memory[src])[]
-      elif size == 4:
-        cast[ptr int32](addr vm.memory[dst])[] *= cast[ptr int32](unsafeAddr vm.memory[src])[]
-      else:
-        let a = vm.readMemInt(int(dst), size)
-        let b = vm.readMemInt(int(src), size)
-        vm.writeMemInt(int(dst), size, a * b)
+    of vocMuli:   vm.execIntLaneBinOp(dst, src, size, 4, a * b)
+    of vocMuli8:  vm.execIntLaneBinOp(dst, src, size, 1, a * b)
+    of vocMuli16: vm.execIntLaneBinOp(dst, src, size, 2, a * b)
+    of vocMuli64: vm.execIntLaneBinOp(dst, src, size, 8, a * b)
 
-    of vocDivi:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      let a = vm.readMemInt(int(dst), size)
-      let b = vm.readMemInt(int(src), size)
-      if b != 0:
-        vm.writeMemInt(int(dst), size, a div b)
+    of vocDivi:   vm.execIntLaneDivModOp(dst, src, size, 4, a div b)
+    of vocDivi8:  vm.execIntLaneDivModOp(dst, src, size, 1, a div b)
+    of vocDivi16: vm.execIntLaneDivModOp(dst, src, size, 2, a div b)
+    of vocDivi64: vm.execIntLaneDivModOp(dst, src, size, 8, a div b)
 
-    of vocMod:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      let a = vm.readMemInt(int(dst), size)
-      let b = vm.readMemInt(int(src), size)
-      if b != 0:
-        vm.writeMemInt(int(dst), size, a mod b)
+    of vocMod:    vm.execIntLaneDivModOp(dst, src, size, 4, a mod b)
+    of vocMod8:   vm.execIntLaneDivModOp(dst, src, size, 1, a mod b)
+    of vocMod16:  vm.execIntLaneDivModOp(dst, src, size, 2, a mod b)
+    of vocMod64:  vm.execIntLaneDivModOp(dst, src, size, 8, a mod b)
 
-    of vocAddf:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      if size == 4:
-        let dstWord = int(dst) shr 2
-        let srcWord = int(src) shr 2
-        vm.writeFloatWord(dstWord, vm.readFloatWord(dstWord) + vm.readFloatWord(srcWord))
-      else:
-        let a = vm.readMemFloat(int(dst), size)
-        let b = vm.readMemFloat(int(src), size)
-        vm.writeMemFloat(int(dst), size, a + b)
+    of vocAddf:   vm.execFloat32LaneBinOp(dst, src, size, a + b)
+    of vocAddf16: vm.execFloat16LaneBinOp(dst, src, size, a + b)
+    of vocAddf64: vm.execFloat64LaneBinOp(dst, src, size, a + b)
 
-    of vocSubf:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      if size == 4:
-        let dstWord = int(dst) shr 2
-        let srcWord = int(src) shr 2
-        vm.writeFloatWord(dstWord, vm.readFloatWord(dstWord) - vm.readFloatWord(srcWord))
-      else:
-        let a = vm.readMemFloat(int(dst), size)
-        let b = vm.readMemFloat(int(src), size)
-        vm.writeMemFloat(int(dst), size, a - b)
+    of vocSubf:   vm.execFloat32LaneBinOp(dst, src, size, a - b)
+    of vocSubf16: vm.execFloat16LaneBinOp(dst, src, size, a - b)
+    of vocSubf64: vm.execFloat64LaneBinOp(dst, src, size, a - b)
 
-    of vocMulf:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      if size == 4:
-        let dstWord = int(dst) shr 2
-        let srcWord = int(src) shr 2
-        vm.writeFloatWord(dstWord, vm.readFloatWord(dstWord) * vm.readFloatWord(srcWord))
-      else:
-        let a = vm.readMemFloat(int(dst), size)
-        let b = vm.readMemFloat(int(src), size)
-        vm.writeMemFloat(int(dst), size, a * b)
+    of vocMulf:   vm.execFloat32LaneBinOp(dst, src, size, a * b)
+    of vocMulf16: vm.execFloat16LaneBinOp(dst, src, size, a * b)
+    of vocMulf64: vm.execFloat64LaneBinOp(dst, src, size, a * b)
 
     of vocMaddf:
       dst = uint8(int(dst) + vm.registerBase)
@@ -520,17 +555,9 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       let addend = vm.readMemInt(addReg, size)
       vm.writeMemInt(int(dst), size, truncatedProduct + addend)
 
-    of vocDivf:
-      dst = uint8(int(dst) + vm.registerBase)
-      src = uint8(int(src) + vm.registerBase)
-      if size == 4:
-        let dstWord = int(dst) shr 2
-        let srcWord = int(src) shr 2
-        vm.writeFloatWord(dstWord, vm.readFloatWord(dstWord) / vm.readFloatWord(srcWord))
-      else:
-        let a = vm.readMemFloat(int(dst), size)
-        let b = vm.readMemFloat(int(src), size)
-        vm.writeMemFloat(int(dst), size, a / b)
+    of vocDivf:   vm.execFloat32LaneBinOp(dst, src, size, a / b)
+    of vocDivf16: vm.execFloat16LaneBinOp(dst, src, size, a / b)
+    of vocDivf64: vm.execFloat64LaneBinOp(dst, src, size, a / b)
 
     of vocNegi:
       dst = uint8(int(dst) + vm.registerBase)
