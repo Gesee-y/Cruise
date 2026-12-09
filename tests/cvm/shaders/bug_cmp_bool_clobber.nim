@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_cmp_bool_clobber")
+setShaderName("bug_cmp_bool_clobber")
 
 proc main(res {.ssbo.}: var seq[int32]) =
   var ok: bool = false
