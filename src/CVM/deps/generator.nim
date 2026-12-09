@@ -1048,6 +1048,15 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     return
 
   of cnkSym, cnkRSym:
+    if c.name in ctx.cache.enumValues:
+      let enumVal = ctx.cache.enumValues.getOrDefault(c.name, 0)
+      let tyId = ctx.cache.variables.getOrDefault(c.name, -1)
+      let eSize = if tyId >= 0: max(1, ctx.cache.instances[tyId].size) else: 4
+      result = if target.size >= eSize: target else: ctx.code.allocator.alloc(eSize)
+      ctx.emitInst(vocLoadi, result.pos, 0, eSize)
+      ctx.emitWord(uint32(enumVal))
+      return
+
     let localAlloc = ctx.resolveSymbol(c)
     if localAlloc.size > 0:
       if target.size > 0 and target.pos != localAlloc.pos:

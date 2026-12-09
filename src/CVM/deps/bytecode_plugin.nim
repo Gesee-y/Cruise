@@ -49,6 +49,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   var cache = newTypeCache()
   result = createTree()
   var source = n
+  echo source.renderNode
   let defs = loadTypeDefinitions()
 
   cache.collectTypeDecls(source)

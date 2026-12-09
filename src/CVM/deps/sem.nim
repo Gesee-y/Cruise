@@ -361,6 +361,8 @@ proc resolveProc*(c: TypeCache, n: CIRNode, argTypes: seq[string]): int =
     if nextId < 0 and isWildCardType(argTy):
       let ty = overload.nodes[currentNodeId].findSimilar(argTy, n.args[pos].info, pos)
       nextId = overload.nodes[currentNodeId].children.getOrDefault(ty, -1)
+    if nextId < 0 and name in ["==", "!=", "<", "<="] and c.getType(argTy).kind == EnumType:
+      nextId = overload.nodes[currentNodeId].children.getOrDefault("int32", -1)
     
     if nextId >= 0:
       currentNodeId = nextId
@@ -387,6 +389,71 @@ proc resolveCall(cache: var TypeCache, n: var CIRNode) =
 
   let procId = cache.resolveProc(n, argTypes)
   n.args[0] = newCIRRSym(n.args[0].info, funcName, procId)
+
+proc makeCaseInfix(info: LineInfo, op: string, lhs, rhs: CIRNode): CIRNode =
+  result = newCIRNode(info, cnkInfix)
+  result.add(newCIRSym(info, op))
+  result.add(lhs)
+  result.add(rhs)
+
+proc buildRangeMatchCond(info: LineInfo, selRef, item: CIRNode): CIRNode =
+  if item.kind == cnkRange and item.args.len >= 2:
+    let geLow = makeCaseInfix(info, "<=", item.args[0], selRef)
+    let leHigh = makeCaseInfix(info, "<=", selRef, item.args[1])
+    result = makeCaseInfix(info, "and", geLow, leHigh)
+  else:
+    result = makeCaseInfix(info, "==", selRef, item)
+
+proc buildOfBranchCond(info: LineInfo, selRef, rangesNode: CIRNode): CIRNode =
+  assert rangesNode.args.len > 0, "Case `of` branch must have at least one range/value."
+  result = buildRangeMatchCond(info, selRef, rangesNode.args[0])
+  for i in 1 ..< rangesNode.args.len:
+    let nextCond = buildRangeMatchCond(info, selRef, rangesNode.args[i])
+    result = makeCaseInfix(info, "or", result, nextCond)
+
+proc lowerCaseStmt(cache: var TypeCache, n: var CIRNode, inFunc: bool) =
+  cache.resolveNode(n.args[0], inFunc = inFunc)
+  let selType = cache.inferTypeOrAdd(n.args[0])
+  let info = n.info
+
+  var needTemp = n.args[0].kind notin {cnkSym, cnkRSym}
+  var selRef = n.args[0]
+  var tmpDecl = default(CIRNode)
+  if needTemp:
+    let tmpName = "`caseSel_" & $info.line & "_" & $info.col & "_" & $cache.variables.len
+    tmpDecl = newCIRNode(info, cnkVarTy)
+    var sd = newCIRNode(info, cnkSymDef)
+    sd.add(newCIRSym(info, tmpName))
+    sd.add(newCIRSym(info, selType))
+    tmpDecl.add(sd)
+    tmpDecl.add(n.args[0])
+    selRef = newCIRSym(info, tmpName)
+
+  var ifNode = newCIRNode(info, cnkIfStmt)
+  for i in 1 ..< n.args.len:
+    let branch = n.args[i]
+    case branch.kind
+    of cnkOfBranch:
+      let cond = buildOfBranchCond(branch.info, selRef, branch.args[0])
+      var elifNode = newCIRNode(branch.info, cnkElifBranch)
+      elifNode.add(cond)
+      if branch.args.len > 1:
+        elifNode.add(branch.args[1])
+      ifNode.add(elifNode)
+    of cnkElifBranch, cnkElse:
+      ifNode.add(branch)
+    else:
+      discard
+
+  if needTemp:
+    var stmts = newCIRNode(info, cnkStmtList)
+    stmts.add(tmpDecl)
+    stmts.add(ifNode)
+    n = stmts
+  else:
+    n = ifNode
+
+  cache.resolveNode(n, inFunc = inFunc)
 
 proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
   case n.kind
@@ -470,6 +537,10 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
     cache.extendLifetime(n.args[1].args[2], endInfo)
   of cnkTypeEqv:
     cache.equivalences[n.args[0].name] = n.args[1].name
+  of cnkCaseStmt:
+    if not inFunc:
+      reportSemError n.info, "Top level statements are unsupported on GPU."
+    cache.lowerCaseStmt(n, inFunc)
   of cnkObjConstr:
     if not inFunc:
       reportSemError n.info, "Top level statements are unsupported on GPU."

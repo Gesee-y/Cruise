@@ -43,7 +43,7 @@ type
     cnkBracket
     cnkTypeEqv
     cnkConstDef, cnkTypeDef, cnkIdentDef
-    cnkCaseStmt
+    cnkCaseStmt, cnkRange
     cnkOfBranch, cnkDefaultBranch
     cnkElse
     cnkHiddenStdConv
@@ -388,11 +388,35 @@ proc makeBranchIR(c: NifCursor): CIRNode =
   of OfU:
     result = newCIRNode(it.info, cnkOfBranch)
     var n = firstChild(it)
-
-    while n.hasMore:
-      result.add(toIR(n))
+    var rangesNode = newCIRNode(n.info, cnkStmtList)
+    if n.kind == TagLit and n.otherKind == RangesU:
+      var r = firstChild(n)
+      while r.hasMore:
+        if r.kind == TagLit and r.otherKind == RangeU:
+          var rng = newCIRNode(r.info, cnkRange)
+          var loCur = firstChild(r)
+          var hiCur = loCur
+          skip hiCur
+          rng.add(toIR(loCur))
+          rng.add(toIR(hiCur))
+          rangesNode.add(rng)
+        else:
+          rangesNode.add(toIR(r))
+        skip r
       skip n
+    result.add(rangesNode)
+    if n.hasMore:
+      result.add(toIR(n))
   else: assert false, "Unknown op"
+
+proc makeCaseIR(c: NifCursor): CIRNode =
+  result = newCIRNode(c.info, cnkCaseStmt)
+  var it = firstChild(c)
+  result.add(toIR(it))
+  skip it
+  while it.hasMore:
+    result.add(makeBranchIR(it))
+    skip it
 
 proc makeForIR(c: NifCursor): CIRNode =
   result = newCIRNode(c.info, cnkForStmt)
@@ -648,7 +672,7 @@ proc toIR(n: NifCursor): CIRNode =
       result.add(toIR(it))
     of NoExpr:
       case c.stmtKind:
-      of VarS, LetS, GvarS, GletS, ResultS:
+      of VarS, LetS, GvarS, GletS, ResultS, PatternvarS:
         result = newCIRNode(c.info, cnkVarTy)
         let isGlobal = c.stmtKind in {GletS, GvarS}
         let symNode = firstChild(n)
@@ -804,6 +828,9 @@ proc toIR(n: NifCursor): CIRNode =
           result.add(makeBranchIR(it))
           skip it
 
+      of CaseS:
+        result = makeCaseIR(c)
+          
       of WhileS:
         result = newCIRNode(c.info, cnkWhileStmt)
         var child   = firstChild(c)

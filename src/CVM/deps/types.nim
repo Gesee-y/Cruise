@@ -101,6 +101,7 @@ type
     nameToId*: Table[string, int]
     instances*: seq[TypeInst]
     variables*: Table[string, int]
+    enumValues*: Table[string, int64]
     functions*: Table[string, ProcOverload]
     liveness*: Table[string, CLiveness]
     equivalences*: Table[string, string]
@@ -219,8 +220,8 @@ proc getTypeName(ty: NifCursor): string =
     else:
       result = "int"
   of FT:
-    if n.firstChild.kind == FloatLit:
-      result = "float" & $(n.firstChild.floatValue)
+    if n.firstChild.kind == IntLit:
+      result = "float" & $(n.firstChild.intValue)
     else:
       result = "float"
   of BoolT:
@@ -330,6 +331,61 @@ proc genContainerType(tyDef: NifCursor): TypeInst =
       skip ty
       result = TypeInst(kind: ContainerType, name: name, returnType: ty.getTypeName, size: 1)
 
+proc parseObjectField(fieldCursor: NifCursor): TypeField =
+  var field = firstChild(fieldCursor)
+  let fieldName = field.symText.split(".")[0]
+  skip field # export marker
+  skip field # pragmas
+  skip field
+  let fieldType = field
+  result = TypeField(
+    ty: fieldType.getTypeName,
+    raw: fieldType,
+    name: fieldName
+  )
+
+proc collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor, sumtypeCounter: var int) =
+  var fieldCursor = cursor
+  while fieldCursor.hasMore:
+    if fieldCursor.kind == TagLit:
+      case fieldCursor.otherKind
+      of FldU, GfldU:
+        inst.addField parseObjectField(fieldCursor)
+      of CaseU:
+        var caseCur = firstChild(fieldCursor)
+        if caseCur.hasMore and caseCur.kind == TagLit and caseCur.otherKind in {FldU, GfldU}:
+          let discField = parseObjectField(caseCur)
+          inst.addField discField
+          if discField.ty.len > 0 and discField.ty notin c.nameToId:
+            c.addInstance(TypeInst(kind: EnumType, name: discField.ty, size: 1))
+          let discTypeId = c.nameToId.getOrDefault(discField.ty, -1)
+          skip caseCur
+          while caseCur.hasMore:
+            if caseCur.kind == TagLit and caseCur.otherKind == OfU:
+              var ofCur = firstChild(caseCur)
+              if ofCur.hasMore and ofCur.kind == TagLit and ofCur.otherKind == RangesU:
+                var rCur = firstChild(ofCur)
+                while rCur.hasMore:
+                  if rCur.kind in {Symbol, SymbolDef}:
+                    let symName = rCur.symText
+                    if symName notin c.enumValues:
+                      c.enumValues[symName] = int64(sumtypeCounter)
+                      if discTypeId >= 0:
+                        c.variables[symName] = discTypeId
+                      inc sumtypeCounter
+                  skip rCur
+                skip ofCur
+              if ofCur.hasMore:
+                c.collectObjectFields(inst, firstChild(ofCur), sumtypeCounter)
+            elif caseCur.kind == TagLit and caseCur.otherKind == ElseU:
+              let elseCur = firstChild(caseCur)
+              if elseCur.hasMore:
+                c.collectObjectFields(inst, firstChild(elseCur), sumtypeCounter)
+            skip caseCur
+      else:
+        discard
+    skip fieldCursor
+
 # Create a new type instance from a type definition
 proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
   result = TypeInst()
@@ -359,22 +415,33 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
     of ObjectType:
       var fieldCursor = firstChild(body)
       skip fieldCursor # parent type / inheritance slot, skip for now
-      while fieldCursor.hasMore:
-        if fieldCursor.kind == TagLit and fieldCursor.otherKind == FldU:
-          var f = TypeField()
-          var field = firstChild(fieldCursor)
-          let fieldName = field.symText.split(".")[0]
-          skip field # export marker
-          skip field # pragmas
-          skip field
-          let fieldType = field
-          let fieldTyName = fieldType.getTypeName
-
-          f.ty = fieldTyName
-          f.raw = fieldType
-          f.name = fieldName
-          result.addField f
-        skip fieldCursor
+      var sumtypeCounter = 0
+      c.collectObjectFields(result, fieldCursor, sumtypeCounter)
+    of EnumType:
+      var baseCur = firstChild(body)
+      let baseTyName = baseCur.getTypeName
+      let baseId = c.nameToId.getOrDefault(baseTyName, -1)
+      result.size = if baseId >= 0: max(1, c.instances[baseId].size) else: 4
+      let enumTypeId = c.instances.len
+      var ordIdx = 0'i64
+      skip baseCur
+      while baseCur.hasMore:
+        if baseCur.kind == TagLit and baseCur.otherKind == EfldU:
+          var fCur = firstChild(baseCur)
+          let fieldSym = fCur.symText
+          skip fCur # sym
+          skip fCur # export marker
+          skip fCur # pragmas
+          skip fCur # enum type
+          var val = ordIdx
+          if fCur.kind == TagLit and fCur.exprKind == TupX:
+            let lit = firstChild(fCur)
+            if lit.kind == IntLit:
+              val = lit.intValue
+          c.enumValues[fieldSym] = val
+          c.variables[fieldSym] = enumTypeId
+          inc ordIdx
+        skip baseCur
     of RefType:
       let associated = body.firstChild.getTypeName
       result.associated = @[associated]

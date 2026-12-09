@@ -56,11 +56,13 @@ block:
   echo "[Bug 6: loop liveness clobbers bound] expected=5 actual=", res[0]
   assert res[0] == 1'i32
 
-# Bug 7: `case` statement is silently dropped in toIR (`ir.nim`), leaving `r` untouched (99 instead of 42).
+# Fixed (was Bug 7): `case` statement is lowered to `if`/`elif`/`else`.
 block:
-  let res = runInt32Shader("tests/cvm/shaders/bug_case_dropped.cbc")
-  echo "[Bug 7: case statement dropped in toIR] expected=42 actual=", res[0]
-  assert res[0] == 99'i32
+  let res = runInt32Shader("tests/cvm/shaders/bug_case_dropped.cbc", outLen = 7)
+  echo "[Fixed: case lowered to if] expected=[42, 5, 42, 1, 42, 42, 13] actual=[",
+    res[0], ", ", res[1], ", ", res[2], ", ", res[3], ", ", res[4], ", ", res[5], ", ", res[6], "]"
+  assert res[0] == 42'i32 and res[1] == 5'i32 and res[2] == 42'i32 and
+    res[3] == 1'i32 and res[4] == 42'i32 and res[5] == 42'i32 and res[6] == 13'i32
 
 # Bug 8: `vocInvert3` copies src to dst unchanged instead of inverting the 3x3 matrix.
 block:
