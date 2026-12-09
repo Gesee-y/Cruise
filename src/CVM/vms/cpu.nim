@@ -1,4 +1,4 @@
-import std/[math]
+import std/[math, syncio]
 import ../deps/vmops
 import ./object_config
 

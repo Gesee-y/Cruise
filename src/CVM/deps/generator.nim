@@ -1293,7 +1293,7 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   # To avoid truncating 
   let condAlloc = ctx.code.allocator.alloc(varAlloc.size)
   ctx.emitInst(vocMov, condAlloc.pos, varAlloc.pos)
-  ctx.emitInst(cmpOp, condAlloc.pos, stopAlloc.pos)
+  ctx.emitInst(cmpOp, condAlloc.pos, stopAlloc.pos, varAlloc.size)
 
   ctx.emitInst(vocJmpFalse, condAlloc.pos, 0)
   let exitPatch = ctx.code.data.len
@@ -1313,12 +1313,9 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
     ctx.code.data[patch] = stepTarget
 
   # Increment: varAlloc += 1
-  let oneAlloc = ctx.code.allocator.alloc(1)
-  ctx.emitInst(vocMovCi, oneAlloc.pos, 0)
+  ctx.emitInst(vocAddCi, varAlloc.pos, 0)
   ctx.emitWord(1u32)
-  ctx.emitInst(vocAddi, varAlloc.pos, oneAlloc.pos)
-  ctx.freeIfTemp(oneAlloc)
-
+  
   # Jump back to condition
   ctx.emitInst(vocJmp, 0, 0)
   ctx.emitWord(uint32(loopStart))

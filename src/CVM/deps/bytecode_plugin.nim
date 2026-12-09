@@ -78,8 +78,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
 
   var re = newRewriterEngine()
   re.rewritePass(irCode, cache)
-  echo "Done rewrite"
-
+  
   # Both text backends consume the same semantically checked, rewritten CIR
   # tree as the bytecode generator.
   var glslSource = ""
@@ -96,8 +95,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
     writeBackendSource(cache.programName & ".glsl", glslSource)
   if tmOpenCL in cache.transpilation:
     writeBackendSource(cache.programName & ".cl", openclSource)
-  echo "Done transpilation"
-
+  
   var ctx = CodeGenCtx(
     cache: cache,
     code: CBytecode(
@@ -113,14 +111,13 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   ctx.emitInst(vocJmp, 0, 0)
   ctx.emitWord(cast[uint32](-1i32))
   ctx.genStmt(irCode)
-  echo "Done generation"
+  
   if ctx.entryPoint > 0: 
     ctx.code.data[1] = uint32(ctx.entryPoint) 
   # The plugin API currently returns a NIF tree. Keep the source unchanged
   # while the generated program is consumed by the forthcoming backend API.
   result.takeTree n
   
-  echo "writing to ", cache.programName & ".cbc"
   var f = open(cache.programName & ".cbc", fmWrite)
   if ctx.code.data.len > 0:
     echo writeBuffer(f, addr ctx.code.data[0], ctx.code.data.len * sizeof(uint32))
