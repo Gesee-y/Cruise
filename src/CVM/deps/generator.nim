@@ -57,25 +57,81 @@ const
 # ########################################################## HELPER PROCS ######################################################## #
 # ################################################################################################################################ #
 
+proc isLaneTypedOp(op: string): bool =
+  op in ["+", "-", "*", "/", "%", "mod"]
+
+proc elementInfo(cache: TypeCache, tyName: string): tuple[isFloat: bool, elemBytes: int, lanes: int] =
+  let norm = cache.equivalences.getOrDefault(tyName, tyName)
+  let totalSize = max(1, cache.getType(tyName).size)
+  let isFloat = tyName.isFloatName or norm.isFloatName or
+    ((tyName.startsWith("vec") or norm.startsWith("vec")) and
+     (tyName.endsWith("f") or norm.endsWith("f")))
+  if tyName.startsWith("vec") or norm.startsWith("vec"):
+    let elemBytes = 4
+    result = (isFloat: isFloat, elemBytes: elemBytes, lanes: max(1, totalSize div elemBytes))
+  else:
+    let elemBytes = if totalSize in [1, 2, 4, 8]: totalSize else: 4
+    result = (isFloat: isFloat, elemBytes: elemBytes, lanes: 1)
+
 # Translate a string op to a vm opcode
 # Mostly just arithmethics for infix
 # Pretty straight forward
-proc opcodeFor(op: string, isFloat: bool): VMOpCode =
+proc opcodeFor(op: string, isFloat: bool, elemBytes: int = 4): VMOpCode =
   case op
   of "+":
-    if isFloat: return vocAddf 
-    else: return vocAddi
+    if isFloat:
+      case elemBytes
+      of 2: vocAddf16
+      of 8: vocAddf64
+      else: vocAddf
+    else:
+      case elemBytes
+      of 1: vocAddi8
+      of 2: vocAddi16
+      of 8: vocAddi64
+      else: vocAddi
   of "-":
-    if isFloat: return vocSubf 
-    else: return vocSubi
+    if isFloat:
+      case elemBytes
+      of 2: vocSubf16
+      of 8: vocSubf64
+      else: vocSubf
+    else:
+      case elemBytes
+      of 1: vocSubi8
+      of 2: vocSubi16
+      of 8: vocSubi64
+      else: vocSubi
   of "*":
-    if isFloat: return vocMulf 
-    else: return vocMuli
+    if isFloat:
+      case elemBytes
+      of 2: vocMulf16
+      of 8: vocMulf64
+      else: vocMulf
+    else:
+      case elemBytes
+      of 1: vocMuli8
+      of 2: vocMuli16
+      of 8: vocMuli64
+      else: vocMuli
   of "/":
-    if isFloat: return vocDivf 
-    else: return vocDivi
+    if isFloat:
+      case elemBytes
+      of 2: vocDivf16
+      of 8: vocDivf64
+      else: vocDivf
+    else:
+      case elemBytes
+      of 1: vocDivi8
+      of 2: vocDivi16
+      of 8: vocDivi64
+      else: vocDivi
   of "%", "mod":
-    vocMod
+    case elemBytes
+    of 1: vocMod8
+    of 2: vocMod16
+    of 8: vocMod64
+    else: vocMod
   of "and":
     vocAnd
   of "or":
@@ -99,6 +155,16 @@ proc opcodeFor(op: string, isFloat: bool): VMOpCode =
 
   # This path is almost impossible the get to, since the check is done before entering the function so.
   else: assert false, "Failed to get infix opcode for `" & op & "`."
+
+proc emitBinaryOp(ctx: var CodeGenCtx, op: string, dst, src: int, tyName: string, lanesOverride: int = -1) =
+  let info = ctx.cache.elementInfo(tyName)
+  let code = opcodeFor(op, info.isFloat, info.elemBytes)
+  let instSize =
+    if isLaneTypedOp(op):
+      if lanesOverride > 0: lanesOverride else: info.lanes
+    else:
+      max(1, ctx.cache.getType(tyName).size)
+  ctx.emitInst(code, dst, src, instSize)
 
 # Get the opcode but for immediate values
 proc immediateOpcodeFor(op: string, isFloat: bool): VMOpCode =
@@ -421,8 +487,9 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
        not rhsNode.isImmediateLiteral:
       swap(lhsNode, rhsNode)
 
+    let operandInfo = ctx.cache.elementInfo(operandTyName)
     # Generate immediate operations instead of a load + op we do a variant with the second operand as a constant
-    if opName in ["+", "-", "*"] and rhsNode.isImmediateLiteral:
+    if opName in ["+", "-", "*"] and operandInfo.lanes == 1 and operandInfo.elemBytes == 4 and rhsNode.isImmediateLiteral:
       let lhs = ctx.genExpr(lhsNode)
       result = if target.pos != -1: target
                elif lhs.isTemp: lhs
@@ -451,12 +518,12 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       result = ctx.code.allocator.alloc(opSize)
 
     if result.pos == r1.pos:
-      ctx.emitInst(opcodeFor(opName, opIsFloat), result.pos, r2.pos, opSize)
+      ctx.emitBinaryOp(opName, result.pos, r2.pos, operandTyName)
     elif result.pos == r2.pos and opName in ["+", "*", "and", "or", "xor", "==", "!="]:
-      ctx.emitInst(opcodeFor(opName, opIsFloat), result.pos, r1.pos, opSize)
+      ctx.emitBinaryOp(opName, result.pos, r1.pos, operandTyName)
     else:
       ctx.emitInst(vocMov, result.pos, r1.pos, opSize)
-      ctx.emitInst(opcodeFor(opName, opIsFloat), result.pos, r2.pos, opSize)
+      ctx.emitBinaryOp(opName, result.pos, r2.pos, operandTyName)
 
     if result.pos != r1.pos:
       ctx.freeIfTemp(r1)
@@ -1450,26 +1517,22 @@ proc genInfix(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation
 
   let lhs = ctx.genExpr(lhsNode)
   let rhs = ctx.genExpr(rhsNode)
+  let lhsInfo = ctx.cache.elementInfo(lhsTyName)
   if lhsTyName.startsWith("vec"):
     if rhsTyName.startsWith("vec"):
-      ctx.emitInst(opcodeFor(inplaceOp, opIsFloat), lhs.pos, rhs.pos, opSize)
+      ctx.emitBinaryOp(inplaceOp, lhs.pos, rhs.pos, lhsTyName)
     elif inplaceOp in ["+", "-", "*"]:
-      let lanes = opSize div 4
       let (vecOp, _) = getVecScalarCode(inplaceOp, lhsTyName, rhsTyName)
       if vecOp != vocNoOp:
-        ctx.emitInst(vecOp, lhs.pos, rhs.pos, lanes)
+        ctx.emitInst(vecOp, lhs.pos, rhs.pos, lhsInfo.lanes)
       else:
-        for lane in 0 ..< lanes:
-          ctx.emitInst(opcodeFor(inplaceOp, opIsFloat),
-            lhs.pos + lane * FLOAT_SIZE, rhs.pos, FLOAT_SIZE)
+        for lane in 0 ..< lhsInfo.lanes:
+          ctx.emitBinaryOp(inplaceOp, lhs.pos + lane * lhsInfo.elemBytes, rhs.pos, lhsTyName, lanesOverride = 1)
     else:
-      let lanes = opSize div 4
-      for lane in 0 ..< lanes:
-        ctx.emitInst(opcodeFor(inplaceOp, opIsFloat),
-          lhs.pos + lane * FLOAT_SIZE, rhs.pos, FLOAT_SIZE)
+      for lane in 0 ..< lhsInfo.lanes:
+        ctx.emitBinaryOp(inplaceOp, lhs.pos + lane * lhsInfo.elemBytes, rhs.pos, lhsTyName, lanesOverride = 1)
   else:
-    ctx.emitInst(opcodeFor(inplaceOp, lhsTyName.isFloatName),
-                 lhs.pos, rhs.pos, max(1, lhs.size))
+    ctx.emitBinaryOp(inplaceOp, lhs.pos, rhs.pos, lhsTyName)
   
   # Inplace operations like v[i] += 2
   if lhsNode.kind == cnkArrAt:

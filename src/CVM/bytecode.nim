@@ -228,11 +228,25 @@ proc analyzeBytecode*(code: openArray[uint32]): BytecodeProfile =
     of vocConvInt32ToBool, vocConvUInt32ToBool, vocConvFloat32ToBool:
       dstWidth = 1
       srcWidth = 4
+    of vocAddi8, vocSubi8, vocMuli8, vocDivi8, vocMod8:
+      dstWidth = max(1, size)
+      srcWidth = dstWidth
+    of vocAddi16, vocSubi16, vocMuli16, vocDivi16, vocMod16,
+       vocAddf16, vocSubf16, vocMulf16, vocDivf16:
+      dstWidth = max(1, size) * 2
+      srcWidth = dstWidth
+    of vocAddi, vocSubi, vocMuli, vocDivi, vocMod,
+       vocAddf, vocSubf, vocMulf, vocDivf:
+      dstWidth = max(1, size) * 4
+      srcWidth = dstWidth
+    of vocAddi64, vocSubi64, vocMuli64, vocDivi64, vocMod64,
+       vocAddf64, vocSubf64, vocMulf64, vocDivf64:
+      dstWidth = max(1, size) * 8
+      srcWidth = dstWidth
     of vocLoadUni, vocLoadVertexInput, vocLoadFragmentInput,
        vocStoreVertexOutput, vocStoreVertexVarying, vocStoreFragmentOutput,
        vocLoad, vocStore, vocMov, vocAnd, vocOr, vocNot, vocXor,
-       vocAddi, vocSubi, vocMuli, vocDivi, vocMod, vocAddf, vocSubf,
-       vocMulf, vocDivf, vocNegi, vocNegf, vocEqi, vocNeqi, vocLti, vocLei,
+       vocNegi, vocNegf, vocEqi, vocNeqi, vocLti, vocLei,
        vocEqf, vocNeqf, vocLtf, vocLef, vocMaddf, vocMaddi, vocAddCi,
        vocSubCi, vocMulCi, vocAddCf, vocSubCf, vocMulCf:
       dstWidth = max(4, size)
