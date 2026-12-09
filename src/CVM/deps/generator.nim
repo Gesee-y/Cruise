@@ -1162,6 +1162,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
 proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
   let symDef = c.args[0]
+  let varName {.used.} = symDef.args[0].name
   let typeName = symDef.args[1].name
   let ty = ctx.cache.getType(typeName)
 
@@ -1269,6 +1270,7 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   ctx.genVar(loopVarNode)
 
   let symDef = loopVarNode.args[0]
+  let varName {.used.} = symDef.args[0].name
   let varAlloc = ctx.resolveSymbol(symDef.args[0])
 
   let iter = c.args[1]
