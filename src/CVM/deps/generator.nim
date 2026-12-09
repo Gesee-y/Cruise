@@ -518,8 +518,16 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
     if result.pos == r1.pos:
       ctx.emitBinaryOp(opName, result.pos, r2.pos, operandTyName)
-    elif result.pos == r2.pos and opName in ["+", "*", "and", "or", "xor", "==", "!="]:
-      ctx.emitBinaryOp(opName, result.pos, r1.pos, operandTyName)
+    elif result.pos == r2.pos:
+      if opName in ["+", "*", "and", "or", "xor", "==", "!="]:
+        ctx.emitBinaryOp(opName, result.pos, r1.pos, operandTyName)
+
+      # If the op is non commutative we are forced to use a temporary
+      let tmp = ctx.code.allocator.alloc(opSize)
+      ctx.emitInst(vocMov, tmp.pos, r1.pos, opSize)
+      ctx.emitBinaryOp(opName, tmp.pos, result.pos, operandTyName)
+      ctx.emitInst(vocMov, result.pos, tmp.pos, opSize)
+      ctx.freeIfTemp(tmp)
     else:
       ctx.emitInst(vocMov, result.pos, r1.pos, opSize)
       ctx.emitBinaryOp(opName, result.pos, r2.pos, operandTyName)
