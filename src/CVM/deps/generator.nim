@@ -1289,7 +1289,9 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   let loopStart = ctx.code.data.len
   let cmpOp = if isExclusive: vocLti else: vocLei
 
-  let condAlloc = ctx.code.allocator.alloc(1)
+  # We allocate the result with the same size as the loop variable
+  # To avoid truncating 
+  let condAlloc = ctx.code.allocator.alloc(varAlloc.size)
   ctx.emitInst(vocMov, condAlloc.pos, varAlloc.pos)
   ctx.emitInst(cmpOp, condAlloc.pos, stopAlloc.pos)
 
