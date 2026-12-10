@@ -242,7 +242,7 @@ proc runDenseBenchmarks() =
     )
   )
   showDetailed(suite.benchmarks[^1])
-#[
+
   var s = 0'f32
   suite.add benchmarkWithSetup(
     "read",
@@ -250,7 +250,7 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), ))
       var posc = w.get(Position)
       
     ),
@@ -267,7 +267,7 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), ))
       var posc = w.get(Position)
     ),
     (
@@ -283,49 +283,47 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
       
       for e in ents:
-        w.addComponent(e, Acceleration)
+        w.addComponent(e, (Acceleration(), ))
       for e in ents:
-        w.removeComponent(e, Acceleration)
+        w.removeComponent(e, (Acceleration, ))
     ),
     (
       for e in ents:
-        w.addComponent(e, Acceleration)
+        w.addComponent(e, (Acceleration(), ))
     )
   )
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "add component typed",
+    "add component id",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
-      var entsRes:seq[TDHandle[[7'u, 0'u, 0'u, 0'u]]]
-      var entsRun:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]]
+      var ents = w.createDenseEntities(ENTITY_COUNT, [ComponentId(0), ComponentId(1)])
 
       for e in ents:
-        entsRes.add w.addComponent(e, Acceleration)
-      for e in entsRes:
-        entsRun.add w.removeComponent(e, Acceleration)
+        w.addComponent(e, [ComponentId(3)])
+      for e in ents:
+        w.removeComponent(e, [ComponentId(3)])
     ),
     (
       for e in ents:
-        discard w.addComponent(e, Acceleration)
+        w.addComponent(e, [ComponentId(3)])
     )
   )
   showDetailed(suite.benchmarks[^1])
-
+#[
   suite.add benchmarkWithSetup(
     "remove component",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, Position, Velocity)
       
       for e in ents:
         w.addComponent(e, Velocity)

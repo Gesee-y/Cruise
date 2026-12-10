@@ -65,20 +65,54 @@ func tryGet(
     return false
 
   var nodeIndex = 0
-  for character in name:
+  for nameIndex in 0..<name.len:
+    {.assume: nameIndex >= 0 and nameIndex < name.len.}
+    let character = name[nameIndex]
     let characterIndex = componentCharIndex(character)
     if characterIndex < 0:
       return false
+    {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
+    {.assume: characterIndex >= 0 and characterIndex < 63.}
     let childIndex = trie.nodes[nodeIndex].children[characterIndex]
     if childIndex < 0:
       return false
     nodeIndex = childIndex.int
 
+  {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
   let node = trie.nodes[nodeIndex]
   if not node.hasComponentId or node.name != name:
     return false
   componentId = node.componentId
   true
+
+func getPrefixComponentId(
+  trie: ComponentNameTrie,
+  name: string,
+  defaultValue: ComponentId
+): ComponentId =
+  result = defaultValue
+  if trie.nodes.len == 0:
+    return
+
+  var nodeIndex = 0
+  for nameIndex in 0..<name.len:
+    let character = name[nameIndex]
+    let characterIndex = componentCharIndex(character)
+    if characterIndex < 0:
+      return
+    {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
+    {.assume: characterIndex >= 0 and characterIndex < 63.}
+    let childIndex = trie.nodes[nodeIndex].children[characterIndex]
+    if childIndex < 0:
+      {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
+      if trie.nodes[nodeIndex].hasComponentId:
+        result = trie.nodes[nodeIndex].componentId
+      return
+    nodeIndex = childIndex.int
+
+  {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
+  if trie.nodes[nodeIndex].hasComponentId:
+    result = trie.nodes[nodeIndex].componentId
 
 proc initComponentNameTrie*(): ComponentNameTrie =
   result = default(ComponentNameTrie)
@@ -89,22 +123,30 @@ proc insert*(trie: var ComponentNameTrie, name: string, componentId: ComponentId
     trie.nodes.add(newComponentNameTrieNode(""))
 
   var nodeIndex = 0
-  for character in name:
+  for nameIndex in 0..<name.len:
+    {.assume: nameIndex >= 0 and nameIndex < name.len.}
+    let character = name[nameIndex]
     let characterIndex = componentCharIndex(character)
     assert characterIndex >= 0,
       "Component names may contain only ASCII letters, digits, and underscores."
+    {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
+    {.assume: characterIndex >= 0 and characterIndex < 63.}
     let childIndex = trie.nodes[nodeIndex].children[characterIndex]
     if childIndex < 0:
       let childIndex = trie.nodes.len
       let childName = trie.nodes[nodeIndex].name & character
       trie.nodes.add(newComponentNameTrieNode(childName))
+      {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
       trie.nodes[nodeIndex].children[characterIndex] = childIndex.int32
       nodeIndex = childIndex
     else:
       nodeIndex = childIndex.int
 
-  trie.nodes[nodeIndex].componentId = componentId
-  trie.nodes[nodeIndex].hasComponentId = true
+  {.assume: nodeIndex >= 0 and nodeIndex < trie.nodes.len.}
+  var node = trie.nodes[nodeIndex]
+  node.componentId = componentId
+  node.hasComponentId = true
+  trie.nodes[nodeIndex] = node
 
 func hasKey*(trie: ComponentNameTrie, name: string): bool =
   var componentId = default(ComponentId)
@@ -118,12 +160,11 @@ func getOrDefault*(
   name: string,
   defaultValue: ComponentId = default(ComponentId)
 ): ComponentId =
-  result = defaultValue
-  discard trie.tryGet(name, result)
+  trie.getPrefixComponentId(name, defaultValue)
 
 func `[]`*(trie: ComponentNameTrie, name: string): ComponentId =
   result = default(ComponentId)
-  assert trie.tryGet(name, result)
+  result = trie.getPrefixComponentId(name, result)
 
 proc `[]=`*(trie: var ComponentNameTrie, name: string, componentId: ComponentId) =
   trie.insert(name, componentId)
@@ -139,7 +180,8 @@ template getRaw*(r: ComponentRegistry, i: int): RawFragmentInterface =
 
 proc toComponentId*[T](r: ComponentRegistry, t: typedesc[T]): int =
   let key = $T
-  check(key in r.cmap, "Component type '" & key & "' is not registered in ComponentRegistry.")
+  assert key in r.cmap,
+    "Component type '" & key & "' is not registered in ComponentRegistry."
   r.cmap[key]
 
 proc hasComponentType*[T](r: ComponentRegistry, t: typedesc[T]): bool {.inline.} =
@@ -198,6 +240,7 @@ func toComponentId*[T: object](registry: ComponentRegistry,
   id
 
 func toComponentId*(r: ComponentRegistry, t: string): ComponentId =
+  assert t in r.cmap, "Component type '" & t & "' is not registered in ComponentRegistry."
   result = r.cmap.getOrDefault(t)
 
 template getValue*[B: object, P: static bool](entry: ComponentEntry): untyped =

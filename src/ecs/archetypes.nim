@@ -2,19 +2,12 @@
 # ################################################## ECS ARCHETYPE GRAPH ############################################################# #
 # #################################################################################################################################### #
 
-import std/assertions
+import std/[assertions, tables]
 import sparseset, constants, mask, checks
 
 {.feature: "staticContracts".}
 
 type
-  ArchetypeTrieNode = object
-    mask: ArchetypeMask
-    id: ArchetypeId
-    branchBit: int
-    children: array[2, int]
-    isLeaf: bool
-
   ArchetypeNode* = object
     id*: ArchetypeId
     mask*: ArchetypeMask
@@ -30,87 +23,12 @@ type
     ## Structure representing transitions between archetypes adding or removing components
     root*: ArchetypeId
     nodes*: seq[ArchetypeNode]
-    trieNodes: seq[ArchetypeTrieNode]
-    trieRoot: int
-    hasTrieRoot: bool
+    maskToId: Table[ArchetypeMask, uint16]
     requiredComps*: CSparseSet[set[ComponentId]]
     lru_active: bool
     lastMask: ArchetypeMask
     lastNode: ArchetypeId
     version*: int
-
-func maskBit(mask: ArchetypeMask, bitIndex: int): bool =
-  let layer = bitIndex shr BIT_DIVIDER
-  let bit = bitIndex and BIT_REMAINDER
-  (mask[layer] and (1'u shl bit)) != 0
-
-func findTrieLeaf(graph: ArchetypeGraph, mask: ArchetypeMask): int =
-  result = graph.trieRoot
-  while not graph.trieNodes[result].isLeaf:
-    let direction = ord(mask.maskBit(graph.trieNodes[result].branchBit))
-    result = graph.trieNodes[result].children[direction]
-
-func tryFindArchetype(
-  graph: ArchetypeGraph,
-  mask: ArchetypeMask,
-  id: var ArchetypeId
-): bool =
-  if not graph.hasTrieRoot:
-    return false
-
-  let leafIndex = graph.findTrieLeaf(mask)
-  let leaf = graph.trieNodes[leafIndex]
-  if leaf.mask != mask:
-    return false
-
-  id = leaf.id
-  true
-
-func firstDifferentBit(a, b: ArchetypeMask): int =
-  for bitIndex in 0..<MAX_COMPONENTS:
-    if a.maskBit(bitIndex) != b.maskBit(bitIndex):
-      return bitIndex
-  -1
-
-func insertTrie(graph: var ArchetypeGraph, mask: ArchetypeMask, id: ArchetypeId) =
-  if not graph.hasTrieRoot:
-    graph.trieRoot = graph.trieNodes.len
-    graph.trieNodes.add(ArchetypeTrieNode(mask: mask, id: id, isLeaf: true))
-    graph.hasTrieRoot = true
-    return
-
-  var existingId = default(ArchetypeId)
-  if graph.tryFindArchetype(mask, existingId):
-    assert existingId == id
-    return
-
-  let leafIndex = graph.findTrieLeaf(mask)
-  let branchBit = firstDifferentBit(mask, graph.trieNodes[leafIndex].mask)
-  assert branchBit >= 0
-
-  let newLeafIndex = graph.trieNodes.len
-  graph.trieNodes.add(ArchetypeTrieNode(mask: mask, id: id, isLeaf: true))
-
-  var parentIndex = -1
-  var subtreeIndex = graph.trieRoot
-  while not graph.trieNodes[subtreeIndex].isLeaf and
-      graph.trieNodes[subtreeIndex].branchBit < branchBit:
-    parentIndex = subtreeIndex
-    let direction = ord(mask.maskBit(graph.trieNodes[subtreeIndex].branchBit))
-    subtreeIndex = graph.trieNodes[subtreeIndex].children[direction]
-
-  var branch = ArchetypeTrieNode(branchBit: branchBit)
-  let direction = ord(mask.maskBit(branchBit))
-  branch.children[direction] = newLeafIndex
-  branch.children[1 - direction] = subtreeIndex
-  let branchIndex = graph.trieNodes.len
-  graph.trieNodes.add(branch)
-
-  if parentIndex < 0:
-    graph.trieRoot = branchIndex
-  else:
-    let parentDirection = ord(mask.maskBit(graph.trieNodes[parentIndex].branchBit))
-    graph.trieNodes[parentIndex].children[parentDirection] = branchIndex
 
 func addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref.}: CSparseSet[set[ComponentId]]) =
   for c in comps:
@@ -177,7 +95,7 @@ func createNode(graph: var ArchetypeGraph, mask: ArchetypeMask, i:int = -1): Arc
   # id is either < old graph.nodes.len or graph.nodes was just resized to id + 1
   {.assume: id >= 0 and id < graph.nodes.len.}
   graph.nodes[id] = res
-  graph.insertTrie(mask, id.ArchetypeId)
+  graph.maskToId[mask] = id.uint16
   graph.version += 1
   result = id.ArchetypeId
 
@@ -189,7 +107,6 @@ func initArchetypeGraph*(): ArchetypeGraph =
 func addComponent*(graph: var ArchetypeGraph, 
                    node: ArchetypeId, 
                    comp: ComponentId): ArchetypeId {.inline.} =
-  result = default(ArchetypeId)
   # ArchetypeId is assumed valid within this ArchetypeGraph
   let nodeIdx = node.int
   {.assume: nodeIdx >= 0 and nodeIdx < graph.nodes.len.}
@@ -201,16 +118,17 @@ func addComponent*(graph: var ArchetypeGraph,
   let reqs = graph.requiredComps.getOrDefault(comp.int)
   newMask.addRequired(reqs, graph.requiredComps)
   
-  if not graph.tryFindArchetype(newMask, result):
+  if newMask in graph.maskToId:
+    result = graph.maskToId.getOrDefault(newMask).ArchetypeId
+  else:
     result = graph.createNode(newMask).ArchetypeId
 
   var remNode: uint16 = node.uint16
 
   if reqs.len > 0:
     newMask.withoutComponentInPlace(comp)
-    var requiredBase = default(ArchetypeId)
-    if graph.tryFindArchetype(newMask, requiredBase):
-      remNode = requiredBase.uint16
+    if newMask in graph.maskToId:
+      remNode = graph.maskToId.getOrDefault(newMask)
     else:
       remNode = graph.createNode(newMask).uint16
   
@@ -232,7 +150,6 @@ func addComponent*(graph: var ArchetypeGraph,
 func removeComponent*(graph: var ArchetypeGraph, 
                       node: ArchetypeId, 
                       comp: ComponentId): ArchetypeId {.inline.} =
-  result = default(ArchetypeId)
   # ArchetypeId is assumed valid within this ArchetypeGraph
   let nodeIdx = node.int
   {.assume: nodeIdx >= 0 and nodeIdx < graph.nodes.len.}
@@ -246,7 +163,9 @@ func removeComponent*(graph: var ArchetypeGraph,
   
   let newMask = graph.nodes[nodeIdx].mask.withoutComponent(comp)
   
-  if not graph.tryFindArchetype(newMask, result):
+  if newMask in graph.maskToId:
+    result = graph.maskToId.getOrDefault(newMask).ArchetypeId
+  else:
     assert graph.isValidMask(newMask), "Cannot remove components because some still require it."
     result = graph.createNode(newMask)
   
@@ -264,14 +183,15 @@ func removeComponent*(graph: var ArchetypeGraph, node: ArchetypeId, comps: openA
   return res
 
 func findArchetype*(graph: var ArchetypeGraph, mask: ArchetypeMask): ArchetypeId =
-  result = default(ArchetypeId)
-  if graph.tryFindArchetype(mask, result):
+  if mask in graph.maskToId:
+    result = graph.maskToId.getOrDefault(mask).ArchetypeId
     return
 
   var m = mask
   for c in mask.getComponents():
     m.addRequired(graph.requiredComps.getOrDefault(c.int), graph.requiredComps)
-  if graph.tryFindArchetype(m, result):
+  if m in graph.maskToId:
+    result = graph.maskToId.getOrDefault(m).ArchetypeId
     return
 
   return graph.createNode(m)
@@ -290,14 +210,20 @@ func findArchetype*(graph: var ArchetypeGraph, components: openArray[int]): Arch
 func findArchetypeFast*(graph: var ArchetypeGraph, mask: ArchetypeMask): ArchetypeId =
   if graph.lastMask == mask and graph.lru_active:
     result = graph.lastNode
+    # LRU cache only stores IDs returned by findArchetype
     {.assume: uint64(result) < uint64(graph.nodes.len).}
     return result
   
-  result = graph.findArchetype(mask)
+  let idPtr = graph.maskToId.getOrDefault(mask, uint16.high)
   graph.lru_active = true
-  graph.lastMask = mask
-  graph.lastNode = result
-  {.assume: uint64(result) < uint64(graph.nodes.len).}
+  if idPtr != uint16.high:
+    result = idPtr.ArchetypeId
+    graph.lastMask = mask
+    graph.lastNode = result
+    # maskToId only stores IDs of existing nodes in graph.nodes
+    {.assume: uint64(result) < uint64(graph.nodes.len).}
+  else:
+    result = graph.findArchetype(mask)
 
 {.push inline.}
 

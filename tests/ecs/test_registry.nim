@@ -149,6 +149,8 @@ suite "ComponentRegistry – core behavior":
     check reg.cmap.hasKey("Position_Extra")
     check not reg.cmap.hasKey("PositionE")
     check not reg.cmap.hasKey("Position-Extra")
+    check not ("PositionE" in reg.cmap)
+    check reg.cmap.getOrDefault("PositionE") == positionId
     check reg.toComponentId(Position) == positionId
     check reg.toComponentId("PositionExtra") == extraId
     check reg.registerComponent(Position) == positionId
