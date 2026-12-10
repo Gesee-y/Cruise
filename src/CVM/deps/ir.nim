@@ -389,10 +389,10 @@ proc makeBranchIR(c: NifCursor): CIRNode =
     result = newCIRNode(it.info, cnkOfBranch)
     var n = firstChild(it)
     var rangesNode = newCIRNode(n.info, cnkStmtList)
-    if n.kind == TagLit and n.otherKind == RangesU:
+    if n.otherKind == RangesU:
       var r = firstChild(n)
       while r.hasMore:
-        if r.kind == TagLit and r.otherKind == RangeU:
+        if r.otherKind == RangeU:
           var rng = newCIRNode(r.info, cnkRange)
           var loCur = firstChild(r)
           var hiCur = loCur
