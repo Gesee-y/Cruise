@@ -352,11 +352,8 @@ proc makeCallIR(c: NifCursor): CIRNode =
     result.add newCIRSym(it.info, it.stringValue)
     return 
   elif it.symText.startsWith("setShaderType"):
-    result = newCIRNode(c.info, cnkTypeEqv)
-    skip it
-    result.add newCIRSym(it.info, it.getTypeName, it.getTypeSymId)
-    skip it
-    result.add newCIRSym(it.info, it.stringValue)
+    # Directly handled by types.nim
+    result = newCIRNode(c.info, cnkEmpty)
     return
   elif it.symText.startsWith("translateToGLSL"):
     result = newCIRNode(c.info, cnkTriggerGLSL33Transpilation)

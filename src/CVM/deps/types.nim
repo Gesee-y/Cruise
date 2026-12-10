@@ -244,6 +244,10 @@ proc getTypeName(ty: NifCursor): string =
     else:
       result = ""
 
+proc getTypeName(c: TypeCache, ty: NifCursor): string =
+  result = ty.getTypeName
+  result = c.equivalences.getOrDefault(result, result)
+
 # Quickly check if the current cursor point to a Ref Type
 proc isRefType*(n: NifCursor): bool =
   n.getRawTypeKind == RefType
@@ -317,7 +321,7 @@ proc declaredTypeBody(n: NifCursor): NifCursor =
   skip result # typevars/body prefix
   skip result
 
-proc genContainerType(tyDef: NifCursor): TypeInst =
+proc genContainerType(cache: TypeCache, tyDef: NifCursor): TypeInst =
   result = TypeInst()
   let symNode = firstChild(tyDef) # Definition of the type
   if symNode.kind == SymbolDef:
@@ -329,9 +333,9 @@ proc genContainerType(tyDef: NifCursor): TypeInst =
       var c = firstChild(node)
       var ty = c
       skip ty
-      result = TypeInst(kind: ContainerType, name: name, returnType: ty.getTypeName, size: 1)
+      result = TypeInst(kind: ContainerType, name: name, returnType: cache.getTypeName(ty), size: 1)
 
-proc parseObjectField(fieldCursor: NifCursor): TypeField =
+proc parseObjectField(c: TypeCache, fieldCursor: NifCursor): TypeField =
   var field = firstChild(fieldCursor)
   let fieldName = field.symText.split(".")[0]
   skip field # export marker
@@ -339,7 +343,7 @@ proc parseObjectField(fieldCursor: NifCursor): TypeField =
   skip field
   let fieldType = field
   result = TypeField(
-    ty: fieldType.getTypeName,
+    ty: c.getTypeName(fieldType),
     raw: fieldType,
     name: fieldName
   )
@@ -350,11 +354,11 @@ proc collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor
     if fieldCursor.kind == TagLit:
       case fieldCursor.otherKind
       of FldU, GfldU:
-        inst.addField parseObjectField(fieldCursor)
+        inst.addField c.parseObjectField(fieldCursor)
       of CaseU:
         var caseCur = firstChild(fieldCursor)
         if caseCur.hasMore and caseCur.kind == TagLit and caseCur.otherKind in {FldU, GfldU}:
-          let discField = parseObjectField(caseCur)
+          let discField = c.parseObjectField(caseCur)
           inst.addField discField
           if discField.ty.len > 0 and discField.ty notin c.nameToId:
             c.addInstance(TypeInst(kind: EnumType, name: discField.ty, size: 1))
@@ -419,7 +423,7 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
       c.collectObjectFields(result, fieldCursor, sumtypeCounter)
     of EnumType:
       var baseCur = firstChild(body)
-      let baseTyName = baseCur.getTypeName
+      let baseTyName = c.getTypeName(baseCur)
       let baseId = c.nameToId.getOrDefault(baseTyName, -1)
       result.size = if baseId >= 0: max(1, c.instances[baseId].size) else: 4
       let enumTypeId = c.instances.len
@@ -443,18 +447,20 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
           inc ordIdx
         skip baseCur
     of RefType:
-      let associated = body.firstChild.getTypeName
+      let associated = c.getTypeName(body.firstChild)
       result.associated = @[associated]
     else: discard
 
 # Directly get informations about procs
 proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
   result = TypeInst()
+  echo "Addind proc"
 
   var symNode = firstChild(pDef) # Definition of the proc
   if symNode.kind == SymbolDef:
     let name = symNode.symText
     result.name = name
+    echo "name = ", name
 
     # Skip directly to parameters
     skip symNode
@@ -474,6 +480,7 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
     let body = symNode
     if body.otherKind == ParamsU:
       var fieldCursor = firstChild(body)
+      echo "-- Arguments --"
 
       while fieldCursor.hasMore:
         if fieldCursor.exprKind != DotX:
@@ -484,7 +491,8 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
           skip field # export marker
           skip field # pragmas
           let fieldType = field
-          let fieldTyName = fieldType.getTypeName
+          let fieldTyName = c.getTypeName(fieldType)
+          echo fieldName, " = ", fieldTyName
           
           recordTypeWrappers(fieldType, f.subinfo)
 
@@ -497,7 +505,7 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
     var retNode = symNode
     skip retNode # Skip ParamsU to reach return type slot
     if retNode.hasMore and retNode.kind != DotToken:
-      result.returnType = retNode.getTypeName
+      result.returnType = c.getTypeName(retNode)
 
 # Collect type declaration and fill the type cache
 proc collectTypeDecls*(c: var TypeCache, root: NifCursor) =
@@ -510,12 +518,20 @@ proc collectTypeDecls*(c: var TypeCache, root: NifCursor) =
     of TypeS:
       let tyDef = n
       let name = firstChild(tyDef).symText
-      let instance = if c.isGenericContainerType(name): genContainerType(tyDef) else: c.addTypeInstance(tyDef)
+      let instance = if c.isGenericContainerType(name): c.genContainerType(tyDef) else: c.addTypeInstance(tyDef)
       if instance.kind != UnknownType: c.addInstance(instance)
     of ProcS, FuncS:
       let pDef = n
       let instance = c.addProcTypeInstance(pDef)
       if instance.kind != UnknownType: c.addInstance(instance)
+    of CallS:
+      var it = firstChild(n)
+      if it.symText.startsWith("setShaderType"):
+        skip it
+        let ty = it.getTypeName
+        skip it
+        let eq = it.stringValue
+        c.equivalences[ty] = eq
     else:
       discard
     collectTypeDecls(c, n)
@@ -647,7 +663,8 @@ proc getType*(c: TypeCache, root: string, additional: seq[string]): TypeInst =
 proc getType*(c: TypeCache, root: string, idx: int): TypeInst =
   # Fetch the concrete type following a given position
   # Useful for function the `idx`-th parameter
-  var ty = c.nameToId.getOrDefault(root, -1)
+  var eq = c.equivalences.getOrDefault(root, root)
+  var ty = c.nameToId.getOrDefault(eq, -1)
   if ty == -1: return TypeInst(kind: UnknownType)
 
   var inst = c.instances[ty]

@@ -1,7 +1,7 @@
 import ../../../src/cvm/[bytecode, default_type]
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_dot_call")
+setShaderName("bug_dot_call")
 setShaderType(Vec2, "vec2f")
 
 proc helper(a: Vec2, b: Vec2): float32 =
