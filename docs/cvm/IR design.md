@@ -61,7 +61,7 @@ replaced with an `RSym`.
 | `cnkDotExpr` | `[Expr, Sym(field)]` | Field/member access. A multi-field path is nested `cnkDotExpr` nodes. |
 | `cnkArrAt` | `[Expr(container), Expr(index)]` | Read `container[index]`; the NIF `[]` callee is omitted. |
 | `cnkArrAsgnAt` | `[Expr(container), Expr(index), Expr(value)]` | Write `container[index] = value`; the NIF `[]=` callee is omitted. |
-| `cnkAsgn` | `[Sym(lhs), Expr(rhs)]` | Simple assignment. Indexed writes use `cnkArrAsgnAt`. |
+| `cnkAsgn` | `[Sym(lhs) \| DotExpr, Expr(rhs)]` | Simple assignment. Indexed writes use `cnkArrAsgnAt`. |
 | `cnkObjConstr` | `[Sym(type), Kv*]` | Object constructor: type followed by field initializers. |
 | `cnkKv` | `[Sym(field), Expr(value)]` | One object-constructor field/value pair. |
 | `cnkVarTy` | `[SymDef, Expr?]` | Variable/let/result declaration. Ordinary declarations keep an initializer slot, using `cnkEmpty` when absent; the generated `for` loop variable has only the `SymDef` child. |
@@ -125,19 +125,3 @@ can have either form only where stated:
 - The semantic pass resolves call/operator symbols to `cnkRSym`.
 - The rewriter can introduce `cnkFma` and `cnkRsqrt`.
 
-## Declared but not currently emitted by `toIR`
-
-These kinds are present in `CIRNodeKind`; some are referenced by downstream
-switches, but the current `toIR` implementation has no producer for them. Their
-child layout is therefore not specified by the active NIF-to-CIR grammar:
-
-```text
-cnkDecl, cnkFuncSig, cnkBracketExpr, cnkBuffer, cnkSampler, cnkImage,
-cnkArray, cnkHiddenDeref, cnkPar, cnkCast, cnkBracket, cnkTypeEqv,
-cnkConstDef, cnkTypeDef, cnkIdentDef, cnkDefaultBranch,
-cnkHiddenStdConv, cnkHiddenSubConv, cnkHiddenCallConv, cnkStmtListExpr,
-cnkDiscardStmt, cnkWritOnly, cnkReadOnly, cnkLocalIndex, cnkLocalSize
-```
-
-In particular, NIF `discard` statements are currently ignored by `toIR`;
-`cnkDiscardStmt` exists in the enum but is not produced there.
