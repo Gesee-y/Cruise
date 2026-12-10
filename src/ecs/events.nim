@@ -80,9 +80,9 @@ type
 # ################################################################################################# #
 
 type
-  EventCallback*[T] = proc(event: T) {.closure.}
+  EventCallback*[T: object] = proc(event: T)
 
-  EventPool*[T] = object
+  EventPool*[T: object] = object
     ## Pool storing callbacks for a given event type.
     ## Uses a free-list to avoid reallocations.
     callbacks: seq[EventCallback[T]]
@@ -112,11 +112,11 @@ type
 # ##################################### EVENT POOL API ############################################ #
 # ################################################################################################# #
 
-proc initEventPool*[T](): EventPool[T] =
+proc initEventPool*[T: object](): EventPool[T] {.untyped.} =
   ## Initialize an empty event pool.
   result = EventPool[T](callbacks: @[], active: @[], freeSlots: @[])
 
-proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
+proc subscribe*[T: object](pool: var EventPool[T], callback: EventCallback[T]): int =
   ## Subscribe a callback to an event pool.
   ## Returns an integer subscription ID that can be used to unsubscribe.
   if pool.freeSlots.len > 0:
@@ -132,7 +132,7 @@ proc subscribe*[T](pool: var EventPool[T], callback: EventCallback[T]): int =
     pool.callbacks.add(callback)
     pool.active.add(true)
 
-proc unsubscribe*[T](pool: var EventPool[T], id: int) =
+proc unsubscribe*[T: object](pool: var EventPool[T], id: int) =
   ## Unsubscribe a callback using its subscription ID.
   if id >= 0 and id < pool.callbacks.len:
     # pool.active and pool.callbacks are always grown/cleared in lockstep
@@ -140,7 +140,7 @@ proc unsubscribe*[T](pool: var EventPool[T], id: int) =
     pool.active[id] = false
     pool.freeSlots.add(id)
 
-proc trigger*[T](pool: var EventPool[T], event: T) =
+proc trigger*[T: object](pool: var EventPool[T], event: T) =
   ## Trigger an event and notify all subscribed callbacks.
   for i in 0 ..< pool.callbacks.len:
     # pool.active and pool.callbacks always have the same length
@@ -150,7 +150,7 @@ proc trigger*[T](pool: var EventPool[T], event: T) =
       {.assume: i < pool.callbacks.len.}
       pool.callbacks[i](event)
 
-proc clear*[T](pool: var EventPool[T]) =
+proc clear*[T: object](pool: var EventPool[T]) =
   ## Clear all callbacks from the pool.
   pool.callbacks.setLen(0)
   pool.active.setLen(0)
@@ -162,23 +162,20 @@ proc clear*[T](pool: var EventPool[T]) =
 
 proc initEventManager*(): EventManager =
   ## Initialize a fully populated event manager.
-  new(result)
-  result.denseEntityCreated = initEventPool[DenseEntityCreatedEvent]()
-  result.denseEntityDestroyed = initEventPool[DenseEntityDestroyedEvent]()
-  result.denseComponentAdded = initEventPool[DenseComponentAddedEvent]()
-  result.denseComponentRemoved = initEventPool[DenseComponentRemovedEvent]()
-  result.denseEntityMigrated = initEventPool[DenseEntityMigratedEvent]()
-  result.denseEntityMigratedBatch = initEventPool[DenseEntityMigratedBatchEvent]()
-
-  result.sparseEntityCreated = initEventPool[SparseEntityCreatedEvent]()
-  result.sparseEntityDestroyed = initEventPool[SparseEntityDestroyedEvent]()
-  result.sparseComponentAdded = initEventPool[SparseComponentAddedEvent]()
-  result.sparseComponentRemoved = initEventPool[SparseComponentRemovedEvent]()
-
-  result.densifiedEvent = initEventPool[DensifiedEvent]()
-  result.sparsifiedEvent = initEventPool[SparsifiedEvent]()
-
-  result.archetypeCreated = initEventPool[ArchetypeCreatedEvent]()
+  result = EventManager(denseEntityCreated: initEventPool[DenseEntityCreatedEvent](),
+  denseEntityDestroyed: initEventPool[DenseEntityDestroyedEvent](),
+  denseComponentAdded: initEventPool[DenseComponentAddedEvent](),
+  denseComponentRemoved: initEventPool[DenseComponentRemovedEvent](),
+  denseEntityMigrated: initEventPool[DenseEntityMigratedEvent](),
+  denseEntityMigratedBatch: initEventPool[DenseEntityMigratedBatchEvent](),
+  sparseEntityCreated: initEventPool[SparseEntityCreatedEvent](),
+  sparseEntityDestroyed: initEventPool[SparseEntityDestroyedEvent](),
+  sparseComponentAdded: initEventPool[SparseComponentAddedEvent](),
+  sparseComponentRemoved: initEventPool[SparseComponentRemovedEvent](),
+  densifiedEvent: initEventPool[DensifiedEvent](),
+  sparsifiedEvent: initEventPool[SparsifiedEvent](),
+  archetypeCreated: initEventPool[ArchetypeCreatedEvent](),
+  )
 
 
 proc onDenseEntityCreated*(em: var EventManager, cb: EventCallback[DenseEntityCreatedEvent]): int =

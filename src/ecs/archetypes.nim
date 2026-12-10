@@ -3,30 +3,30 @@
 # #################################################################################################################################### #
 
 import std/[assertions, tables]
-import sparseset
+import sparseset, constants, mask, checks
 
 type
-  ArchetypeNode = object
-    id: ArchetypeId
+  ArchetypeNode* = object
+    id*: ArchetypeId
     mask*: ArchetypeMask
-    partition: nil TablePartition
+    partition*: nil TablePartition
     edges: CSparseSet[ArchetypeId] # edges[i] == 0 if no edge when adding the component of id i
     removeEdges: CSparseSet[ArchetypeId] # removeEdges[i] == 0 if no edge when removing the component of id i
     edgeMask: ArchetypeMask
-    componentIds: seq[ComponentId]
+    componentIds*: seq[ComponentId]
     lastEdge:int
     lastRemEdge:int
   
   ArchetypeGraph* = object
     ## Structure representing transitions between archetypes adding or removing components
     root: ArchetypeId
-    nodes: seq[ArchetypeNode]
+    nodes*: seq[ArchetypeNode]
     maskToId: Table[ArchetypeMask, uint16]
-    requiredComps: CSparseSet[set[ComponentId]]
+    requiredComps*: CSparseSet[set[ComponentId]]
     lru_active: bool
     lastMask: ArchetypeMask
     lastNode: ArchetypeId
-    version: int
+    version*: int
 
 func addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref.}: CSparseSet[set[ComponentId]]) =
   for c in comps:

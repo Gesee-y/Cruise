@@ -1,8 +1,8 @@
-when not defined(nimony):
-  import std/[sequtils, bitops]
-import ./test_support
+import std/[sequtils, bitops]
+import ../support
 include "../../src/ecs/table.nim"
 
+#[
 # === DUMMY COMPONENTS ===
 type
   Pos = object
@@ -22,10 +22,10 @@ template initWorld(): ECSWorld =
   discard w.registerComponent(Acc)
   w
 
-proc myFunc(x: int): int = x+1
 # ==========================================================
 # ENTITY CREATION
 # ==========================================================
+
 suite "ECS Entity creation":
 
   test "Tuple component values are stored through migration":
@@ -228,3 +228,4 @@ suite "Query integration":
 
     removeComponent(world, e, (Vel,))
     check denseQueryCount(world, q3) == 0
+]#

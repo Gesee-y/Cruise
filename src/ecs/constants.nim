@@ -43,6 +43,21 @@ type
   EntityId* = distinct uint32
   ArchetypeId* = distinct uint16
 
+  Range* = object
+    s*,e*:int
+
+  TableRange* = object
+    ## Represent a range of entities for the dense storage, used for patitions
+    r*:Range
+    block_idx*:int
+
+  TablePartition* = ref object
+    ## Conceptually represent an archetype but in a contiguous storage.
+    zones*:seq[TableRange]
+    components*:seq[int]
+    fill_index*:int
+
+
 template `==`*(a, b: ArchetypeId): bool = uint16(a) == uint16(b)
 template `$`*(a: ArchetypeId): string = $uint16(a)
 

@@ -2,33 +2,16 @@
 # ####################################################################### ECS TABLE ################################################################ #
 # ################################################################################################################################################## #
 
-import std/[tables, bitops, typetraits, hashes, sequtils, macros]
+import std/[tables, bitops, typetraits, hashes, sequtils, macros, assertions]
 import ./constants, ./checks
 import ./query_filter, ./sparseset, ./hibitset, ./fragment, ./entity, ./mask
 export constants, checks, query_filter, sparseset, hibitset, fragment, entity, mask
 
-type
-  Range = object
-    s,e:int
-
-when IS_NIM3:
-  include "unsafeSeqV3.nim"
-else:
-  include "unsafeSeqV2.nim"
+import unsafeSeqV3
 import ./registry
 export registry
-
-type
-  TableRange* = object
-    ## Represent a range of entities for the dense storage, used for patitions
-    r:Range
-    block_idx:int
-
-  TablePartition* = ref object
-    ## Conceptually represent an archetype but in a contiguous storage.
-    zones:seq[TableRange]
-    components:seq[int]
-    fill_index:int
+import archetypes
+export archetypes
 
 proc clear(t: var TableRange) =
   t.r = default(Range)
@@ -38,7 +21,6 @@ proc clear(t: var TablePartition) =
     z.clear()
   t.fill_index = 0
 
-include "archetypes.nim"
 
 type
   QueryKey* = tuple[incl: ArchetypeMask, excl: ArchetypeMask]
@@ -160,7 +142,7 @@ proc getArchetype*(w:ECSWorld, e: Entity):ArchetypeNode =
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
   return w.getArchetype(d.obj[])
 
-template makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): EntityId =
+func makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): EntityId =
   ## Build an entity storage ID from a block id `bid` and intra id `idx`
   makeEntityId(bid, idx)
 
@@ -175,7 +157,6 @@ template infoFromID*(i: SomeInteger): tuple[bid, idx: uint32] =
   let idx = i.uint32 mod DEFAULT_BLK_SIZE.uint32
 
   (bid, idx)
-
 
 func popFreeDense(freeList: var seq[uint32]): uint32 {.inline.} =
   # Caller checks `world.free_entities.len > 0`, which nimsem cannot track across the ref `world`
@@ -305,6 +286,7 @@ template set*[T: object](world: var ECSWorld, i: untyped, v: T): untyped =
 include "dense.nim"
 include "sparse.nim"
 include "query.nim"
+#[
 include "operations.nim"
 
 proc clearDenseChangesImpl(r: var ComponentRegistry) =
@@ -334,3 +316,4 @@ proc clearChanges*(w: var ECSWorld) =
 proc destroy*(w: var ECSWorld) =
   var ev = w.events
   GC_unref(ev)
+]#

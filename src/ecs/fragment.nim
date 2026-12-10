@@ -156,6 +156,7 @@ func setFragmentTick*[N: static int, P: static bool, B: object](
 proc rawAddress(p: pointer, byteOffset: int): pointer {.inline.} =
   cast[pointer](cast[uint](p) + byteOffset.uint)
 
+{.push: untyped.}
 func makeObjectTypeLayout[T: tuple, B: object](columns: var T, value: var B,
     blockSize: int): ObjectTypeLayout {.requires: blockSize >= 0.} =
   result = ObjectTypeLayout(size: sizeof(B))
@@ -183,14 +184,6 @@ func configureRawLayout*[N: static int, P: static bool, B: object](
   raw.blockDataOffset = (cast[uint](addr blockValue.data) -
     cast[uint](addr blockValue)).int
 
-func configureRawLayout*[N: static int, P: static bool, B: object](
-    raw: var RawFragmentInterface, blockValue: var VecFragment[N, P, B],
-    component: var B) =
-  raw.layout = makeAoSTypeLayout[B](N)
-  raw.blockStride = sizeof(VecFragment[N, P, B])
-  raw.blockDataOffset = (cast[uint](addr blockValue.data) -
-    cast[uint](addr blockValue)).int
-
 func configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, sparseValue: var SoAFragment[Slen, P, B],
     component: var B) =
@@ -198,6 +191,15 @@ func configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
   raw.sparseStride = sizeof(SoAFragment[Slen, P, B])
   raw.sparseDataOffset = (cast[uint](addr sparseValue.data) -
     cast[uint](addr sparseValue)).int
+{.pop.}
+
+func configureRawLayout*[N: static int, P: static bool, B: object](
+    raw: var RawFragmentInterface, blockValue: var VecFragment[N, P, B],
+    component: var B) =
+  raw.layout = makeAoSTypeLayout[B](N)
+  raw.blockStride = sizeof(VecFragment[N, P, B])
+  raw.blockDataOffset = (cast[uint](addr blockValue.data) -
+    cast[uint](addr blockValue)).int
 
 func configureSparseRawLayout*[Slen: static int, P: static bool, B: object](
     raw: var RawFragmentInterface, sparseValue: var VecFragment[Slen, P, B],
@@ -726,6 +728,7 @@ proc deactivateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFra
     if f.sparseMask.hasL0(bid) and f.sparseMask.getL0(bid) == 0'u.BitBlock:
       f.freeSparseBlock(bid)
 
+{.push: untyped.}
 func `[]=`*[N: static int, P: static bool, B: object](blk: var SoAFragment[N, P, B], i: int, v: B) {.requires: i >= 0 and i < N.} =
   ## Write a value into a fragment slot.
   toObjectMod(B, blk.data, i.uint, v)
@@ -733,6 +736,7 @@ func `[]=`*[N: static int, P: static bool, B: object](blk: var SoAFragment[N, P,
 func `[]`*[N: static int, P: static bool, B: object](blk: SoAFragment[N, P, B], i: int): B {.requires: i >= 0 and i < N.} =
   ## Read a value from a fragment slot.
   toObject(B, blk.data, i.uint)
+{.pop.}
 
 func `[]=`*[N: static int, P: static bool, B: object](blk: var VecFragment[N, P, B], i: int, v: B) {.requires: i < N.} =
   ## Write a value into a fragment slot.

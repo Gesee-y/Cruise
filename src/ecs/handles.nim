@@ -45,7 +45,7 @@ func `[]=`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f:va
   ## Sets component data in a `FragmentArray` for a raw `Entity`.
   f[d.id] = v
 
-func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d:SparseHandle):untyped = 
+func `[]`*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N,P,B,T,S], d:SparseHandle): B = 
   ## Retrieves component data from a `FragmentArray` using a `SparseHandle`.
   ## Sparse storage maps an Entity ID to a component value.  
   let bid = d.id.blockId.int

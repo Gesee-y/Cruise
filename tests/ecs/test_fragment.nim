@@ -5,7 +5,7 @@ import ../../src/ecs/sparseset
 import ../../src/ecs/hibitset
 import ../../src/ecs/query_filter
 import ../../src/ecs/fragment
-import ./test_support
+import ../support
 
 type
   Position = object
