@@ -311,7 +311,7 @@ proc addComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
   for _, component in fieldPairs(components):
     world.set(d, component)
 
-proc removeComponent*[C: tuple](world: var ECSWorld, d: DenseHandle,
+proc removeComponent*[C: tuple and HasDefault](world: var ECSWorld, d: DenseHandle,
     components: typedesc[C]) =
   var componentIds: seq[ComponentId] = @[]
   for _, component in fieldPairs(default(C)):
@@ -417,7 +417,7 @@ proc addComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
   for _, component in fieldPairs(components):
     world.set(s, component)
 
-proc removeComponent*[C: tuple](world: var ECSWorld, s: SparseHandle,
+proc removeComponent*[C: tuple and HasDefault](world: var ECSWorld, s: SparseHandle,
     components: typedesc[C]) =
   var componentIds: seq[ComponentId] = @[]
   for _, component in fieldPairs(default(C)):
@@ -434,7 +434,7 @@ proc addComponent*[C: tuple](world: var ECSWorld,
   for entity in entities:
     world.addComponent(entity, components)
 
-proc removeComponent*[C: tuple](world: var ECSWorld,
+proc removeComponent*[C: tuple and HasDefault](world: var ECSWorld,
     entities: openArray[SparseHandle], components: typedesc[C]) =
   for entity in entities:
     world.removeComponent(entity, components)

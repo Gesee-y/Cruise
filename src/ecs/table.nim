@@ -286,7 +286,6 @@ template set*[T: object](world: var ECSWorld, i: untyped, v: T): untyped =
 include "dense.nim"
 include "sparse.nim"
 include "query.nim"
-#[
 include "operations.nim"
 
 proc clearDenseChangesImpl(r: var ComponentRegistry) =
@@ -316,4 +315,3 @@ proc clearChanges*(w: var ECSWorld) =
 proc destroy*(w: var ECSWorld) =
   var ev = w.events
   GC_unref(ev)
-]#
