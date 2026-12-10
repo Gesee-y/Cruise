@@ -1,6 +1,5 @@
 import ../../src/ecs/registry
-import std/tables
-import ./test_support
+import ../support
 
 ############################################
 # TEST COMPONENT TYPE
@@ -15,6 +14,18 @@ type
     vx:int
     vy:int
 
+  PositionExtra = object
+    value:int
+
+  Positional = object
+    value:int
+
+  Position2 = object
+    value:int
+
+  Position_Extra = object
+    value:int
+
 const
   N = 8
 
@@ -23,10 +34,7 @@ const
 ############################################
 
 proc newRegistry(): ComponentRegistry =
-  var r = ComponentRegistry()
-  r.entries = @[]
-  r.cmap = initTable[string, ComponentId]()
-  r
+  initComponentRegistry()
 
 ############################################
 # TESTS
@@ -121,3 +129,27 @@ suite "ComponentRegistry – core behavior":
 
     check posFrag[0.EntityId].x == 3
     check velFrag[0.EntityId].vx == 7
+
+  test "Component name trie distinguishes shared prefixes":
+    var reg = newRegistry()
+    let positionId = reg.registerComponent(Position)
+    let extraId = reg.registerComponent(PositionExtra)
+    let positionalId = reg.registerComponent(Positional)
+    let numberedId = reg.registerComponent(Position2)
+    let underscoredId = reg.registerComponent(Position_Extra)
+
+    check positionId != extraId
+    check extraId != positionalId
+    check numberedId != underscoredId
+    check reg.cmap.hasKey("Position")
+    check "Position" in reg.cmap
+    check reg.cmap.hasKey("PositionExtra")
+    check reg.cmap.hasKey("Positional")
+    check reg.cmap.hasKey("Position2")
+    check reg.cmap.hasKey("Position_Extra")
+    check not reg.cmap.hasKey("PositionE")
+    check not reg.cmap.hasKey("Position-Extra")
+    check reg.toComponentId(Position) == positionId
+    check reg.toComponentId("PositionExtra") == extraId
+    check reg.registerComponent(Position) == positionId
+    check reg.entries.len == 5

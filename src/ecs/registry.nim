@@ -2,14 +2,25 @@
 # ############################################################ COMPONENT REGISTRY ################################################################## #
 # ################################################################################################################################################## #
 
-import std/[tables, typetraits]
+import std/typetraits
 import ./fragment, ./checks, ./constants
 export fragment, checks, constants
+
+{.feature: "staticContracts".}
 
 when IS_NIM3:
   import std/[assertions]
 
 type
+  ComponentNameTrieNode = object
+    name: string
+    children: array[63, int32]
+    componentId: ComponentId
+    hasComponentId: bool
+
+  ComponentNameTrie* = object
+    nodes: seq[ComponentNameTrieNode]
+
   ComponentBox*[N: static int, P: static bool, B: object, T, S: AllFragment[B]] = ref object of RootObj
     frag*: FragmentArray[N, P, B, T, S]
 
@@ -24,10 +35,101 @@ type
   ComponentRegistry* = object
     ## Global registry holding all component types indexed by ComponentId (int).
     entries*: seq[ComponentEntry]
-    cmap*: Table[string, ComponentId]
+    cmap*: ComponentNameTrie
+
+func componentCharIndex(character: char): int =
+  let value = ord(character)
+  if value >= ord('A') and value <= ord('Z'):
+    return value - ord('A')
+  if value >= ord('a') and value <= ord('z'):
+    return 26 + value - ord('a')
+  if value >= ord('0') and value <= ord('9'):
+    return 52 + value - ord('0')
+  if character == '_':
+    return 62
+  -1 # Can't never happen except tampering
+
+func newComponentNameTrieNode(name: string): ComponentNameTrieNode =
+  result = default(ComponentNameTrieNode)
+  result.name = name
+  for index in 0..<result.children.len:
+    result.children[index] = -1'i32
+
+func tryGet(
+  trie: ComponentNameTrie,
+  name: string,
+  componentId: var ComponentId
+): bool =
+  result = false
+  if trie.nodes.len == 0:
+    return false
+
+  var nodeIndex = 0
+  for character in name:
+    let characterIndex = componentCharIndex(character)
+    if characterIndex < 0:
+      return false
+    let childIndex = trie.nodes[nodeIndex].children[characterIndex]
+    if childIndex < 0:
+      return false
+    nodeIndex = childIndex.int
+
+  let node = trie.nodes[nodeIndex]
+  if not node.hasComponentId or node.name != name:
+    return false
+  componentId = node.componentId
+  true
+
+proc initComponentNameTrie*(): ComponentNameTrie =
+  result = default(ComponentNameTrie)
+  result.nodes.add(newComponentNameTrieNode(""))
+
+proc insert*(trie: var ComponentNameTrie, name: string, componentId: ComponentId) =
+  if trie.nodes.len == 0:
+    trie.nodes.add(newComponentNameTrieNode(""))
+
+  var nodeIndex = 0
+  for character in name:
+    let characterIndex = componentCharIndex(character)
+    assert characterIndex >= 0,
+      "Component names may contain only ASCII letters, digits, and underscores."
+    let childIndex = trie.nodes[nodeIndex].children[characterIndex]
+    if childIndex < 0:
+      let childIndex = trie.nodes.len
+      let childName = trie.nodes[nodeIndex].name & character
+      trie.nodes.add(newComponentNameTrieNode(childName))
+      trie.nodes[nodeIndex].children[characterIndex] = childIndex.int32
+      nodeIndex = childIndex
+    else:
+      nodeIndex = childIndex.int
+
+  trie.nodes[nodeIndex].componentId = componentId
+  trie.nodes[nodeIndex].hasComponentId = true
+
+func hasKey*(trie: ComponentNameTrie, name: string): bool =
+  var componentId = default(ComponentId)
+  trie.tryGet(name, componentId)
+
+func contains*(trie: ComponentNameTrie, name: string): bool =
+  trie.hasKey(name)
+
+func getOrDefault*(
+  trie: ComponentNameTrie,
+  name: string,
+  defaultValue: ComponentId = default(ComponentId)
+): ComponentId =
+  result = defaultValue
+  discard trie.tryGet(name, result)
+
+func `[]`*(trie: ComponentNameTrie, name: string): ComponentId =
+  result = default(ComponentId)
+  assert trie.tryGet(name, result)
+
+proc `[]=`*(trie: var ComponentNameTrie, name: string, componentId: ComponentId) =
+  trie.insert(name, componentId)
 
 proc initComponentRegistry*(): ComponentRegistry =
-  ComponentRegistry(entries: @[], cmap: initTable[string, ComponentId]())
+  ComponentRegistry(entries: @[], cmap: initComponentNameTrie())
 
 template getEntry*(r: ComponentRegistry, i: int): ComponentEntry =
   r.entries[i]
@@ -49,7 +151,7 @@ proc registerComponent*[T: object and HasDefault, P: static bool, L: AllFragment
   ## Returns the component's integer ID. Idempotent if already registered.
   block:
     let key = $T
-    if key in registry.cmap:
+    if registry.cmap.hasKey(key):
       let existing = registry.cmap.getOrDefault(key)
       existing
     else:

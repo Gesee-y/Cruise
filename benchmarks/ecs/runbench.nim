@@ -46,9 +46,9 @@ proc newPosition(x,y:float32):Position = Position()
 proc setupWorldNoEnt(): ECSWorld =
   var world = newECSWorld()
 
-  let posID = world.registerComponent(Position)
-  let velID = world.registerComponent(Velocity)
-  let accID = world.registerComponent(Acceleration)
+  discard world.registerComponent(Position)
+  discard world.registerComponent(Velocity)
+  discard world.registerComponent(Acceleration)
 
   return world
 
@@ -190,17 +190,17 @@ proc runDenseBenchmarks() =
   )
   showDetailed(suite.benchmarks[^1])
 
-#[
   suite.add benchmarkWithSetup(
     "query creation",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
+      let expr = w.toComponentId(Position).queryExpr and w.toComponentId(Velocity)
     ),
     (
-      discard query(w, Position and Velocity)
+      discard query(w, expr)
     )
   )
   showDetailed(suite.benchmarks[^1])
@@ -211,10 +211,11 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
+      let expr = w.toComponentId(Position).queryExpr and w.toComponentId(Velocity)
     ),
     (
-      for (_,_) in w.denseQuery(query(w, Position and Velocity)):
+      for (_,_) in w.denseQuery(query(w, expr)):
         continue
     )
   )
@@ -226,22 +227,22 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
-      let q2 = w.denseQueryCache(query(w, Position and Velocity))
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
       var posc = w.get(Position)
       let velc = w.get(Velocity)
+      let expr = w.toComponentId(Position).queryExpr and w.toComponentId(Velocity)
     ),
     (
-      for (bid, r) in w.denseQuery(query(w, Position and Velocity)):
-        var x = addr posc.blocks[bid].data.x
-        let dx = addr velc.blocks[bid].data.x
+      for (bid, r) in w.denseQuery(query(w, expr)):
+        template x: untyped = posc.blocks[bid].data.x
+        template dx: untyped = velc.blocks[bid].data.x
 
         for i in r:
           x[i] += dx[i]
     )
   )
   showDetailed(suite.benchmarks[^1])
-
+#[
   var s = 0'f32
   suite.add benchmarkWithSetup(
     "read",

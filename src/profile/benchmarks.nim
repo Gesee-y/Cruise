@@ -218,7 +218,6 @@ proc showComparison*(cmp: Comparison) =
   
   # Time comparison
   let timeIcon = if cmp.isFaster: "✓" else: "✗"
-  let timeColor = if cmp.isFaster: "" else: ""
   echo "║ Time   : ", timeIcon, " ", 
        (if cmp.isFaster: "FASTER" else: "SLOWER"), " by ", 
        prettyPercent(abs(cmp.timeImprovement)),

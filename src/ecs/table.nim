@@ -142,6 +142,9 @@ proc getArchetype*(w:ECSWorld, e: Entity):ArchetypeNode =
 proc getArchetype*(w:ECSWorld, d:DenseHandle):ArchetypeNode =
   return w.getArchetype(d.obj[])
 
+template toComponentId*[T](w: ECSWorld, t: typedesc[T]): int =
+  w.registry.toComponentId(t)
+
 func makeId*[T: SomeInteger, U: SomeInteger](bid: T, idx: U): EntityId =
   ## Build an entity storage ID from a block id `bid` and intra id `idx`
   makeEntityId(bid, idx)
