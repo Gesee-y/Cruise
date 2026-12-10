@@ -109,7 +109,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   )
 
   ctx.predeclareFunctions(irCode)
-  ctx.emitInst(vocJmp, 0, 0)
+  ctx.emitInst(vocJmp, 0, 0, 0)
   ctx.emitWord(cast[uint32](-1i32))
   ctx.genStmt(irCode)
   

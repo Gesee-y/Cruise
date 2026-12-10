@@ -226,7 +226,7 @@ proc conversionOpcode(sourceType, targetType: VMConvType): VMOpCode =
 proc genInstruction(op: VMOpCode, dst, src: CMemLoc, size: int = 1): uint32 {.inline.} =
   (uint32(size and 0xFF) shl SIZE_POS) or (uint32(op) shl OPCODE_POS) or (uint32(dst and 0xFF) shl REGA_POS) or uint32(src and 0xFF)
 
-proc emitInst(ctx: var CodeGenCtx, op: VMOpCode, dst, src: CMemLoc, size: int = 1) {.inline.} =
+proc emitInst(ctx: var CodeGenCtx, op: VMOpCode, dst, src: CMemLoc, size: int) {.inline.} =
   ctx.code.data.add(genInstruction(op, dst, src, size))
   inc ctx.code.currentPos
 
@@ -956,9 +956,9 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       let tyName = ctx.cache.inferType(c.args[1])
       let dim = if tyName.contains("2"): 2 elif tyName.contains("3"): 3 else: 4
       let matrix = ctx.genExpr(c.args[1])
-      result = if target.size >= 4: target else: ctx.code.allocator.alloc(4)
+      result = if target.size >= INT_SIZE: target else: ctx.code.allocator.alloc(INT_SIZE)
       let op = if dim == 2: vocDet2 elif dim == 3: vocDet3 else: vocDet4
-      ctx.emitInst(op, result.pos, matrix.pos)
+      ctx.emitInst(op, result.pos, matrix.pos, result.size)
       ctx.freeIfTemp(matrix)
       return
 
@@ -1036,14 +1036,14 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     let source = ctx.genExpr(c.args[1])
     result = if target.size >= targetSize: target
              else: ctx.code.allocator.alloc(targetSize)
-    ctx.emitInst(conversionOpcode(sourceType, targetType), result.pos, source.pos)
+    ctx.emitInst(conversionOpcode(sourceType, targetType), result.pos, source.pos, result.size)
     if source.isTemp and source.pos != result.pos:
       ctx.freeIfTemp(source)
     return
 
   of cnkBoolLit:
     result = if target.pos != -1: target else: ctx.code.allocator.alloc(1)
-    ctx.emitInst(vocMovCi, result.pos, 0)
+    ctx.emitInst(vocMovCi, result.pos, 0, CHAR_SIZE)
     ctx.emitWord(if c.boolVal: 1u32 else: 0u32)
     return
 
@@ -1142,7 +1142,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
   of cnkCharLit:
     result = if target.size >= CHAR_SIZE: target else: ctx.code.allocator.alloc(CHAR_SIZE)
-    ctx.emitInst(vocMovCi, result.pos, 0)
+    ctx.emitInst(vocMovCi, result.pos, 0, CHAR_SIZE)
     ctx.emitWord(uint32(ord(c.charVal)))
     return
 
@@ -1218,7 +1218,7 @@ proc genIf(ctx: var CodeGenCtx, c: CIRNode) =
     case branch.kind
     of cnkElifBranch:
       let condAlloc = ctx.genExpr(branch.args[0])
-      ctx.emitInst(vocJmpFalse, condAlloc.pos, 0)
+      ctx.emitInst(vocJmpFalse, condAlloc.pos, 0, 0)
       let falsePatch = ctx.code.data.len
       ctx.emitWord(0u32)
       ctx.freeIfTemp(condAlloc)
@@ -1227,7 +1227,7 @@ proc genIf(ctx: var CodeGenCtx, c: CIRNode) =
 
       let isLast = (i == c.args.len - 1) and not hasElse
       if not isLast:
-        ctx.emitInst(vocJmp, 0, 0)
+        ctx.emitInst(vocJmp, 0, 0, 0)
         let endPatch = ctx.code.data.len
         ctx.emitWord(0u32)
         endPatches.add(endPatch)
@@ -1246,7 +1246,7 @@ proc genIf(ctx: var CodeGenCtx, c: CIRNode) =
 proc genBreak(ctx: var CodeGenCtx, c: CIRNode) =
   if ctx.loops.len == 0:
     return
-  ctx.emitInst(vocJmp, 0, 0)
+  ctx.emitInst(vocJmp, 0, 0, 0)
   let patch = ctx.code.data.len
   ctx.emitWord(0u32)
   ctx.loops[^1].breakPatches.add(patch)
@@ -1254,7 +1254,7 @@ proc genBreak(ctx: var CodeGenCtx, c: CIRNode) =
 proc genContinue(ctx: var CodeGenCtx, c: CIRNode) =
   if ctx.loops.len == 0:
     return
-  ctx.emitInst(vocJmp, 0, 0)
+  ctx.emitInst(vocJmp, 0, 0, 0)
   if ctx.loops[^1].continueTarget >= 0:
     ctx.emitWord(uint32(ctx.loops[^1].continueTarget))
   else:
@@ -1266,7 +1266,7 @@ proc genWhile(ctx: var CodeGenCtx, c: CIRNode) =
   let loopStart = ctx.code.data.len
   let condAlloc = ctx.genExpr(c.args[0])
 
-  ctx.emitInst(vocJmpFalse, condAlloc.pos, 0)
+  ctx.emitInst(vocJmpFalse, condAlloc.pos, 0, 0)
   let exitPatch = ctx.code.data.len
   ctx.emitWord(0u32)
   ctx.freeIfTemp(condAlloc)
@@ -1277,7 +1277,7 @@ proc genWhile(ctx: var CodeGenCtx, c: CIRNode) =
 
   let loopCtx = ctx.loops.pop()
 
-  ctx.emitInst(vocJmp, 0, 0)
+  ctx.emitInst(vocJmp, 0, 0, 0)
   ctx.emitWord(uint32(loopStart))
 
   let exitTarget = uint32(ctx.code.data.len)
@@ -1303,7 +1303,7 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   # Start value
   let startAlloc = ctx.genExpr(iter.args[1], target = varAlloc)
   if startAlloc.pos != varAlloc.pos:
-    ctx.emitInst(vocMov, varAlloc.pos, startAlloc.pos)
+    ctx.emitInst(vocMov, varAlloc.pos, startAlloc.pos, varAlloc.size)
   ctx.freeIfTemp(startAlloc)
 
   # Stop value
@@ -1315,10 +1315,10 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   # We allocate the result with the same size as the loop variable
   # To avoid truncating 
   let condAlloc = ctx.code.allocator.alloc(varAlloc.size)
-  ctx.emitInst(vocMov, condAlloc.pos, varAlloc.pos)
+  ctx.emitInst(vocMov, condAlloc.pos, varAlloc.pos, varAlloc.size)
   ctx.emitInst(cmpOp, condAlloc.pos, stopAlloc.pos, varAlloc.size)
 
-  ctx.emitInst(vocJmpFalse, condAlloc.pos, 0)
+  ctx.emitInst(vocJmpFalse, condAlloc.pos, 0, 0)
   let exitPatch = ctx.code.data.len
   ctx.emitWord(0u32)
   ctx.freeIfTemp(condAlloc)
@@ -1336,11 +1336,11 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
     ctx.code.data[patch] = stepTarget
 
   # Increment: varAlloc += 1
-  ctx.emitInst(vocAddCi, varAlloc.pos, 0)
+  ctx.emitInst(vocAddCi, varAlloc.pos, 0, varAlloc.size)
   ctx.emitWord(1u32)
   
   # Jump back to condition
-  ctx.emitInst(vocJmp, 0, 0)
+  ctx.emitInst(vocJmp, 0, 0, 0)
   ctx.emitWord(uint32(loopStart))
 
   # Backpatch exit
@@ -1358,7 +1358,7 @@ proc genRet(ctx: var CodeGenCtx, c: CIRNode) =
     if retAlloc.pos != 0:
       ctx.emitInst(vocMov, 0, retAlloc.pos, max(1, retAlloc.size))
     ctx.freeIfTemp(retAlloc)
-  ctx.emitInst(vocRet, 0, 0)
+  ctx.emitInst(vocRet, 0, 0, 0)
 
 proc genDiscard(ctx: var CodeGenCtx, c: CIRNode) =
   if c.args[0].kind != cnkEmpty:
@@ -1507,7 +1507,7 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
           ctx.emitInst(vocStoreFragmentOutput, output.pos, 0, output.size)
         else: discard
 
-  ctx.emitInst(vocRet, 0, 0)
+  ctx.emitInst(vocRet, 0, 0, 0)
 
   let frameSize = ctx.code.allocator.highWaterMark
   ctx.code.frameSizes[name] = frameSize
