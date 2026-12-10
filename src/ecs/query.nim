@@ -236,7 +236,7 @@ iterator denseQuery*(world: ECSWorld, sig: QuerySignature): (int, DenseIterator)
         world.queryCache[key] = QueryCacheEntry(version: 0)
 
       try:
-        var cacheEntry = addr world.queryCache[key]
+        template cacheEntry: untyped = world.queryCache[key]
 
         if cacheEntry.version < world.archGraph.version:
           for archNode in world.archGraph.archetypes:

@@ -2,7 +2,7 @@
 # ####################################################### SPARSE ECS LOGICS ########################################################### #
 # ##################################################################################################################################### #
 
-func sparseEntryAt(entries: seq[ComponentEntry], cid: int): ComponentEntry {.inline.} =
+template sparseEntryAt(entries: seq[ComponentEntry], cid: int): ComponentEntry {.inline.} =
   # ComponentId in sparse operations/masks is assumed registered
   {.assume: cid >= 0 and cid < entries.len.}
   entries[cid]
@@ -27,8 +27,7 @@ func setFreeEntityAt(freeList: var seq[EntityId], idx: int, eid: EntityId) {.inl
 # This marks the entity as owning those components without allocating dense storage.
 template activateComponentsSparse(table: var ECSWorld, id: EntityId, components:openArray[int]) =
   for cid in components:
-    let entry = sparseEntryAt(table.registry.entries, cid)
-    entry.raw.activateSparseBit(id)
+    sparseEntryAt(table.registry.entries, cid).raw.activateSparseBit(id)
 
 # Activates components described by an archetype mask.
 # Uses bit iteration for fast traversal of active component IDs.
@@ -37,23 +36,20 @@ template activateComponentsSparse(table: var ECSWorld, id: EntityId, components:
     var mask = m
     while mask != 0:
       let cid = trailingZeroBits(mask)
-      let entry = sparseEntryAt(table.registry.entries, cid)
-      entry.raw.activateSparseBit(id)
+      sparseEntryAt(table.registry.entries, cid).raw.activateSparseBit(id)
       mask = mask and (mask - 1)
 
 # Batch version of sparse activation.
 # Efficiently activates the same set of components for multiple entity indices.
 proc activateComponentsSparse(table: var ECSWorld, idxs:openArray[EntityId], components:openArray[ComponentId]) =
   for cid in components:
-    let entry = sparseEntryAt(table.registry.entries, cid.int)
-    entry.raw.activateSparseBit(idxs)
+    sparseEntryAt(table.registry.entries, cid.int).raw.activateSparseBit(idxs)
 
 # Deactivates a set of components for a single sparse entity index.
 # This does NOT reclaim entity IDs, only clears component ownership.
 template deactivateComponentsSparse(table: var ECSWorld, id: EntityId, components:openArray[ComponentId]) =
   for cid in components:
-    let entry = sparseEntryAt(table.registry.entries, cid.int)
-    entry.raw.deactivateSparseBit(id)
+    sparseEntryAt(table.registry.entries, cid.int).raw.deactivateSparseBit(id)
 
 # Deactivates components described by an archetype mask.
 # Uses bit iteration for fast traversal of active component IDs.
@@ -62,8 +58,7 @@ template deactivateComponentsSparse(table: var ECSWorld, id: EntityId, component
     var mask = m
     while mask != 0:
       let cid = trailingZeroBits(mask)
-      let entry = sparseEntryAt(table.registry.entries, cid)
-      entry.raw.deactivateSparseBit(id)
+      sparseEntryAt(table.registry.entries, cid).raw.deactivateSparseBit(id)
       mask = mask and (mask - 1)
 
 proc allocateSparseEntity*(
@@ -160,15 +155,13 @@ proc overrideComponents(table: var ECSWorld, i, j: EntityId, components: Archety
     var mask = m
     while mask != 0:
       let id = trailingZeroBits(mask)
-      let entry = sparseEntryAt(table.registry.entries, id)
-      entry.raw.overrideVals(i, j)
+      sparseEntryAt(table.registry.entries, id).raw.overrideVals(i, j)
       mask = mask and (mask - 1)
 
 # Batch deactivation of sparse components for multiple entity indices.
 proc deactivateComponentsSparse(table: var ECSWorld, idxs: openArray[EntityId], components: openArray[int]) =
   for id in components:
-    let entry = sparseEntryAt(table.registry.entries, id)
-    entry.raw.deactivateSparseBit(idxs)
+    sparseEntryAt(table.registry.entries, id).raw.deactivateSparseBit(idxs)
 
 
 # Deletes a sparse entity row.

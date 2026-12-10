@@ -2,7 +2,7 @@
 # ##################################################### DENSE ECS LOGICS ############################################################## #
 # ##################################################################################################################################### #
 
-func denseNodeAt(nodes: seq[ArchetypeNode], idx: int): var ArchetypeNode {.inline.} =
+template denseNodeAt(nodes: seq[ArchetypeNode], idx: int): var ArchetypeNode {.inline.} =
   # ArchetypeId is assumed valid within archGraph.nodes
   {.assume: idx >= 0 and idx < nodes.len.}
   nodes[idx]
@@ -12,7 +12,7 @@ func denseSetPartition(nodes: var seq[ArchetypeNode], idx: int, p: TablePartitio
   {.assume: idx >= 0 and idx < nodes.len.}
   nodes[idx].partition = p
 
-func denseZone(zones: var seq[TableRange], idx: int): var TableRange {.inline.} =
+template denseZone(zones: var seq[TableRange], idx: int): var TableRange {.inline.} =
   # fill_index is maintained within partition.zones bounds
   {.assume: idx >= 0 and idx < zones.len.}
   zones[idx]
@@ -32,12 +32,12 @@ func denseSetRes(res: var seq[(uint, Range)], c: int, v: (uint, Range)) {.inline
   {.assume: c >= 0 and c < res.len.}
   res[c] = v
 
-func denseEntryAt(entries: seq[ComponentEntry], id: int): var ComponentEntry {.inline.} =
+template denseEntryAt(entries: seq[ComponentEntry], id: int): var ComponentEntry {.inline.} =
   # ComponentId in partition/archetype is assumed registered
   {.assume: id >= 0 and id < entries.len.}
   entries[id]
 
-func denseHandleAt(handles: seq[uint32], idx: int): uint32 {.inline.} =
+template denseHandleAt(handles: seq[uint32], idx: int): uint32 {.inline.} =
   # Dense slot index is within allocated handles capacity
   {.assume: idx >= 0 and idx < handles.len.}
   handles[idx]

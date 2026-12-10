@@ -506,12 +506,11 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
   # Iterate through the component mask to find active components.
   for ci in 0 ..< nodeAt(world.archGraph.nodes, sArch).componentIds.len:
     let id = nodeAt(world.archGraph.nodes, sArch).componentIds[ci]
-    var entry = entryAt(world.registry.entries, id.int)
 
     # Invoke the specific copy operation (Sparse to Dense).
     # d is a live DenseHandle so d.widx < world.entities.len
     {.assume: d.widx.int >= 0 and d.widx.int < world.entities.len.}
-    entry.raw.overrideDS(d.id, s.id)
+    entryAt(world.registry.entries, id.int).raw.overrideDS(d.id, s.id)
 
   # Cleanup the original Sparse entity.
   var ev = world.events
@@ -535,12 +534,10 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
 
   # Iterate through the component mask.
   for id in uncheckedBorrow(nodeAt(world.archGraph.nodes, dArch)).componentIds:
-    var entry = entryAt(world.registry.entries, id.int)
-
     # Invoke the specific copy operation (Dense to Sparse).
     # d is a live DenseHandle so d.widx < world.entities.len
     {.assume: d.widx.int >= 0 and d.widx.int < world.entities.len.}
-    entry.raw.overrideSD(s.id, d.id)
+    entryAt(world.registry.entries, id.int).raw.overrideSD(s.id, d.id)
 
   # Cleanup the original Dense entity.
   var ev = world.events
