@@ -11,7 +11,7 @@ type
     sparse*: VSeq[int]                 # Dense position + 1; zero means absent.
     dense: VSeq[T]
     denseIds: seq[uint16]
-    actives: set[uint16]
+    actives: seq[bool]
     free: seq[int]
 
   RawSparseSet* = object
@@ -19,7 +19,7 @@ type
     sparse*: VSeq[int] 
     dense*: VSeq[byte] # Just a placeholder to match the memory layout of the typed sparse set
     denseIds*: seq[uint16]
-    actives*: set[uint16]
+    actives*: seq[bool]
     free*: seq[int]
 
 const MAX_SIZE* = high(uint16).int
@@ -29,13 +29,39 @@ func initCSparseSet*[T](): CSparseSet[T] =
     sparse: newVSeq[int](),
     dense: newVSeq[T](),
     denseIds: @[],
-    actives: {})
+    actives: @[])
+
+func swapPop[T: HasDefault](s: var seq[T], i: int) {.requires: i >= 0 and i < s.len.} =
+  let last = s.len - 1
+  if last != i:
+    s[i] = move(s[last])
+
+  s.setLen(last)
+
+func setActive[T](s: var CSparseSet[T], i: uint16) =
+  if i.int >= s.actives.len:
+    s.actives.setLen(i.int+1)
+
+  {.assume: i.int >= 0 and i.int < s.actives.len.}
+  s.actives[i.int] = true
+
+func setActive(s: var RawSparseSet, i: uint16) =
+  if i.int >= s.actives.len:
+    s.actives.setLen(i.int+1)
+
+  {.assume: i.int >= 0 and i.int < s.actives.len.}
+  s.actives[i.int] = true
 
 func contains*[T](s: CSparseSet[T], i: int): bool
     {.ensures: not result or (i >= 0 and i <= MAX_SIZE).} =
   if i < 0 or i > MAX_SIZE:
     return false
-  uint16(i) in s.actives
+
+  if i < s.actives.len:
+    {.assume: i >= 0.}
+    return s.actives[i]
+
+  return false
 
 func denseIndexOf[T](s: CSparseSet[T], i: int): int {.requires: i >= 0 and i < s.sparse.len,
     ensures: result >= 0 and result < s.dense.len.} =
@@ -85,7 +111,7 @@ func `[]=`*[T: HasDefault](s: var CSparseSet[T], index: int, value: T)
       s.dense.add(value)
       s.denseIds.add(uint16(index))
 
-    s.actives.incl(uint16(index))
+    s.setActive(uint16(index))
     # s.dense/denseIds operations do not shrink s.sparse, so index < s.sparse.len still holds
     {.assume: index < s.sparse.len.}
     s.sparse[index] = id
@@ -98,7 +124,9 @@ func unset*[T: HasDefault](s: var CSparseSet[T], index: int) =
   if index >= 0 and index < s.sparse.len and s.sparse[index] != 0:
     let id = s.sparse[index]
     s.sparse[index] = 0
-    s.actives.excl(uint16(index))
+
+    {.assume: index < s.actives.len.}
+    s.actives[index] = false
     s.free.add(id)
 
 func setLen*[T: HasDefault](s: var CSparseSet[T], n: int)
@@ -126,7 +154,7 @@ func clear*[T: HasDefault](s: var CSparseSet[T]) =
   s.denseIds.setLen(0)
   s.sparse.setLen(0)
   s.free.setLen(0)
-  s.actives = {}
+  s.actives = @[]
 
 # ############################################################################################################################## #
 # ####################################################### UNSAFE SPARSESET ##################################################### #
@@ -180,7 +208,7 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
 
       {.assume: denseIdx < s.denseIds.len and denseIdx >= 0.}
       s.denseIds[denseIdx] = (uint16(index))
-      s.actives.incl(uint16(index))
+      s.setActive(uint16(index))
     else:
       let denseIdx = s.sparse[index] - 1
       let data = unsafeSeqDataPtr(addr s.dense)
@@ -198,7 +226,8 @@ func unsetRaw*(s: var RawSparseSet, index: int, stride: int) {.requires: stride 
       # Index has not been altered even though the prover can't see it
       {.assume: index >= 0 and index < s.sparse.len.}
       s.sparse[index] = 0
-      s.actives.excl(uint16(index))
+      {.assume: index < s.actives.len.}
+      s.actives[index] = false
 
 func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 0 and n >= 0 and n <= MAX_SIZE.} =
   {.cast(noSideEffect).}:
@@ -207,7 +236,7 @@ func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 
       s.unsetRaw(i, stride)
       
     for i in 0 ..< n:
-      if uint16(i) notin s.actives:
+      if i >= s.actives.len or not s.actives[i]:
         s.ensureSlotZeroed(i, stride)
 
 func clearRaw*(s: var RawSparseSet) =
@@ -215,7 +244,7 @@ func clearRaw*(s: var RawSparseSet) =
     seqLenPtr(addr s.dense)[] = 0
     s.denseIds.setLen(0)
     s.sparse.setLen(0)
-    s.actives = {}
+    s.actives = @[]
 
 func getDensePtrRaw*(s: RawSparseSet, blockId: int, stride: int): pointer {.inline, requires: blockId >= 0 and 
     blockId < s.sparse.len and stride >= 0.} =
