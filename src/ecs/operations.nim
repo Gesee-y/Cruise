@@ -10,12 +10,12 @@ type
     DeleteOp = 0
     MigrateOp = 1
 
-func nodeAt(nodes: seq[ArchetypeNode], arch: ArchetypeId): ArchetypeNode {.inline.} =
+template nodeAt(nodes: seq[ArchetypeNode], arch: ArchetypeId): ArchetypeNode {.inline.} =
   # ArchetypeId is assumed valid within archGraph.nodes
   {.assume: arch.int >= 0 and arch.int < nodes.len.}
   nodes[arch.int]
 
-func entryAt(entries: seq[ComponentEntry], cid: ComponentId): ComponentEntry {.inline.} =
+template entryAt(entries: seq[ComponentEntry], cid: ComponentId): ComponentEntry {.inline.} =
   # Registered ComponentId is assumed valid within registry.entries
   {.assume: cid.int >= 0 and cid.int < entries.len.}
   entries[cid.int]
@@ -40,7 +40,7 @@ func incSparseGenAt(arr: var seq[uint16], sIdx: int) {.inline.} =
   {.assume: sIdx >= 0 and sIdx < arr.len.}
   arr[sIdx] += 1
 
-func handleAt(handles: seq[uint32], idx: int): uint32 {.inline.} =
+template handleAt(handles: seq[uint32], idx: int): uint32 {.inline.} =
   # Dense slot index is assumed valid within allocated handles
   {.assume: idx >= 0 and idx < handles.len.}
   handles[idx]
@@ -504,9 +504,8 @@ proc makeDense*(world: var ECSWorld, s: var SparseHandle): DenseHandle =
   world.migrateEntity(d, sArch)
 
   # Iterate through the component mask to find active components.
-  let comps = nodeAt(world.archGraph.nodes, sArch).componentIds
-  for ci in 0 ..< comps.len:
-    let id = comps[ci]
+  for ci in 0 ..< nodeAt(world.archGraph.nodes, sArch).componentIds.len:
+    let id = nodeAt(world.archGraph.nodes, sArch).componentIds[ci]
     var entry = entryAt(world.registry.entries, id.int)
 
     # Invoke the specific copy operation (Sparse to Dense).
@@ -531,12 +530,11 @@ proc makeSparse*(world: var ECSWorld, d: DenseHandle): SparseHandle =
   # d is a live DenseHandle pointing to a valid Entity and ArchetypeId
   {.assume: d.widx.int >= 0 and d.widx.int < world.entities.len.}
   let dArch = d.obj.archetypeId
-  var comps = nodeAt(world.archGraph.nodes, dArch).componentIds
   var s = world.createSparseEntity(ArchetypeId(0'u16))
   world.migrateEntity(s, dArch)
 
   # Iterate through the component mask.
-  for id in comps:
+  for id in uncheckedBorrow(nodeAt(world.archGraph.nodes, dArch)).componentIds:
     var entry = entryAt(world.registry.entries, id.int)
 
     # Invoke the specific copy operation (Dense to Sparse).

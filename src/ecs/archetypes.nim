@@ -38,6 +38,7 @@ func addRequired(m: var ArchetypeMask, comps: set[ComponentId], registry {.byref
 
 func hasEdge(node: ArchetypeNode, comp: ComponentId): bool =
   comp in node.edges
+  
 func hasRemoveEdge(node: ArchetypeNode, comp: ComponentId): bool =
   comp in node.removeEdges
 
