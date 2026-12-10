@@ -2,7 +2,6 @@ import std/[sequtils, bitops]
 import ../support
 include "../../src/ecs/table.nim"
 
-#[
 # === DUMMY COMPONENTS ===
 type
   Pos = object
@@ -228,4 +227,3 @@ suite "Query integration":
 
     removeComponent(world, e, (Vel,))
     check denseQueryCount(world, q3) == 0
-]#
