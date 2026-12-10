@@ -1106,30 +1106,33 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocDot2:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
+      let src2 = size + vm.registerBase
       let ax = cast[ptr float32](unsafeAddr vm.memory[src])[]
       let ay = cast[ptr float32](unsafeAddr vm.memory[src + 4])[]
-      let bx = cast[ptr float32](unsafeAddr vm.memory[size])[]
-      let by = cast[ptr float32](unsafeAddr vm.memory[size + 4])[]
+      let bx = cast[ptr float32](unsafeAddr vm.memory[src2])[]
+      let by = cast[ptr float32](unsafeAddr vm.memory[src2 + 4])[]
       cast[ptr float32](addr vm.memory[dst])[] = ax * bx + ay * by
 
     of vocDot3:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
+      let src2 = size + vm.registerBase
       let ax = cast[ptr float32](unsafeAddr vm.memory[src])[]
       let ay = cast[ptr float32](unsafeAddr vm.memory[src + 4])[]
       let az = cast[ptr float32](unsafeAddr vm.memory[src + 8])[]
-      let bx = cast[ptr float32](unsafeAddr vm.memory[size])[]
-      let by = cast[ptr float32](unsafeAddr vm.memory[size + 4])[]
-      let bz = cast[ptr float32](unsafeAddr vm.memory[size + 8])[]
+      let bx = cast[ptr float32](unsafeAddr vm.memory[src2])[]
+      let by = cast[ptr float32](unsafeAddr vm.memory[src2 + 4])[]
+      let bz = cast[ptr float32](unsafeAddr vm.memory[src2 + 8])[]
       cast[ptr float32](addr vm.memory[dst])[] = ax * bx + ay * by + az * bz
 
     of vocDot4:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
+      let src2 = size + vm.registerBase
       var sum = 0.0'f32
       for i in 0..<4:
         sum += cast[ptr float32](unsafeAddr vm.memory[int(src) + i * 4])[] *
-               cast[ptr float32](unsafeAddr vm.memory[int(size) + i * 4])[]
+               cast[ptr float32](unsafeAddr vm.memory[int(src2) + i * 4])[]
       cast[ptr float32](addr vm.memory[dst])[] = sum
 
     of vocTranspose2:
