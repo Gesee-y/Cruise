@@ -480,7 +480,7 @@ proc initFragArr*[N: static int, P: static bool, B: object, T, S: AllFragment[B]
     blkTicks: @[],
     sparse: initCSparseSet[S](),
     sparseTicks: @[],
-    toSparse: newSeqOfCap[int](INITIAL_SPARSE_SIZE * UINT_BITS),
+    toSparse: newSeqOfCap[int](INITIAL_SPARSE_SIZE),
     changeFilter: newQueryFilter(),
     mask: @[],
     sparseMask: newHiBitSet(INITIAL_SPARSE_SIZE),
