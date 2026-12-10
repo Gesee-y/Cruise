@@ -112,7 +112,7 @@ proc isZero(node: CIRNode): bool =
   case node.kind
   of cnkIntLit: node.intVal == 0
   of cnkUintLit: node.uintVal == 0'u
-  of cnkFloatLit: node.floatVal == 0.0
+  of cnkFloatLit: false # Float are not affected but sign simplification to accomodate conventions
   of cnkConv, cnkCast:
     node.args.len > 1 and node.args[^1].isZero
   else: false
