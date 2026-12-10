@@ -5,7 +5,7 @@ import ../../src/ecs/sparseset
 import ../../src/ecs/hibitset
 import ../../src/ecs/query_filter
 import ../../src/ecs/fragment
-import ./test_support
+import ../support
 
 type
   Position = object
@@ -183,8 +183,7 @@ suite "Sparse activation":
     arr.activateSparseBit(3)
 
     let bid = 3 div (sizeof(uint)*8)
-    let id  = arr.toSparse[bid] - 1
-
+    check arr.sparse.contains(bid)
     check (arr.sparseMask.getL0(0) and (1'u shl 3)) != 0
 
   test "Deactivate sparse bit clears mask":
@@ -193,8 +192,7 @@ suite "Sparse activation":
     arr.deactivateSparseBit(2)
 
     let bid = 2 div (sizeof(uint)*8)
-    let id  = arr.toSparse[bid] - 1
-
+    check not arr.sparse.contains(bid)
     check arr.sparseMask.getL0(0) == 0'u
 
 

@@ -203,12 +203,10 @@ suite.add benchmarkWithSetup(
   ),
   (
     for bid, r in w.sparseQuery(sig):
-      let pid = posColumn.toSparse[bid]-1
-      let vid = velColumn.toSparse[bid]-1
-      var posx = addr posColumn.sparse[pid].data.x
-      var posy = addr posColumn.sparse[pid].data.y
-      var velx = addr velColumn.sparse[vid].data.dx
-      var vely = addr velColumn.sparse[vid].data.dy
+      var posx = addr posColumn.sparse[bid].data.x
+      var posy = addr posColumn.sparse[bid].data.y
+      var velx = addr velColumn.sparse[bid].data.dx
+      var vely = addr velColumn.sparse[bid].data.dy
 
       for i in r:
         posx[i] += velx[i]

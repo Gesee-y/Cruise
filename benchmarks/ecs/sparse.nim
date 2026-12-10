@@ -6,8 +6,8 @@ import "../../src/ecs/table.nim"
 import "../../src/profile/benchmarks.nim"
 
 const
-  Samples = 100
-  Warmup  = 1
+  SAMPLES = 100
+  WARMUP  = 1
   ENTITY_COUNT = 10_000
 
 type
@@ -23,11 +23,11 @@ type
   Heal = object
     hp:int
 
-let
-  Pos = 0
-  Vel = 1
-  Acc = 2
-  Health = 3
+const
+  Pos = ComponentId(0)
+  Vel = ComponentId(1)
+  Acc = ComponentId(2)
+  Health = ComponentId(3)
 
 # ==============================
 # Setup helpers
@@ -36,10 +36,9 @@ let
 proc setupWorld(): ECSWorld =
   var world = newECSWorld()
 
-  let posID = world.registerComponent(Position)
-  let velID = world.registerComponent(Velocity)
-  let accID = world.registerComponent(Acceleration)
-  let hpID = world.registerComponent(Heal)
+  discard world.registerComponent(Position)
+  discard world.registerComponent(Velocity)
+  discard world.registerComponent(Acceleration)
 
   return world
 
@@ -59,38 +58,58 @@ proc runSparseBenchmarks() =
   # ------------------------------
   suite.add benchmarkWithSetup(
     "create sparse entity",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
-      var ents:seq[SparseHandle]
+      var ents:seq[SparseHandle] = @[]
       for i in 0..<ENTITY_COUNT:
-        ents.add w.createSparseEntity(Position, Velocity)
+        ents.add w.createSparseEntity((Position(), Velocity()))
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
       for i in 0..<ENTITY_COUNT:
-        discard w.createSparseEntity(Position, Velocity)
+        discard w.createSparseEntity((Position(), Velocity()))
     )
   )
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "create sparse entity typed",
-    Samples,
-    Warmup,
+    "create sparse entity component id",
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
-      var ents:seq[TSHandle[maskOf(Position, Velocity)]]
+      var ents: seq[SparseHandle] = @[]
       for i in 0..<ENTITY_COUNT:
-        ents.add w.createTSparseEntity(Position, Velocity)
+        ents.add w.createSparseEntity([Pos, Vel])
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
     (
       for i in 0..<ENTITY_COUNT:
-        discard w.createTSparseEntity(Position, Velocity)
+        discard w.createSparseEntity([Pos, Vel])
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "create sparse entity with archetype",
+    SAMPLES,
+    WARMUP,
+    (
+      var w = setupWorld()
+      var node = w.archGraph.findArchetype([Pos, Vel])
+      var ents:seq[SparseHandle] = @[]
+      for i in 0..<ENTITY_COUNT:
+        ents.add w.createSparseEntity(node)
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (
+      for i in 0..<ENTITY_COUNT:
+        discard w.createSparseEntity(node)
     )
   )
   showDetailed(suite.benchmarks[^1])
@@ -100,32 +119,47 @@ proc runSparseBenchmarks() =
   # ------------------------------
   suite.add benchmarkWithSetup(
     "create sparse entities batch",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
-      var ents:seq[SparseHandle] = w.createSparseEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[SparseHandle] = w.createSparseEntities(ENTITY_COUNT, (Position(), Velocity()))
       
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
-    (discard w.createSparseEntities(ENTITY_COUNT, Position, Velocity))
+    (discard w.createSparseEntities(ENTITY_COUNT, (Position(), Velocity())))
   )
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "create sparse entities batch typed",
-    Samples,
-    Warmup,
+    "create sparse entities component id",
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
-      var ents = w.createTSparseEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[SparseHandle] = w.createSparseEntities(ENTITY_COUNT, [Pos, Vel])
+      
       for e in ents.mitems:
         w.deleteEntity(e)
     ),
+    (discard w.createSparseEntities(ENTITY_COUNT, [Pos, Vel]))
+  )
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
+    "create sparse entities archetype",
+    SAMPLES,
+    WARMUP,
     (
-      discard w.createTSparseEntities(ENTITY_COUNT, Position, Velocity)
-    )
+      var w = setupWorld()
+      var node = w.archGraph.findArchetype([Pos, Vel])
+      var ents:seq[SparseHandle] = w.createSparseEntities(ENTITY_COUNT, node)
+      
+      for e in ents.mitems:
+        w.deleteEntity(e)
+    ),
+    (discard w.createSparseEntities(ENTITY_COUNT, node))
   )
   showDetailed(suite.benchmarks[^1])
 
@@ -134,25 +168,11 @@ proc runSparseBenchmarks() =
   # ------------------------------
   suite.add benchmarkWithSetup(
     "delete sparse entity",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
-      var ents:seq[SparseHandle] = w.createSparseEntities(ENTITY_COUNT, Position, Velocity)
-    )
-    ,
-    for e in ents.mitems:
-      w.deleteEntity(e)
-  )
-  showDetailed(suite.benchmarks[^1])
-
-  suite.add benchmarkWithSetup(
-    "delete sparse entity typed",
-    Samples,
-    Warmup,
-    (
-      var w = setupWorld()
-      var ents:seq[TSHandle[maskOf(Position, Velocity)]] = w.createTSparseEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[SparseHandle] = w.createSparseEntities(ENTITY_COUNT, (Position(), Velocity()))
     )
     ,
     for e in ents.mitems:
@@ -165,53 +185,33 @@ proc runSparseBenchmarks() =
   # ------------------------------
   suite.add benchmarkWithSetup(
     "add component",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     ( 
       var w = setupWorld()
-      var ents = w.createSparseEntities(ENTITY_COUNT,Position)
+      var ents = w.createSparseEntities(ENTITY_COUNT, (Position(), ))
       for e in ents.mitems:
-        w.addComponent(e, Velocity)
+        w.addComponent(e, (Velocity(), ))
       for e in ents.mitems:
-        w.removeComponent(e, Velocity)),
+        w.removeComponent(e, (Velocity, ))),
     for e in ents.mitems:
-      w.addComponent(e, Velocity)
+      w.addComponent(e, (Velocity(), ))
   )
-
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "add component typed",
-    Samples,
-    Warmup,
+    "add component id",
+    SAMPLES,
+    WARMUP,
     ( 
       var w = setupWorld()
-      var ents = w.createTSparseEntities(ENTITY_COUNT,Position)
-      var entsV: seq[TSHandle[[3'u, 0'u, 0'u, 0'u]]]
-      var entsP: seq[TSHandle[maskOf(Position)]]
-      
+      var ents = w.createSparseEntities(ENTITY_COUNT, (Position(), ))
       for e in ents.mitems:
-        entsV.add(w.addComponent(e, Velocity))
-     for e in entsV.mitems:
-        discard (w.removeComponent(e, Velocity))
-    ),
+        w.addComponent(e, [Vel])
+      for e in ents.mitems:
+        w.removeComponent(e, [Vel])),
     for e in ents.mitems:
-      discard w.addComponent(e, Velocity)
-  )
-
-  showDetailed(suite.benchmarks[^1])
-
-  # ------------------------------
-  # Add component batch
-  # ------------------------------
-  suite.add benchmarkWithSetup(
-    "add component batch",
-    Samples,
-    Warmup,
-    (
-      var w = setupWorld()
-      var ents = w.createSparseEntities(ENTITY_COUNT, Position)),
-    w.addComponent(ents, Velocity)
+      w.addComponent(e, [Vel])
   )
   showDetailed(suite.benchmarks[^1])
 
@@ -220,92 +220,41 @@ proc runSparseBenchmarks() =
   # ------------------------------
   suite.add benchmarkWithSetup(
     "remove component",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
-      var e = w.createSparseEntity(Position, Velocity)),
-    for i in 0..<ENTITY_COUNT:
-      w.removeComponent(e, Velocity)
+      var ents = w.createSparseEntities(ENTITY_COUNT, (Position(), Velocity()))),
+    for e in ents:
+      w.removeComponent(e, (Velocity, ))
   )
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "remove component typed",
-    Samples,
-    Warmup,
-    ( 
-      var w = setupWorld()
-      var ents = w.createTSparseEntities(ENTITY_COUNT,Position)
-      var entsV: seq[TSHandle[maskOf(Position, Velocity)]]
-      var entsP: seq[TSHandle[maskOf(Position)]]
-      
-      for e in ents.mitems:
-        entsV.add(w.addComponent(e, Velocity))
-    ),
-    for e in entsV.mitems:
-      discard w.removeComponent(e, Velocity)
-  )
-
-  showDetailed(suite.benchmarks[^1])
-
-  # ------------------------------
-  # Add + Remove (stress mask ops)
-  # ------------------------------
-  suite.add benchmarkWithSetup(
-    "add remove component",
-    Samples,
-    Warmup,
+    "remove component id",
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
-      var ents = w.createSparseEntities(ENTITY_COUNT,Position)
-      for e in ents.mitems:
-        w.addComponent(e, Velocity)
-      for e in ents.mitems:
-        w.removeComponent(e, Velocity)),
-    for e in ents.mitems:
-      w.addComponent(e, Velocity)
-      w.removeComponent(e, Velocity),
+      var ents = w.createSparseEntities(ENTITY_COUNT, (Position(), Velocity()))),
+    for e in ents:
+      w.removeComponent(e, [Vel])
   )
-
-  showDetailed(suite.benchmarks[^1])
-
-  suite.add benchmarkWithSetup(
-    "add remove component typed",
-    Samples,
-    Warmup,
-    ( 
-      var w = setupWorld()
-      var ents = w.createTSparseEntities(ENTITY_COUNT,Position)
-      var entsV: seq[TSHandle[maskOf(Position, Velocity)]]
-      var entsP: seq[TSHandle[maskOf(Position)]]
-      
-      for e in ents.mitems:
-        entsV.add(w.addComponent(e, Velocity))
-     for e in entsV.mitems:
-        discard (w.removeComponent(e, Velocity))
-    ),
-    for e in ents.mitems:
-      var re = w.addComponent(e, Velocity)
-      discard w.addComponent(re, Velocity)
-  )
-
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
     "iteration",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
       var posc = w.get(Position)
       var velc = w.get(Velocity)
-      discard w.createSparseEntities(ENTITY_COUNT, Position, Velocity)),
+      discard w.createSparseEntities(ENTITY_COUNT, (Position(), Velocity()))),
     (
-      for (sid, r) in w.sparseQuery(query(w, Position and Velocity)):
-        let bid = posc.toSparse[sid]-1
-        var posbx = addr posc.sparse[bid].data.x
-        let velbx = addr velc.sparse[bid].data.x
+      for (sid, r) in w.sparseQuery(query(w, Pos.queryExpr and Vel)):
+        template posbx: untyped = posc.sparse[sid].data.x
+        template velbx: untyped = velc.sparse[sid].data.x
 
         for i in r:
           posbx[i] += velbx[i]
@@ -316,12 +265,12 @@ proc runSparseBenchmarks() =
   var s = 0'f32
   suite.add benchmarkWithSetup(
     "read",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
       var posc = w.get(Position)
-      var ents = w.createSparseEntities(ENTITY_COUNT, Position)),
+      var ents = w.createSparseEntities(ENTITY_COUNT, (Position(), ))),
     (
       for e in ents:
         s += posc[e].x
@@ -331,12 +280,12 @@ proc runSparseBenchmarks() =
 
   suite.add benchmarkWithSetup(
     "write",
-    Samples,
-    Warmup,
+    SAMPLES,
+    WARMUP,
     (
       var w = setupWorld()
       var posc = w.get(Position)
-      var ents = w.createSparseEntities(ENTITY_COUNT, Position)),
+      var ents = w.createSparseEntities(ENTITY_COUNT, (Position(), ))),
     (
       for e in ents:
         posc[e] = Position(x: s)

@@ -65,15 +65,12 @@ type
     ## Sparse set to represent the sparse blocks.
     sparse*: CSparseSet[S]
     sparseTicks*: seq[uint64]
-    toSparse*: seq[int]
     ## Change tracking filter.
     changeFilter*: QueryFilter
     # Dense activation mask.
     mask: seq[uint]
     ## Active sparse indices.
     sparseMask*: HiBitSetType
-    ## Recycled sparse block indices.
-    freeBlocks: seq[int]
     ## Change counter tick
     tick: uint64
 
@@ -94,10 +91,8 @@ type
     blkTicksPtr*: ptr seq[uint64]
     sparsePtr*: ptr RawSparseSet
     sparseTicksPtr*: ptr seq[uint64]
-    toSparsePtr*: ptr seq[int]
     changeFilterPtr*: ptr QueryFilter
     sparseMaskPtr*: ptr HiBitSetType
-    freeBlocksPtr*: ptr seq[int]
     tickPtr*: ptr uint64
     blockStride*: int
     blockDataOffset*: int
@@ -220,10 +215,8 @@ func getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault,
     blkTicksPtr: addr f.blkTicks,
     sparsePtr: cast[ptr RawSparseSet](addr f.sparse),
     sparseTicksPtr: addr f.sparseTicks,
-    toSparsePtr: addr f.toSparse,
     changeFilterPtr: addr f.changeFilter,
     sparseMaskPtr: addr f.sparseMask,
-    freeBlocksPtr: addr f.freeBlocks,
     tickPtr: addr f.tick,
     blockSize: N,
     sparseBlockSize: UINT_BITS
@@ -234,23 +227,27 @@ func getRawInterface*[N: static[int], P: static[bool], B: object and HasDefault,
   result.configureRawLayout(blockValue, component)
   result.configureSparseRawLayout(sparseValue, component)
 
-func getBlockRaw(s: RawSparseSet, blockId, stride, offset: int): pointer {.inline, 
+func getBlockRaw(s: var RawSparseSet, blockId, stride, offset: int): pointer {.inline, 
     requires: blockId >= 0 and stride >= 0 and offset >= 0.} =
   {.cast(noSideEffect).}:
-    # Can't be proved at call site because of pointers
-    # Used runtime assert as guards 
-    {.assume: blockId < s.sparse.len.}
-    return rawAddress(s.getDensePtrRaw(blockId, stride), offset)
+    assert blockId < s.sparse.len, "Sparse block index is out of bounds"
+    let sparseMap = cast[ptr UncheckedArray[int]](unsafeSeqDataPtr(addr s.sparse))
+    let denseIdx = max(0, sparseMap[blockId] - 1)
+    assert sparseMap[blockId] > 0, "Sparse block is not allocated"
+    let byteOffset = denseIdx * stride + offset
+    {.assume: byteOffset >= 0.}
+    return rawAddress(unsafeSeqDataPtr(addr s.dense), byteOffset)
 
 func getBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline, requires: blockId >= 0.} =
   # We are unable to know this at compile time since it goes through pointers deref
   # So we place an `assert` to check at runtime and assume afterward it's true
   assert blockId < raw.blocksPtr[].sparse.len, "Dense block access is out of bounds"
-  getBlockRaw(raw.blocksPtr[], blockId, max(0, raw.blockStride), max(0, raw.blockDataOffset))
+  {.cast(noSideEffect).}:
+    return getBlockRaw(raw.blocksPtr[], blockId, max(0, raw.blockStride), max(0, raw.blockDataOffset))
 
-func getSparseBlock*(raw: RawFragmentInterface, physIdx: int): pointer {.inline, requires: physIdx >= 0.} =
-  assert physIdx < raw.sparsePtr[].sparse.len, "Sparse block access is out of bounds"
-  getBlockRaw(raw.sparsePtr[], physIdx, max(0, raw.sparseStride), max(0, raw.sparseDataOffset))
+func getSparseBlock*(raw: RawFragmentInterface, blockId: int): pointer {.inline, requires: blockId >= 0.} =
+  {.cast(noSideEffect).}:
+    return getBlockRaw(raw.sparsePtr[], blockId, max(0, raw.sparseStride), max(0, raw.sparseDataOffset))
 
 proc copySlotBetween*(dstLayout: ObjectTypeLayout, dst: pointer, dstIndex: int,
     srcLayout: ObjectTypeLayout, src: pointer, srcIndex: int) {.inline, requires: dstIndex >= 0 and srcIndex >= 0.} =
@@ -291,63 +288,53 @@ proc newBlockAt*(raw: RawFragmentInterface, i: int) {.requires: i >= 0.} =
   checkWarn(i < 65535,
     "newBlockAt: block index=" & $i & " is unusually large.")
   if i >= 0 and i < MAX_SIZE and raw.blockStride >= 0:
-    raw.blocksPtr[].ensureSlotZeroed(i, raw.blockStride)
+    raw.blocksPtr[].ensureSlotZeroed(SparseSetIndex(i), SparseSetStride(raw.blockStride))
     if i >= raw.blkTicksPtr[].len:
       raw.blkTicksPtr[].setLen(i + 1)
 
-proc ensureSparseBlockImpl(toSparse: var seq[int], freeBlocks: var seq[int],
-    sparseTicks: var seq[uint64], sparse: var RawSparseSet,
-    sparseMask: var HiBitSetType, i: int, m: uint, sparseStride: int) =
-  if i >= 0:
-    if i >= toSparse.len:
-      toSparse.setLen(i + 1)
-    if i < toSparse.len and toSparse[i] == 0:
-      var val: int
-      if freeBlocks.len > 0:
-        val = freeBlocks.pop()
+proc newSparseBlock*(raw: RawFragmentInterface, blockId: int, m: uint) =
+  if blockId >= 0 and blockId < MAX_SIZE and raw.sparseStride >= 0:
+    let hasBlock =
+      if blockId < raw.sparsePtr[].sparse.len:
+        let sparseMap = cast[ptr UncheckedArray[int]](
+          unsafeSeqDataPtr(addr raw.sparsePtr[].sparse))
+        sparseMap[blockId] != 0
       else:
-        val = sparseTicks.len + 1
-        sparseTicks.setLen(sparseTicks.len + 1)
-      if i < toSparse.len:
-        toSparse[i] = val
-      let physIdx = val - 1
-      if physIdx >= 0 and physIdx < MAX_SIZE and sparseStride >= 0:
-        sparse.ensureSlotZeroed(physIdx, sparseStride)
-    sparseMask.setL0Block(i, m.BitBlock)
+        false
+    if not hasBlock:
+      raw.sparsePtr[].ensureSlotZeroed(
+        SparseSetIndex(blockId), SparseSetStride(raw.sparseStride))
+      let sparseMap = cast[ptr UncheckedArray[int]](
+        unsafeSeqDataPtr(addr raw.sparsePtr[].sparse))
+      let physIdx = sparseMap[blockId] - 1
+      if physIdx >= raw.sparseTicksPtr[].len:
+        raw.sparseTicksPtr[].setLen(physIdx + 1)
+    raw.sparseMaskPtr[].setL0Block(blockId, m.BitBlock)
 
-proc newSparseBlock*(raw: RawFragmentInterface, offset: int, m: uint) =
-  let i = offset shr BIT_DIVIDER
-  ensureSparseBlockImpl(raw.toSparsePtr[], raw.freeBlocksPtr[],
-    raw.sparseTicksPtr[], raw.sparsePtr[], raw.sparseMaskPtr[],
-    i, m, raw.sparseStride)
-
-proc newSparseBlocks*(raw: RawFragmentInterface, offset: int, masks: openArray[uint]) =
-  var i = offset shr BIT_DIVIDER
+proc newSparseBlocks*(raw: RawFragmentInterface, offset: int, masks: openArray[uint]) {.requires: offset >= 0.} =
+  let base = offset shr BIT_DIVIDER
+  var blockId = base
   for m in masks:
-    ensureSparseBlockImpl(raw.toSparsePtr[], raw.freeBlocksPtr[],
-      raw.sparseTicksPtr[], raw.sparsePtr[], raw.sparseMaskPtr[],
-      i, m, raw.sparseStride)
-    inc i
+    raw.newSparseBlock(blockId, m)
+    inc blockId
 
-proc freeSparseBlockImpl(toSparse: var seq[int], freeBlocks: var seq[int],
-    sparse: var RawSparseSet, sparseMask: var HiBitSetType,
-    i, sparseStride: int) =
-  if i >= 0 and i < toSparse.len and toSparse[i] != 0:
-    let val = toSparse[i]
-    toSparse[i] = 0
-    freeBlocks.add(val)
-    let physIdx = val - 1
-    if physIdx >= 0 and physIdx < MAX_SIZE and sparseStride >= 0:
-      sparse.unsetRaw(physIdx, sparseStride)
-    sparseMask.setL0Block(i, 0'u.BitBlock)
+proc freeSparseBlockImpl(sparse: var RawSparseSet, sparseMask: var HiBitSetType,
+    i, sparseStride: int) {.requires: sparseStride >= 0 and i >= 0 and i < MAX_SIZE.} =
+  if i < sparse.sparse.len:
+    let sparseMap = cast[ptr UncheckedArray[int]](unsafeSeqDataPtr(addr sparse.sparse))
+    if sparseMap[i] != 0:
+      sparse.unsetRaw(i, sparseStride)
+      sparseMask.setL0Block(i, 0'u.BitBlock)
 
-proc freeSparseBlock*(raw: RawFragmentInterface, i: int) =
-  freeSparseBlockImpl(raw.toSparsePtr[], raw.freeBlocksPtr[],
-    raw.sparsePtr[], raw.sparseMaskPtr[], i, raw.sparseStride)
+proc freeSparseBlock*(raw: RawFragmentInterface, i: int) {.requires: i >= 0.} =
+  if i < MAX_SIZE:
+    let sparseStride = max(0, raw.sparseStride)
+    freeSparseBlockImpl(raw.sparsePtr[], raw.sparseMaskPtr[], i, sparseStride)
 
-proc hasSparseSlot(toSparse: seq[int], bid: int): bool {.inline.} =
-  if bid >= 0 and bid < toSparse.len:
-    return toSparse[bid] != 0
+proc hasSparseSlot(sparse: var RawSparseSet, bid: int): bool {.inline.} =
+  if bid >= 0 and bid < sparse.sparse.len:
+    let sparseMap = cast[ptr UncheckedArray[int]](unsafeSeqDataPtr(addr sparse.sparse))
+    return sparseMap[bid] != 0
   false
 
 proc activateSparseBit*(raw: RawFragmentInterface, id: EntityId) =
@@ -356,8 +343,8 @@ proc activateSparseBit*(raw: RawFragmentInterface, id: EntityId) =
 
   assert idx >= 0, "Index wrapped during sparse bit activation, got: " & $id & " which became " & $idx
   {.assume: idx >= 0.}
-  if not hasSparseSlot(raw.toSparsePtr[], bid):
-    raw.newSparseBlock(idx, 0'u)
+  if not hasSparseSlot(raw.sparsePtr[], bid):
+    raw.newSparseBlock(bid, 0'u)
 
   raw.sparseMaskPtr[].set(idx)
 
@@ -366,8 +353,8 @@ proc activateSparseBit*(raw: RawFragmentInterface, idxs: openArray[EntityId]) =
   for id in idxs:
     let bid = id.blockId.int
     let lin = id.toSparseIdx
-    if not hasSparseSlot(raw.toSparsePtr[], bid):
-      raw.newSparseBlock(lin.int, 0'u)
+    if not hasSparseSlot(raw.sparsePtr[], bid):
+      raw.newSparseBlock(bid, 0'u)
     linIdxs.add(lin)
   raw.sparseMaskPtr[].setBatch(linIdxs)
 
@@ -394,10 +381,6 @@ proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[EntityId]) 
     if raw.sparseMaskPtr[].hasL0(bid) and raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
       raw.freeSparseBlock(bid)
 
-proc getSparsePhysIdx(toSparse: seq[int], sbid: int): int {.inline, requires: sbid >= 0.} =
-  {.assume: sbid < toSparse.len.}
-  return toSparse[sbid] - 1
-
 proc overrideVals*(raw: RawFragmentInterface, dst, src: EntityId) =
   let dstBlock = dst.blockId.int
   let dstIndex = dst.slotIndex.int
@@ -414,12 +397,8 @@ proc overrideDS*(raw: RawFragmentInterface, dst, src: EntityId) =
   let sbid = src.blockId.int
   let si = src.slotIndex.int
   {.assume: sbid >= 0.} # src is an allocated sparse EntityId, can only be greater than 0
-  let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
-  assert physIdx >= 0, "Failed to get sparse block for override between dense and sparse entity."
-  {.assume: physIdx >= 0.}
-
   let dstPtr = raw.getBlock(dstBlock)
-  let srcPtr = raw.getSparseBlock(physIdx)
+  let srcPtr = raw.getSparseBlock(sbid)
   copySlotBetween(raw.layout, dstPtr, dstIndex,
     raw.sparseLayout, srcPtr, si)
 
@@ -430,10 +409,7 @@ proc overrideSD*(raw: RawFragmentInterface, dst, src: EntityId) =
   let sbid = dst.blockId.int
   let si = dst.slotIndex.int
   {.assume: sbid >= 0.} # dst is an allocated sparse EntityId
-  let physIdx = getSparsePhysIdx(raw.toSparsePtr[], sbid)
-  assert physIdx >= 0, "Failed to get sparse block for override between sparse and dense entity."
-  {.assume: physIdx >= 0.}
-  let dstPtr = raw.getSparseBlock(physIdx)
+  let dstPtr = raw.getSparseBlock(sbid)
   let srcPtr = raw.getBlock(srcBlock)
   copySlotBetween(raw.sparseLayout, dstPtr, si,
     raw.layout, srcPtr, srcIndex)
@@ -469,8 +445,6 @@ proc clear*(raw: RawFragmentInterface) =
   zeroTicks(raw.blkTicksPtr[])
   raw.blocksPtr[].clearRaw()
   raw.sparsePtr[].clearRaw()
-  raw.toSparsePtr[].setLen(0)
-  raw.freeBlocksPtr[].setLen(0)
   raw.sparseMaskPtr[].clear()
   raw.tickPtr[] = 0
 
@@ -480,11 +454,9 @@ proc initFragArr*[N: static int, P: static bool, B: object, T, S: AllFragment[B]
     blkTicks: @[],
     sparse: initCSparseSet[S](),
     sparseTicks: @[],
-    toSparse: newSeqOfCap[int](INITIAL_SPARSE_SIZE),
     changeFilter: newQueryFilter(),
     mask: @[],
     sparseMask: newHiBitSet(INITIAL_SPARSE_SIZE),
-    freeBlocks: @[],
     tick: 0)
 
 # ################################################################################################################################################## #
@@ -586,14 +558,13 @@ func setChangedSparse*[N: static int, P: static bool, B: object, T, S: AllFragme
   ## Mark a sparse entry as modified.
   let sbid = (id shr BIT_DIVIDER.uint).int
   let si = id and BIT_REMAINDER.uint
-  {.assume: sbid >= 0 and sbid < f.toSparse.len.}
-  let physIdx = f.toSparse[sbid] - 1
+  {.assume: sbid >= 0 and sbid < f.sparse.sparse.len.}
+  let physIdx = f.sparse.sparse[sbid] - 1
 
   f.tick += 1
   {.assume: physIdx >= 0 and physIdx < f.sparseTicks.len.}
   f.sparseTicks[physIdx] = f.tick
-  {.assume: physIdx >= 0 and physIdx < f.sparse.sparse.len.}
-  f.sparse[physIdx].setFragmentTick(si.int, f.tick)
+  f.sparse[sbid].setFragmentTick(si.int, f.tick)
   f.changeFilter.sSet(id.int)
 
 template getDenseBlock*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S], block_id: int): untyped = f.blocks[block_id]
@@ -625,18 +596,13 @@ template getDataType*[N: static int, P: static bool, B: object, T, S: AllFragmen
 proc newSparseBlock*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S],
     offset: int, m: uint) =
   ## Allocate or update a sparse block covering a given offset.
-  var i = offset shr BIT_DIVIDER
-
-  if i >= f.toSparse.len:
-    f.toSparse.setLen(i+1)
-
-  if f.toSparse[i] == 0:
-    if f.freeBlocks.len > 0:
-      f.toSparse[i] = f.freeBlocks.pop()
-    else:
-      f.toSparse[i] = f.sparseTicks.len+1
-      f.sparseTicks.setLen(f.sparseTicks.len+1)
-    f.sparse[f.toSparse[i]-1] = default(S)
+  let i = offset shr BIT_DIVIDER
+  assert i >= 0 and i < MAX_SIZE, "Sparse block index is out of bounds"
+  if not f.sparse.contains(i):
+    f.sparse[i] = default(S)
+    let physIdx = f.sparse.sparse[i] - 1
+    if physIdx >= f.sparseTicks.len:
+      f.sparseTicks.setLen(physIdx + 1)
 
   f.sparseMask.setL0Block(i.int, m.BitBlock)
 
@@ -649,25 +615,19 @@ proc newSparseBlocks*[N: static int, P: static bool, B: object, T, S: AllFragmen
     let m = masks[c]
     let i = base + c
 
-    if i >= f.toSparse.len:
-      f.toSparse.setLen(i+1)
-
-    if f.toSparse[i] == 0:
-      if f.freeBlocks.len > 0:
-        f.toSparse[i] = f.freeBlocks.pop()
-      else:
-        f.toSparse[i] = f.sparseTicks.len+1
-        f.sparseTicks.setLen(f.sparseTicks.len+1)
-      f.sparse[f.toSparse[i]-1] = default(S)
+    assert i >= 0 and i < MAX_SIZE, "Sparse block index is out of bounds"
+    if not f.sparse.contains(i):
+      f.sparse[i] = default(S)
+      let physIdx = f.sparse.sparse[i] - 1
+      if physIdx >= f.sparseTicks.len:
+        f.sparseTicks.setLen(physIdx + 1)
 
     f.sparseMask.setL0Block(i.int, m.BitBlock)
 
 proc freeSparseBlock*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: int) =
   ## Free a sparse block and recycle its index for future use.
-  if i < f.toSparse.len and f.toSparse[i] != 0:
-    f.freeBlocks.add(f.toSparse[i])
-    f.sparse.unset(f.toSparse[i]-1)
-    f.toSparse[i] = 0
+  if f.sparse.contains(i):
+    f.sparse.unset(i)
     f.sparseMask.setL0Block(i, 0'u.BitBlock)
 
 proc newBlockAt*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: int) =
@@ -696,7 +656,7 @@ template getBlock*[N: static int, P: static bool, B: object, T, S: AllFragment[B
 template activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: uint) =
   ## Mark a sparse index as active.
   let bid = i.uint shr BIT_DIVIDER.uint
-  if bid.int >= f.toSparse.len or f.toSparse[bid] == 0:
+  if not f.sparse.contains(bid.int):
     f.newSparseBlock(i.int, 0'u)
   f.sparseMask.set(i.int)
 
@@ -706,7 +666,7 @@ template activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllF
   ## Optimized to allocate blocks first then set bits in batch.
   for i in idxs:
     let bid = i shr BIT_DIVIDER
-    if bid.int >= f.toSparse.len or f.toSparse[bid] == 0:
+    if not f.sparse.contains(bid.int):
       f.newSparseBlock(i.int, 0'u)
   f.sparseMask.setBatch(@idxs)
 
@@ -847,8 +807,6 @@ proc clear*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: v
     b = default(S)
 
   f.sparse.clear()
-  f.toSparse.setLen(0)
-  f.freeBlocks.setLen(0)
   f.sparseMask.clear()
   f.tick = 0
 

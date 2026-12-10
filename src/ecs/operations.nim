@@ -334,13 +334,13 @@ proc createSparseEntity*(world: var ECSWorld, arch: ArchetypeId): SparseHandle =
   s
 
 proc createSparseEntity*(world: var ECSWorld,
-    comps: openArray[int]): SparseHandle =
+    comps: openArray[ComponentId]): SparseHandle =
   let archID = world.archGraph.findArchetype(comps)
   world.createSparseEntity(archID)
 
 proc createSparseEntity*[C: tuple](world: var ECSWorld,
     components: C): SparseHandle =
-  var componentIds: seq[int] = @[]
+  var componentIds: seq[ComponentId] = @[]
   for _, component in fieldPairs(components):
     componentIds.add(world.registerComponent(typeof(component)))
   result = world.createSparseEntity(componentIds)

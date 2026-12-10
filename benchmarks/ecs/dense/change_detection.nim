@@ -37,8 +37,7 @@ template benchIteration(world: var ECSWorld, sig: QuerySignature) =
 template benchSparseIteration(world: var ECSWorld, sig: QuerySignature) =
   var ad = world.get(A)
   for sid, r in world.sparseQuery(sig):
-    let bid = ad.toSparse[sid]-1
-    var a = addr ad.sparse[bid].data.x
+    var a = addr ad.sparse[sid].data.x
     for i in r:
       a[i] += 1
 

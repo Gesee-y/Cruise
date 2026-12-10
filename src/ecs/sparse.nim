@@ -72,7 +72,7 @@ proc allocateSparseEntity*(
   else:
     let blkId = table.max_index shr BIT_DIVIDER
     for cid in compIds:
-      sparseEntryAt(table.registry.entries, cid.int).raw.newSparseBlock(table.max_index, 1'u)
+      sparseEntryAt(table.registry.entries, cid.int).raw.newSparseBlock(blkId, 1'u)
 
     let count  = UINT_BITS - 1
     let curLen = table.free_list.len
@@ -159,9 +159,9 @@ proc overrideComponents(table: var ECSWorld, i, j: EntityId, components: Archety
       mask = mask and (mask - 1)
 
 # Batch deactivation of sparse components for multiple entity indices.
-proc deactivateComponentsSparse(table: var ECSWorld, idxs: openArray[EntityId], components: openArray[int]) =
-  for id in components:
-    sparseEntryAt(table.registry.entries, id).raw.deactivateSparseBit(idxs)
+proc deactivateComponentsSparse(table: var ECSWorld, idxs: openArray[EntityId], components: openArray[ComponentId]) =
+  for cid in components:
+    sparseEntryAt(table.registry.entries, cid.int).raw.deactivateSparseBit(idxs)
 
 
 # Deletes a sparse entity row.

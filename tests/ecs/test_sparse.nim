@@ -1,6 +1,6 @@
 when not defined(nimony):
   import bitops
-import ./test_support
+import ../support
 include "../../src/ecs/table.nim"
 
 type
@@ -122,6 +122,20 @@ suite "Sparse ECS logic":
       let mask = entries[pid.int].raw.getSparseMask()
       check mask[].getL0(0) == (not 0'u)
 
+  test "sparse set tracks multiple sparse blocks":
+    var w = newECSWorld()
+    let pid = w.registerComponent(Pos).ComponentId
+
+    discard w.createSparseEntities(UINT_BITS + 2, [pid])
+
+    let pos = w.get(Pos)
+    check pos.sparse.contains(0)
+    check pos.sparse.contains(1)
+
+    let mask = w.registry.entries[pid.int].raw.getSparseMask()
+    check mask[].getL0(0) == high(uint)
+    check mask[].getL0(1) == 3'u
+
   test "batch activation works":
     var w = newECSWorld()
     let pid = w.registerComponent(Pos).ComponentId
@@ -182,5 +196,4 @@ suite "Sparse ECS logic":
     check pid.int < entries.len
     if pid.int < entries.len:
       let mask = entries[pid.int].raw.getSparseMask()
-
-    check mask[][0] == false
+      check mask[][0] == false

@@ -316,85 +316,39 @@ proc runDenseBenchmarks() =
     )
   )
   showDetailed(suite.benchmarks[^1])
-#[
+
   suite.add benchmarkWithSetup(
     "remove component",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, Position, Velocity)
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), ))
       
       for e in ents:
-        w.addComponent(e, Velocity)
+        w.addComponent(e, (Velocity(), ))
     ),
     (
       for e in ents:
-        w.removeComponent(e, Velocity)
+        w.removeComponent(e, (Velocity, ))
     )
   )
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
-    "remove component typed",
+    "remove component id",
     SAMPLE,
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var ents:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
-      var entsRes:seq[TDHandle[[7'u, 0'u, 0'u, 0'u]]]
-      var entsRun:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]]
+      var ents = w.createDenseEntities(ENTITY_COUNT, [ComponentId(0)])
 
       for e in ents:
-        entsRes.add w.addComponent(e, Acceleration)
-    ),
-    (
-      for e in entsRes:
-        discard w.removeComponent(e, Acceleration)
-    )
-  )
-  showDetailed(suite.benchmarks[^1])
-
-  suite.add benchmarkWithSetup(
-    "add remove component",
-    SAMPLE,
-    WARMUP,
-    (
-      var w = setupWorldNoEnt()
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
-      
-      for e in ents:
-        w.addComponent(e, Acceleration)
-      for e in ents:
-        w.removeComponent(e, Acceleration)
+        w.addComponent(e, [ComponentId(2)])
     ),
     (
       for e in ents:
-        w.addComponent(e, Acceleration)
-        w.removeComponent(e, Acceleration)
-    )
-  )
-  showDetailed(suite.benchmarks[^1])
-
-  suite.add benchmarkWithSetup(
-    "add/remove component typed",
-    SAMPLE,
-    WARMUP,
-    (
-      var w = setupWorldNoEnt()
-      var ents:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]] = w.createTEntities(ENTITY_COUNT, Position, Velocity)
-      var entsRes:seq[TDHandle[[7'u, 0'u, 0'u, 0'u]]]
-      var entsRun:seq[TDHandle[[3'u, 0'u, 0'u, 0'u]]]
-
-      for e in ents:
-        entsRes.add w.addComponent(e, Acceleration)
-      for e in entsRes:
-        entsRun.add w.removeComponent(e, Acceleration)
-    ),
-    (
-      for e in ents:
-        let re = w.addComponent(e, Acceleration)
-        discard w.removeComponent(re, Acceleration)
+        w.removeComponent(e, [ComponentId(2)])
     )
   )
   showDetailed(suite.benchmarks[^1])
@@ -405,9 +359,9 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var archBase = w.archGraph.findArchetype([toComponentId(Position), toComponentId(Velocity)])
-      var archDest = w.archGraph.findArchetype([toComponentId(Position), toComponentId(Velocity), toComponentId(Acceleration)])
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var archBase = w.archGraph.findArchetype([w.toComponentId(Position), w.toComponentId(Velocity)])
+      var archDest = w.archGraph.findArchetype([w.toComponentId(Position), w.toComponentId(Velocity), w.toComponentId(Acceleration)])
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
       
       for e in ents:
         migrateEntity(w, e, archDest)
@@ -427,9 +381,9 @@ proc runDenseBenchmarks() =
     WARMUP,
     (
       var w = setupWorldNoEnt()
-      var archBase = w.archGraph.findArchetype([toComponentId(Position), toComponentId(Velocity)])
-      var archDest = w.archGraph.findArchetype([toComponentId(Position), toComponentId(Velocity), toComponentId(Acceleration)])
-      var ents:seq[DenseHandle] = w.createEntities(ENTITY_COUNT, Position, Velocity)
+      var archBase = w.archGraph.findArchetype([w.toComponentId(Position), w.toComponentId(Velocity)])
+      var archDest = w.archGraph.findArchetype([w.toComponentId(Position), w.toComponentId(Velocity), w.toComponentId(Acceleration)])
+      var ents:seq[DenseHandle] = w.createDenseEntities(ENTITY_COUNT, (Position(), Velocity()))
       
       migrateEntity(w, ents, archDest)
       migrateEntity(w, ents, archBase)
@@ -441,5 +395,5 @@ proc runDenseBenchmarks() =
   showDetailed(suite.benchmarks[^1])
   suite.showSummary()
 #  suite.saveSummary("cr_dense")
-]#
+
 runDenseBenchmarks()

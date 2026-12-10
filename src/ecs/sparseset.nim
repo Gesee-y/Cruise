@@ -24,6 +24,10 @@ type
 
 const MAX_SIZE* = high(uint16).int
 
+type
+  SparseSetIndex* = range[0..MAX_SIZE-1]
+  SparseSetStride* = range[0..high(int)]
+
 func initCSparseSet*[T](): CSparseSet[T] =
   result = CSparseSet[T](
     sparse: newVSeq[int](),
@@ -166,14 +170,16 @@ func rawByteOffset(p: pointer, offset: int): pointer {.inline, requires: offset 
     return cast[pointer](cast[uint](p) + uint(offset))
 
 # Zero should only happens on move
-func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0 and index < MAX_SIZE.} =
+func ensureSlotZeroed*(s: var RawSparseSet, index: SparseSetIndex, stride: SparseSetStride) =
+  let idx = index.int
+  let byteStride = stride.int
   {.cast(noSideEffect).}:
-    if index >= s.sparse.len:
-      s.sparse.setLen(max(0, index + 1))
+    if idx >= s.sparse.len:
+      s.sparse.setLen(max(0, idx + 1))
 
     # Safe to assume, if the index exceeded the len, we would have extended the seq to be greater in the previous step
-    {.assume: index < s.sparse.len.}
-    if max(0, s.sparse[index]) == 0:
+    {.assume: idx < s.sparse.len.}
+    if max(0, s.sparse[idx]) == 0:
       let densePtr = addr s.dense
       var denseIdx = max(0, seqLenPtr(densePtr)[])
       let cap = max(1, unsafeSeqCap(densePtr))
@@ -187,35 +193,34 @@ func ensureSlotZeroed*(s: var RawSparseSet, index: int, stride: int) {.requires:
 
         # An OOM would happens way before this integer wraps
         {.assume: newLen >= 1.}
-        growPayload(densePtr, stride, newLen)
+        growPayload(densePtr, byteStride, newLen)
       
       let data = unsafeSeqDataPtr(densePtr)
-      let offset = denseIdx * stride
+      let offset = denseIdx * byteStride
 
       # We assume that for offset to wrap, there would be an OOM way before it
       # Since they directly address memory 
       {.assume: offset >= 0.}
-      zeroMem(rawByteOffset(data, offset), stride)
+      zeroMem(rawByteOffset(data, offset), byteStride)
 
       if denseIdx >= s.denseIds.len:
         seqLenPtr(densePtr)[] = denseIdx + 1
         s.denseIds.setLen(denseIdx+1)
 
-      # `index` and `s.sparse` haven't been modified since the guard above
-      # So it's safe to assume `index` < `s.sparse.len` still hold
-      {.assume: index < s.sparse.len.}
-      s.sparse[index] = denseIdx + 1
+      # The sparse map has not changed since its bounds check above.
+      {.assume: idx < s.sparse.len.}
+      s.sparse[idx] = denseIdx + 1
 
       {.assume: denseIdx < s.denseIds.len and denseIdx >= 0.}
-      s.denseIds[denseIdx] = (uint16(index))
-      s.setActive(uint16(index))
+      s.denseIds[denseIdx] = uint16(idx)
+      s.setActive(uint16(idx))
     else:
-      let denseIdx = s.sparse[index] - 1
+      let denseIdx = s.sparse[idx] - 1
       let data = unsafeSeqDataPtr(addr s.dense)
-      let offset = denseIdx * stride
+      let offset = denseIdx * byteStride
 
       {.assume: offset >= 0.}
-      zeroMem(rawByteOffset(data, offset), stride)
+      zeroMem(rawByteOffset(data, offset), byteStride)
 
 func unsetRaw*(s: var RawSparseSet, index: int, stride: int) {.requires: stride >= 0 and index >= 0 and index < MAX_SIZE.} =
   {.cast(noSideEffect).}:
@@ -237,7 +242,7 @@ func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 
       
     for i in 0 ..< n:
       if i >= s.actives.len or not s.actives[i]:
-        s.ensureSlotZeroed(i, stride)
+        s.ensureSlotZeroed(SparseSetIndex(i), SparseSetStride(stride))
 
 func clearRaw*(s: var RawSparseSet) =
   {.cast(noSideEffect).}:

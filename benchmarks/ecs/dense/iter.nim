@@ -213,10 +213,8 @@ proc iterSparseBase(eCount=ENTITY_COUNT, bSample=SAMPLE, bWarm=WARMUP) =
     ),
     (
       for (sid, r) in w.sparseQuery(query(w, Position and Velocity)):
-        let pid = posc.toSparse[sid]-1
-        let vid = velc.toSparse[sid]-1
-        var x = addr posc.sparse[pid].data.x
-        let dx = addr velc.sparse[vid].data.x
+        var x = addr posc.sparse[sid].data.x
+        let dx = addr velc.sparse[sid].data.x
 
         for i in r:
           x[i] += dx[i]
@@ -239,10 +237,8 @@ proc iterSparseBaseNoDetection(eCount=ENTITY_COUNT, bSample=SAMPLE, bWarm=WARMUP
     ),
     (
       for (sid, r) in w.sparseQuery(query(w, Position and Velocity)):
-        let pid = posc.toSparse[sid]-1
-        let vid = velc.toSparse[sid]-1
-        var x = addr posc.sparse[pid].data.x
-        let dx = addr velc.sparse[vid].data.x
+        var x = addr posc.sparse[sid].data.x
+        let dx = addr velc.sparse[sid].data.x
 
         for i in r:
           x[i] += dx[i]
@@ -271,23 +267,14 @@ proc iterSparseWide(eCount=ENTITY_COUNT, bSample=SAMPLE, bWarm=WARMUP) =
     ),
     (
       for (sid, r) in w.sparseQuery(sig):
-        let pid0 = pos0c.toSparse[sid]-1
-        let pid1 = pos1c.toSparse[sid]-1
-        let pid2 = pos2c.toSparse[sid]-1
-        let pid3 = pos3c.toSparse[sid]-1
-
-        let vid0 = vel0c.toSparse[sid]-1
-        let vid1 = vel1c.toSparse[sid]-1
-        let vid2 = vel2c.toSparse[sid]-1
-        let vid3 = vel3c.toSparse[sid]-1
-        var x0 = addr pos0c.sparse[pid0].data.x
-        let dx0 = addr vel0c.sparse[vid0].data.x
-        var x1 = addr pos1c.sparse[pid1].data.x
-        let dx1 = addr vel1c.sparse[vid1].data.x
-        var x2 = addr pos2c.sparse[pid2].data.x
-        let dx2 = addr vel2c.sparse[vid2].data.x
-        var x3 = addr pos3c.sparse[pid3].data.x
-        let dx3 = addr vel3c.sparse[vid3].data.x
+        var x0 = addr pos0c.sparse[sid].data.x
+        let dx0 = addr vel0c.sparse[sid].data.x
+        var x1 = addr pos1c.sparse[sid].data.x
+        let dx1 = addr vel1c.sparse[sid].data.x
+        var x2 = addr pos2c.sparse[sid].data.x
+        let dx2 = addr vel2c.sparse[sid].data.x
+        var x3 = addr pos3c.sparse[sid].data.x
+        let dx3 = addr vel3c.sparse[sid].data.x
 
         for i in r:
           x0[i] += dx0[i]
@@ -319,23 +306,14 @@ proc iterSparseWideNoDetection(eCount=ENTITY_COUNT, bSample=SAMPLE, bWarm=WARMUP
     ),
     (
       for (sid, r) in w.sparseQuery(sig):
-        let pid0 = pos0c.toSparse[sid]-1
-        let pid1 = pos1c.toSparse[sid]-1
-        let pid2 = pos2c.toSparse[sid]-1
-        let pid3 = pos3c.toSparse[sid]-1
-
-        let vid0 = vel0c.toSparse[sid]-1
-        let vid1 = vel1c.toSparse[sid]-1
-        let vid2 = vel2c.toSparse[sid]-1
-        let vid3 = vel3c.toSparse[sid]-1
-        var x0 = addr pos0c.sparse[pid0].data.x
-        let dx0 = addr vel0c.sparse[vid0].data.x
-        var x1 = addr pos1c.sparse[pid1].data.x
-        let dx1 = addr vel1c.sparse[vid1].data.x
-        var x2 = addr pos2c.sparse[pid2].data.x
-        let dx2 = addr vel2c.sparse[vid2].data.x
-        var x3 = addr pos3c.sparse[pid3].data.x
-        let dx3 = addr vel3c.sparse[vid3].data.x
+        var x0 = addr pos0c.sparse[sid].data.x
+        let dx0 = addr vel0c.sparse[sid].data.x
+        var x1 = addr pos1c.sparse[sid].data.x
+        let dx1 = addr vel1c.sparse[sid].data.x
+        var x2 = addr pos2c.sparse[sid].data.x
+        let dx2 = addr vel2c.sparse[sid].data.x
+        var x3 = addr pos3c.sparse[sid].data.x
+        let dx3 = addr vel3c.sparse[sid].data.x
 
         for i in r:
           x0[i] += dx0[i]
@@ -359,7 +337,7 @@ proc iterSparseFrag(eCount=ENTITY_COUNT, bSample=SAMPLE, bWarm=WARMUP) =
     ),
     (
       for (bid, r) in w.sparseQuery(query(w, A[26])):
-        var x = addr a26.sparse[a26.toSparse[bid]-1].data.f
+        var x = addr a26.sparse[bid].data.f
 
         for i in r:
           x[i] *= 2
