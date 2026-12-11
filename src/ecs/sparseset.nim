@@ -142,16 +142,19 @@ func setLen*[T: HasDefault](s: var CSparseSet[T], n: int)
       s[i] = default(T)
 
 iterator items*[T](s: CSparseSet[T]): T =
-  for id in s.actives:
-    yield s.dense[s.sparse[id.int] - 1]
+  for id, active in s.actives:
+    if active:
+      yield s.dense[s.sparse[id.int] - 1]
 
 iterator mitems*[T](s: var CSparseSet[T]): var T =
-  for id in s.actives:
-    yield s.dense[s.sparse[id.int] - 1]
+  for id, active in s.actives:
+    if active:
+      yield s.dense[s.sparse[id.int] - 1]
 
 iterator pairs*[T](s: CSparseSet[T]): (int, T) =
-  for id in s.actives:
-    yield (id.int, s.dense[s.sparse[id.int] - 1])
+  for id, active in s.actives:
+    if active:
+      yield (id.int, s.dense[s.sparse[id.int] - 1])
 
 func clear*[T: HasDefault](s: var CSparseSet[T]) =
   s.dense.setLen(0)

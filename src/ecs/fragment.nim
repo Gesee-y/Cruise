@@ -780,8 +780,7 @@ iterator items*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](
 
 iterator pairs*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S]): (int, B) =
   ## Iterate over (global index, value) pairs.
-  var j = 0
-  for blk in f.blocks:
+  for j, blk in f.blocks:
     for i in 0..<N:
       yield (i+j*N, blk[i])
 

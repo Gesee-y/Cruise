@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_uint32_cmp")
+setShaderName("bug_uint32_cmp")
 
 proc main(res {.ssbo.}: var seq[int32]) =
   var a: uint32 = 0x80000000'u32
