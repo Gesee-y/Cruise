@@ -32,7 +32,7 @@ proc main(i {.globalIndex.}: int, a {.ssbo.}: seq[int], b {.ssbo.}: seq[int], c 
     c[i] = a[i] + b[i]
 ```
 
-This will generate a `myShader.cbc` file, which contains the bytecode of the program.
+This will generate a `myShader.cbc` binairy file, which contains the bytecode of the program.
 
 To also emit source from the same rewritten IR, add `translateToGLSL33()` and/or
 `translateToOpenCL()` beside `translateToBytecode()`. The plugin writes
@@ -435,8 +435,17 @@ No more need to check semantic correctness, only have to check whether an operat
 This way, I got the whole front-end part of the VM done, plus there are tons of transpiler project for Nim -> shaderLang. So it made thing even easier!
 Being able to use Nim for everything without writing a single line of shader code!
 
+## What is supported in CVM
+
+CVM support almost all the language construct, except pointers and references. The compiler strictly use a value semantics so there is no way to do manual allocation or using references, however it does support complex construct like:
+
+- **Generics and constraints**
+- **Sum types and object variants**
+- **Tuple unpacking**
+
 ## Why use this ?
 
+- Can test your shader on CPU (either by using the CPU VM or by just running the main function of your shader program)
 - Execute shader without compilation time (meaning faster load time).
 - Easy hot-reload (just reread the bytecode) making dev time faster.
 - Can handle your graphic program while the real shader compile in the background
@@ -448,3 +457,9 @@ Being able to use Nim for everything without writing a single line of shader cod
 
 - Slower than a native GPU program.
 - Still ongoing (handling more GPU construct, run on more shader langs, etc etc)
+
+## Future direction
+
+- More bug fixes
+- Allows the CPU VM to act as a scripting language
+- Add a standard library for CVM

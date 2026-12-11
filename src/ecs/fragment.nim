@@ -231,9 +231,9 @@ func getBlockRaw(s: var RawSparseSet, blockId, stride, offset: int): pointer {.i
     requires: blockId >= 0 and stride >= 0 and offset >= 0.} =
   {.cast(noSideEffect).}:
     assert blockId < s.sparse.len, "Sparse block index is out of bounds"
-    let sparseMap = cast[ptr UncheckedArray[int]](unsafeSeqDataPtr(addr s.sparse))
-    let denseIdx = max(0, sparseMap[blockId] - 1)
-    assert sparseMap[blockId] > 0, "Sparse block is not allocated"
+    {.assume: blockId < s.sparse.len.}
+    let denseIdx = max(0, s.sparse[blockId] - 1)
+    assert s.sparse[blockId] > 0, "Sparse block is not allocated"
     let byteOffset = denseIdx * stride + offset
     {.assume: byteOffset >= 0.}
     return rawAddress(unsafeSeqDataPtr(addr s.dense), byteOffset)
