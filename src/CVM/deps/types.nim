@@ -224,6 +224,11 @@ proc getTypeName(ty: NifCursor): string =
       result = "float" & $(n.firstChild.intValue)
     else:
       result = "float"
+  of UT:
+    if n.firstChild.kind == IntLit:
+      result = "uint" & $(n.firstChild.intValue)
+    else:
+      result = "uint"
   of BoolT:
     result = "bool"
   of RefT:
