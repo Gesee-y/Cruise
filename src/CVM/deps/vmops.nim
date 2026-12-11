@@ -215,3 +215,5 @@ type
     vocMulf64 = 176 ## dst[lane] *= src[lane] (float64)
     vocDivf16 = 177 ## dst[lane] /= src[lane] (float16)
     vocDivf64 = 178 ## dst[lane] /= src[lane] (float64)
+    vocLtu    = 179 ## dst = (dst < src), unsigned integer
+    vocLeu    = 180 ## dst = (dst <= src), unsigned integer

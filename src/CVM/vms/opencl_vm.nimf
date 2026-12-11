@@ -619,6 +619,24 @@ __kernel void runVM(
                 break;
             }
 
+            case 179: { // vocLtu
+                dst += registerBase;
+                src += registerBase;
+                ulong a = readMemUInt(mem, dst, size);
+                ulong b = readMemUInt(mem, src, size);
+                mem[dst] = (a < b) ? 1 : 0;
+                break;
+            }
+
+            case 180: { // vocLeu
+                dst += registerBase;
+                src += registerBase;
+                ulong a = readMemUInt(mem, dst, size);
+                ulong b = readMemUInt(mem, src, size);
+                mem[dst] = (a <= b) ? 1 : 0;
+                break;
+            }
+
             case 30: { // vocEqf
                 dst += registerBase;
                 src += registerBase;

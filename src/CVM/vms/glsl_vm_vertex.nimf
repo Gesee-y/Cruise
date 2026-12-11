@@ -408,6 +408,8 @@ void main() {
         case 27u: { dst += $registerBase; d = int(dst >> 2); src += $registerBase; s = int(src >> 2); cvmMem[d] = uint(cvmMem[d] != cvmMem[s]); break; }
         case 28u: { dst += $registerBase; d = int(dst >> 2); src += $registerBase; s = int(src >> 2); cvmMem[d] = uint(int(cvmMem[d]) < int(cvmMem[s])); break; }
         case 29u: { dst += $registerBase; d = int(dst >> 2); src += $registerBase; s = int(src >> 2); cvmMem[d] = uint(int(cvmMem[d]) <= int(cvmMem[s])); break; }
+        case 179u: { dst += $registerBase; src += $registerBase; writeScalar(dst, uint(readScalarUnsigned(dst, size) < readScalarUnsigned(src, size)), 1u); break; }
+        case 180u: { dst += $registerBase; src += $registerBase; writeScalar(dst, uint(readScalarUnsigned(dst, size) <= readScalarUnsigned(src, size)), 1u); break; }
         case 30u: { dst += $registerBase; d = int(dst >> 2); src += $registerBase; s = int(src >> 2); cvmMem[d] = uint(readFloat(dst) == readFloat(src)); break; }
         case 31u: { dst += $registerBase; d = int(dst >> 2); src += $registerBase; s = int(src >> 2); cvmMem[d] = uint(readFloat(dst) != readFloat(src)); break; }
         case 32u: { dst += $registerBase; d = int(dst >> 2); src += $registerBase; s = int(src >> 2); cvmMem[d] = uint(readFloat(dst) < readFloat(src)); break; }

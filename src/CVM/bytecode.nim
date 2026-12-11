@@ -246,7 +246,7 @@ proc analyzeBytecode*(code: openArray[uint32]): BytecodeProfile =
     of vocLoadUni, vocLoadVertexInput, vocLoadFragmentInput,
        vocStoreVertexOutput, vocStoreVertexVarying, vocStoreFragmentOutput,
        vocLoad, vocStore, vocMov, vocAnd, vocOr, vocNot, vocXor,
-       vocNegi, vocNegf, vocEqi, vocNeqi, vocLti, vocLei,
+       vocNegi, vocNegf, vocEqi, vocNeqi, vocLti, vocLei, vocLtu, vocLeu,
        vocEqf, vocNeqf, vocLtf, vocLef, vocMaddf, vocMaddi, vocAddCi,
        vocSubCi, vocMulCi, vocAddCf, vocSubCf, vocMulCf:
       dstWidth = max(4, size)

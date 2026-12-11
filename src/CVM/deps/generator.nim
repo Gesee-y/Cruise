@@ -76,7 +76,13 @@ proc elementInfo(cache: TypeCache, tyName: string): tuple[isFloat: bool, elemByt
 # Translate a string op to a vm opcode
 # Mostly just arithmethics for infix
 # Pretty straight forward
-proc opcodeFor(op: string, isFloat: bool, elemBytes: int = 4): VMOpCode =
+proc isUnsignedIntType(cache: TypeCache, tyName: string): bool =
+  let norm = cache.equivalences.getOrDefault(tyName, tyName)
+  let shortName = tyName.split(".")[^1]
+  let shortNorm = norm.split(".")[^1]
+  shortName.startsWith("uint") or shortNorm.startsWith("uint")
+
+proc opcodeFor(op: string, isFloat, isUnsigned: bool, elemBytes: int = 4): VMOpCode =
   case op
   of "+":
     if isFloat:
@@ -148,9 +154,11 @@ proc opcodeFor(op: string, isFloat: bool, elemBytes: int = 4): VMOpCode =
   # For `a > b` it just generate `b < a`
   of "<":
     if isFloat: return vocLtf 
+    elif isUnsigned: return vocLtu
     else: return vocLti
   of "<=":
     if isFloat: return vocLef 
+    elif isUnsigned: return vocLeu
     else: return vocLei
 
   # This path is almost impossible the get to, since the check is done before entering the function so.
@@ -158,7 +166,7 @@ proc opcodeFor(op: string, isFloat: bool, elemBytes: int = 4): VMOpCode =
 
 proc emitBinaryOp(ctx: var CodeGenCtx, op: string, dst, src: int, tyName: string, lanesOverride: int = -1) =
   let info = ctx.cache.elementInfo(tyName)
-  let code = opcodeFor(op, info.isFloat, info.elemBytes)
+  let code = opcodeFor(op, info.isFloat, ctx.cache.isUnsignedIntType(tyName), info.elemBytes)
   let instSize =
     if isLaneTypedOp(op):
       if lanesOverride > 0: lanesOverride else: info.lanes

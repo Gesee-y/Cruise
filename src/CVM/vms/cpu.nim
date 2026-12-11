@@ -654,6 +654,20 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       let b = vm.readMemInt(int(src), size)
       vm.writeMemInt(int(dst), 1, if a <= b: 1 else: 0)
 
+    of vocLtu:
+      dst = uint8(int(dst) + vm.registerBase)
+      src = uint8(int(src) + vm.registerBase)
+      let a = vm.readMemUInt(int(dst), size)
+      let b = vm.readMemUInt(int(src), size)
+      vm.writeMemInt(int(dst), 1, if a < b: 1 else: 0)
+
+    of vocLeu:
+      dst = uint8(int(dst) + vm.registerBase)
+      src = uint8(int(src) + vm.registerBase)
+      let a = vm.readMemUInt(int(dst), size)
+      let b = vm.readMemUInt(int(src), size)
+      vm.writeMemInt(int(dst), 1, if a <= b: 1 else: 0)
+
     of vocEqf:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
