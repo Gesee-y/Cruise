@@ -403,6 +403,7 @@ proc removeComponent*(world: var ECSWorld, s: SparseHandle,
     check(cid >= 0 and cid < MAX_COMPONENTS,
       "removeComponent: component ID=" & $cid & " is out of range.")
     targetArch = world.archGraph.removeComponent(targetArch, cid)
+    
   world.migrateEntity(s, targetArch)
   if targetArch != currentArch:
     var ev = world.events

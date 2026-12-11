@@ -243,6 +243,28 @@ proc runSparseBenchmarks() =
   showDetailed(suite.benchmarks[^1])
 
   suite.add benchmarkWithSetup(
+    "migrate_sparse_entity",
+    SAMPLES,
+    WARMUP,
+    (
+      var w = setupWorld()
+      var archBase = w.archGraph.findArchetype([Pos, Vel])
+      var archDest = w.archGraph.findArchetype([Pos, Vel, Acc])
+      var ents = w.createSparseEntities(ENTITY_COUNT, (Position(), Velocity()))
+      
+      for e in ents:
+        migrateEntity(w, e, archDest)
+      for e in ents:
+        migrateEntity(w, e, archBase)
+    ),
+    (
+      for e in ents:
+        migrateEntity(w, e, archDest)
+    )
+  )
+  showDetailed(suite.benchmarks[^1])
+
+  suite.add benchmarkWithSetup(
     "iteration",
     SAMPLES,
     WARMUP,

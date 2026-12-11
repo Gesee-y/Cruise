@@ -435,6 +435,18 @@ No more need to check semantic correctness, only have to check whether an operat
 This way, I got the whole front-end part of the VM done, plus there are tons of transpiler project for Nim -> shaderLang. So it made thing even easier!
 Being able to use Nim for everything without writing a single line of shader code!
 
+## How it works ?
+
+CVM's compiler pipeline can be seen like this:
+
+- Nimony gives the module NIF format after semantic checking
+- CVM start by getting types and procs informations
+- Transform the NIF into **CIR** which is CVM internal IR
+- If there is no error apply a **semantic pass** to the IR that check correctness and lower some expression
+- If there is no error apply a **rewrite pass**, which optimize your code by fusing some expression 
+- **Transpilation pass** if there is a request for this
+- **Generation pass** where we generate the bytecode
+
 ## What is supported in CVM
 
 CVM support almost all the language construct, except pointers and references. The compiler strictly use a value semantics so there is no way to do manual allocation or using references, however it does support complex construct like:
@@ -442,6 +454,9 @@ CVM support almost all the language construct, except pointers and references. T
 - **Generics and constraints**
 - **Sum types and object variants**
 - **Tuple unpacking**
+- **Template and macros**
+
+It also natively supports Nimony semantics like borrow checking, staticContrats, usage tracking, initialization, etc etc.
 
 ## Why use this ?
 
