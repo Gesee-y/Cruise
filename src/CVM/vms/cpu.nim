@@ -295,6 +295,41 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       dst = uint8(int(dst) + vm.registerBase); src = uint8(int(src) + vm.registerBase)
       vm.writeMemFloat(int(dst), 4, float64(vm.memory[int(src)]))
 
+    of vocConvInt, vocConvIntToFloat, vocConvUIntToFloat,
+       vocConvFloatToInt, vocConvFloatToUInt, vocConvFloat,
+       vocConvIntToBool, vocConvUIntToBool, vocConvFloatToBool:
+      dst = uint8(int(dst) + vm.registerBase)
+      src = uint8(int(src) + vm.registerBase)
+      let sourceSize = conversionSourceSize(size)
+      let targetSize = conversionTargetSize(size)
+      case op
+      of vocConvInt:
+        vm.writeMemInt(int(dst), targetSize,
+                       vm.readMemInt(int(src), sourceSize))
+      of vocConvIntToFloat:
+        vm.writeMemFloat(int(dst), targetSize,
+                         float64(vm.readMemInt(int(src), sourceSize)))
+      of vocConvUIntToFloat:
+        vm.writeMemFloat(int(dst), targetSize,
+                         float64(vm.readMemUInt(int(src), sourceSize)))
+      of vocConvFloatToInt:
+        vm.writeMemInt(int(dst), targetSize,
+                       int64(vm.readMemFloat(int(src), sourceSize)))
+      of vocConvFloatToUInt:
+        vm.writeMemUInt(int(dst), targetSize,
+                        uint64(vm.readMemFloat(int(src), sourceSize)))
+      of vocConvFloat:
+        vm.writeMemFloat(int(dst), targetSize,
+                         vm.readMemFloat(int(src), sourceSize))
+      of vocConvIntToBool:
+        vm.memory[int(dst)] = uint8(ord(vm.readMemInt(int(src), sourceSize) != 0))
+      of vocConvUIntToBool:
+        vm.memory[int(dst)] = uint8(ord(vm.readMemUInt(int(src), sourceSize) != 0'u64))
+      of vocConvFloatToBool:
+        vm.memory[int(dst)] = uint8(ord(vm.readMemFloat(int(src), sourceSize) != 0.0))
+      else:
+        discard
+
     of vocMov:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)

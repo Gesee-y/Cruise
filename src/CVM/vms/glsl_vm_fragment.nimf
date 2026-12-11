@@ -4,6 +4,9 @@
 #  let registerBase = if bfCalls in features: "registerBase" else: "0u"
 #  result = ""
 #  result.add("#version 330 core\n")
+#if bfFloat64 in features:
+#  result.add("#extension GL_ARB_gpu_shader_fp64 : require\n")
+#end if
 
 in vec4 varyingBlock[8];
 layout(location = 0) out vec4 cvmFragmentColor;
@@ -82,6 +85,49 @@ void writeScalar(uint byteAddress, uint value, uint byteSize) {
         writeMemoryByte(byteAddress + offset, value >> (offset * 8u));
     }
 }
+
+void writeScalarSigned(uint byteAddress, int value, uint byteSize) {
+    uint bits = uint(value);
+    for (uint offset = 0u; offset < byteSize; ++offset) {
+        uint byteValue = offset < 4u ? (bits >> (offset * 8u)) & 255u : (value < 0 ? 255u : 0u);
+        writeMemoryByte(byteAddress + offset, byteValue);
+    }
+}
+
+#if bfFloat64 in features:
+double readFloat64Scalar(uint byteAddress) {
+    return packDouble2x32(uvec2(readScalarUnsigned(byteAddress, 4u),
+                                readScalarUnsigned(byteAddress + 4u, 4u)));
+}
+
+void writeFloat64Scalar(uint byteAddress, double value) {
+    uvec2 bits = unpackDouble2x32(value);
+    writeScalar(byteAddress, bits.x, 4u);
+    writeScalar(byteAddress + 4u, bits.y, 4u);
+}
+
+double readInteger64AsDouble(uint byteAddress, bool isSigned) {
+    uint low = readScalarUnsigned(byteAddress, 4u);
+    uint high = readScalarUnsigned(byteAddress + 4u, 4u);
+    double value = double(high) * 4294967296.0lf + double(low);
+    if (isSigned && (high & 0x80000000u) != 0u) {
+        value -= 18446744073709551616.0lf;
+    }
+    return value;
+}
+
+void writeInteger64FromDouble(uint byteAddress, double value) {
+    double magnitude = abs(trunc(value));
+    uint high = uint(magnitude / 4294967296.0lf);
+    uint low = uint(magnitude - double(high) * 4294967296.0lf);
+    if (value < 0.0lf) {
+        low = ~low + 1u;
+        high = ~high + (low == 0u ? 1u : 0u);
+    }
+    writeScalar(byteAddress, low, 4u);
+    writeScalar(byteAddress + 4u, high, 4u);
+}
+#end if
 
 float halfToFloat32(uint h) {
     uint sign = (h & 0x8000u) << 16;
@@ -332,6 +378,102 @@ void main() {
         case 150u: { dst += $registerBase; src += $registerBase; writeScalar(dst, readScalarUnsigned(src, 1u), 4u); break; } // bool -> i32
         case 151u: { dst += $registerBase; src += $registerBase; writeScalar(dst, readScalarUnsigned(src, 1u), 4u); break; } // bool -> u32
         case 152u: { dst += $registerBase; src += $registerBase; writeFloat(dst, float(readScalarUnsigned(src, 1u))); break; } // bool -> f32
+
+        case 181u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u, ts = size & 15u;
+            if (ts > ss && ss < 8u) writeScalarSigned(dst, readScalarSigned(src, ss), ts);
+            else if (ss == 8u && ts == 8u) {
+                for (uint i = 0u; i < 8u; ++i) writeMemoryByte(dst + i, readMemoryByte(src + i));
+            } else writeScalar(dst, readScalarUnsigned(src, min(ss, ts)), ts);
+            break;
+        }
+        case 182u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u, ts = size & 15u;
+#if bfFloat64 in features:
+            double value = ss == 8u ? readInteger64AsDouble(src, true) : double(readScalarSigned(src, ss));
+            if (ts == 8u) writeFloat64Scalar(dst, value); else writeFloat(dst, float(value));
+#else:
+            writeFloat(dst, float(readScalarSigned(src, ss)));
+#end if
+            break;
+        }
+        case 183u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u, ts = size & 15u;
+#if bfFloat64 in features:
+            double value = ss == 8u ? readInteger64AsDouble(src, false) : double(readScalarUnsigned(src, ss));
+            if (ts == 8u) writeFloat64Scalar(dst, value); else writeFloat(dst, float(value));
+#else:
+            writeFloat(dst, float(readScalarUnsigned(src, ss)));
+#end if
+            break;
+        }
+        case 184u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u, ts = size & 15u;
+#if bfFloat64 in features:
+            double value = ss == 8u ? readFloat64Scalar(src) : double(readFloat(src));
+            if (ts == 8u) writeInteger64FromDouble(dst, value);
+            else writeScalar(dst, uint(int(value)), ts);
+#else:
+            writeScalar(dst, uint(int(readFloat(src))), ts);
+#end if
+            break;
+        }
+        case 185u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u, ts = size & 15u;
+#if bfFloat64 in features:
+            double value = ss == 8u ? readFloat64Scalar(src) : double(readFloat(src));
+            if (ts == 8u) writeInteger64FromDouble(dst, value);
+            else writeScalar(dst, uint(value), ts);
+#else:
+            writeScalar(dst, uint(readFloat(src)), ts);
+#end if
+            break;
+        }
+        case 186u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u, ts = size & 15u;
+#if bfFloat64 in features:
+            double value = ss == 8u ? readFloat64Scalar(src) : double(readFloat(src));
+            if (ts == 8u) writeFloat64Scalar(dst, value); else writeFloat(dst, float(value));
+#else:
+            writeFloat(dst, readFloat(src));
+#end if
+            break;
+        }
+        case 187u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u;
+            bool nonzero = ss == 8u
+                ? (readScalarUnsigned(src, 4u) != 0u || readScalarUnsigned(src + 4u, 4u) != 0u)
+                : readScalarUnsigned(src, ss) != 0u;
+            writeScalar(dst, uint(nonzero), 1u);
+            break;
+        }
+        case 188u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u;
+            bool nonzero = ss == 8u
+                ? (readScalarUnsigned(src, 4u) != 0u || readScalarUnsigned(src + 4u, 4u) != 0u)
+                : readScalarUnsigned(src, ss) != 0u;
+            writeScalar(dst, uint(nonzero), 1u);
+            break;
+        }
+        case 189u: {
+            dst += $registerBase; src += $registerBase;
+            uint ss = (size >> 4u) & 15u;
+#if bfFloat64 in features:
+            bool nonzero = ss == 8u ? readFloat64Scalar(src) != 0.0lf : readFloat(src) != 0.0;
+#else:
+            bool nonzero = readFloat(src) != 0.0;
+#end if
+            writeScalar(dst, uint(nonzero), 1u);
+            break;
+        }
 
         case 17u: { dst += $registerBase; d = int(dst >> 2); src += $registerBase; s = int(src >> 2); copyWords(dst, src, size); break; }
 #if bfCalls in features:

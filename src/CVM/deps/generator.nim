@@ -196,38 +196,50 @@ proc prefixOpcodeFor(op: string, isFloat: bool): VMOpCode =
   else: assert false, "Failed to get prefix opcode for `" & op & "`."
 
 # Get us the conversion selector for a cnkConv when used on a runtime value
+proc conversionTypeName(cache: TypeCache, typeName: string): string =
+  let canonicalName = cache.equivalences.getOrDefault(typeName, typeName)
+  canonicalName.split(".")[0]
+
 proc conversionType(cache: TypeCache, typeName: string): VMConvType =
-  let name = cache.equivalences.getOrDefault(typeName, typeName).split(".")[0]
-  case name
-  of "int32": vctInt32
-  of "uint32": vctUInt32
-  of "float", "float32": vctFloat32
-  of "bool": vctBool
-  else: assert false, "Only i32, u32, f32 and bool conversions are supported: " & typeName
+  let name = conversionTypeName(cache, typeName)
+  if name == "bool":
+    return vctBool
+  if name == "float" or name.startsWith("float"):
+    return vctFloat
+  if name == "char" or name == "uint" or name.startsWith("uint"):
+    return vctUnsignedInt
+  if name == "int" or name.startsWith("int"):
+    return vctSignedInt
+  assert false, "Unsupported conversion type: " & typeName
+
+proc conversionSize(cache: TypeCache, typeName: string): int =
+  let canonicalName = conversionTypeName(cache, typeName)
+  result = max(1, cache.getType(canonicalName).size)
+  assert result == 1 or result == 2 or result == 4 or result == 8,
+    "Unsupported conversion width " & $result & " for " & typeName
 
 proc conversionOpcode(sourceType, targetType: VMConvType): VMOpCode =
   case sourceType
-  of vctInt32:
+  of vctSignedInt:
     case targetType
-    of vctUInt32: vocConvInt32ToUInt32
-    of vctFloat32: vocConvInt32ToFloat32
-    of vctBool: vocConvInt32ToBool
-    else: assert false, "Unsupported i32 conversion"
-  of vctUInt32:
+    of vctSignedInt, vctUnsignedInt: vocConvInt
+    of vctFloat: vocConvIntToFloat
+    of vctBool: vocConvIntToBool
+  of vctUnsignedInt:
     case targetType
-    of vctInt32: vocConvUInt32ToInt32
-    of vctFloat32: vocConvUInt32ToFloat32
-    of vctBool: vocConvUInt32ToBool
-    else: assert false, "Unsupported u32 conversion"
-  of vctFloat32:
-    if targetType == vctBool: vocConvFloat32ToBool
-    else: assert false, "Float-to-integer conversion is unsupported"
+    of vctFloat: vocConvUIntToFloat
+    of vctBool: vocConvUIntToBool
+    else: assert false, "Unsigned integer width changes use move instructions"
+  of vctFloat:
+    case targetType
+    of vctSignedInt: vocConvFloatToInt
+    of vctUnsignedInt: vocConvFloatToUInt
+    of vctFloat: vocConvFloat
+    of vctBool: vocConvFloatToBool
   of vctBool:
     case targetType
-    of vctInt32: vocConvBoolToInt32
-    of vctUInt32: vocConvBoolToUInt32
-    of vctFloat32: vocConvBoolToFloat32
-    else: assert false, "Unsupported bool conversion"
+    of vctFloat: vocConvUIntToFloat
+    else: assert false, "Boolean to integer width changes use move instructions"
 
 # Generate one intruction of any kind
 # The layout is [size - 1 byte] [op - 1 byte] [reg1 - one byte] [reg2 - one byte] 
@@ -260,6 +272,8 @@ proc immediateBits(node: CIRNode, isFloat: bool, size: int): uint64 =
     # Integers needs a conversion to float first because they aren't represented in the same way as float
     of cnkIntLit: value = float64(literal.intVal)
     of cnkUintLit: value = float64(literal.uintVal)
+    of cnkBoolLit: value = if literal.boolVal: 1.0 else: 0.0
+    of cnkCharLit: value = float64(ord(literal.charVal))
     of cnkFloatLit: value = literal.floatVal
     else: assert false, "Expected numeric immediate literal"
     if size <= 4:
@@ -269,6 +283,8 @@ proc immediateBits(node: CIRNode, isFloat: bool, size: int): uint64 =
   case literal.kind
   of cnkIntLit: cast[uint64](int64(literal.intVal))
   of cnkUintLit: uint64(literal.uintVal)
+  of cnkBoolLit: uint64(ord(literal.boolVal))
+  of cnkCharLit: uint64(ord(literal.charVal))
   else: assert false, "Expected integer immediate literal"
 
 # Emit instructions for an immediate value
@@ -277,6 +293,12 @@ proc emitImmediate(ctx: var CodeGenCtx, op: VMOpCode, dst: CMemLoc,
                    value: uint64, size: int) =
   ctx.emitInst(op, dst, 0, size)
   ctx.emitWord(uint32(value and 0xFFFF_FFFF'u64))
+
+proc emitImmediate64(ctx: var CodeGenCtx, dst: CMemLoc, value: uint64) =
+  ctx.emitInst(vocMovCi, dst, 0, 4)
+  ctx.emitWord(uint32(value and 0xFFFF_FFFF'u64))
+  ctx.emitInst(vocMovCi, dst + 4, 0, 4)
+  ctx.emitWord(uint32(value shr 32))
 
 # If an allocation is a temporary one, it should get freed
 proc freeIfTemp(ctx: var CodeGenCtx, alloc: CAllocation) {.inline.} =
@@ -1031,20 +1053,71 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     return
 
   of cnkConv:
-    let targetTypeName = ctx.cache.equivalences.getOrDefault(
-      c.args[0].name.split(".")[0], c.args[0].name.split(".")[0])
-    let sourceTypeName = ctx.cache.inferType(c.args[1])
+    let targetTypeName = conversionTypeName(ctx.cache, c.args[0].name)
+    let sourceTypeName = conversionTypeName(ctx.cache, ctx.cache.inferType(c.args[1]))
     let targetType = conversionType(ctx.cache, targetTypeName)
     let sourceType = conversionType(ctx.cache, sourceTypeName)
-    let targetSize = if targetType == vctBool: 1 else: 4
+    let targetSize = conversionSize(ctx.cache, targetTypeName)
+    let sourceSize = conversionSize(ctx.cache, sourceTypeName)
+    let moveOnlyIntegerConversion =
+      sourceType in {vctUnsignedInt, vctBool} and
+      targetType in {vctSignedInt, vctUnsignedInt}
 
-    if sourceType == targetType:
+    let sourceIsIntegerLiteral =
+      c.args[1].kind in {cnkIntLit, cnkUintLit, cnkBoolLit, cnkCharLit}
+    let sourceIsFloatLiteral =
+      targetType == vctFloat and c.args[1].kind == cnkFloatLit
+    if sourceIsIntegerLiteral or sourceIsFloatLiteral:
+      result = if target.size >= targetSize: target
+               else: ctx.code.allocator.alloc(targetSize)
+      if targetType == vctBool:
+        var nonzero = false
+        let literal = c.args[1]
+        case literal.kind
+        of cnkIntLit: nonzero = literal.intVal != 0
+        of cnkUintLit: nonzero = literal.uintVal != 0
+        of cnkBoolLit: nonzero = literal.boolVal
+        of cnkCharLit: nonzero = ord(literal.charVal) != 0
+        else: discard
+        ctx.emitImmediate(vocMovCi, result.pos, uint64(ord(nonzero)), targetSize)
+      elif targetType == vctFloat:
+        let bits = immediateBits(c.args[1], true, targetSize)
+        if targetSize == 8:
+          ctx.emitImmediate64(result.pos, bits)
+        else:
+          ctx.emitImmediate(vocMovCf, result.pos, bits, targetSize)
+      else:
+        let bits = immediateBits(c.args[1], false, targetSize)
+        if targetSize == 8:
+          ctx.emitImmediate64(result.pos, bits)
+        else:
+          ctx.emitImmediate(vocMovCi, result.pos, bits, targetSize)
+      return
+
+    if sourceSize == targetSize and
+        (sourceType == targetType or moveOnlyIntegerConversion):
       return ctx.genExpr(c.args[1], target = target)
 
     let source = ctx.genExpr(c.args[1])
     result = if target.size >= targetSize: target
              else: ctx.code.allocator.alloc(targetSize)
-    ctx.emitInst(conversionOpcode(sourceType, targetType), result.pos, source.pos, result.size)
+
+    if moveOnlyIntegerConversion:
+      if targetSize > sourceSize:
+        if result.pos == source.pos:
+          ctx.emitInst(vocMovCi, result.pos + sourceSize, 0,
+                       targetSize - sourceSize)
+          ctx.emitWord(0'u32)
+        else:
+          ctx.emitInst(vocMovCi, result.pos, 0, targetSize)
+          ctx.emitWord(0'u32)
+          ctx.emitInst(vocMov, result.pos, source.pos, sourceSize)
+      elif result.pos != source.pos:
+        ctx.emitInst(vocMov, result.pos, source.pos, targetSize)
+    else:
+      ctx.emitInst(conversionOpcode(sourceType, targetType), result.pos,
+                   source.pos, packConversionSize(sourceSize, targetSize))
+
     if source.isTemp and source.pos != result.pos:
       ctx.freeIfTemp(source)
     return

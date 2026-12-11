@@ -24,9 +24,9 @@ proc registerUnaryOp(c: var TypeCache, op: string, argTy, retTy: string) =
 
 # This register every builtin types/functions in the cache to make it accepted during semantic check 
 proc registerBuiltins*(c: var TypeCache) =
-  const numericTypes = ["int8", "int16", "int32", "int64", "float", "float32", "float64", "uint", "uint32"]
-  const allTypes = ["int8", "int16", "int32", "int64", "float", "float32", "float64", "uint", "uint32", "bool"]
-  const bitwiseTypes = ["int8", "int16", "int32", "int64", "uint", "uint32"]
+  const numericTypes = ["int8", "int16", "int32", "int64", "float", "float32", "float64", "uint8", "uint16", "uint32", "uint64"]
+  const allTypes = ["int8", "int16", "int32", "int64", "float", "float32", "float64", "uint8", "uint16", "uint32", "uint64", "bool"]
+  const bitwiseTypes = ["int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"]
   const matrixType = ["mat2f", "mat2i", "mat3f", "mat3i", "mat4f", "mat4i"]
   const vectorType = ["vec2f", "vec2i", "vec3f", "vec3i", "vec4f", "vec4i"]
   const floatVectorTypes = ["vec2f", "vec3f", "vec4f"]

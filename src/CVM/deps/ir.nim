@@ -610,7 +610,6 @@ proc toIR(n: NifCursor): CIRNode =
       result.add(toIR(it))
     of NotX, NegX:
       var it = firstChild(c)
-      var ty {.used.} = it.getTypeName
       result = newCIRNode(c.info, cnkPrefix)
       result.add(newCIRSym(c.info, toPrefixOp(c)))
       skip it
@@ -645,10 +644,18 @@ proc toIR(n: NifCursor): CIRNode =
         result.add(newCIRSym(it.info, "int64"))
       of "i32":
         result.add(newCIRSym(it.info, "int32"))
+      of "i16":
+        result.add(newCIRSym(it.info, "int16"))
+      of "i8":
+        result.add(newCIRSym(it.info, "int8"))
       of "u64":
         result.add(newCIRSym(it.info, "uint64"))
       of "u32":
         result.add(newCIRSym(it.info, "uint32"))
+      of "u16":
+        result.add(newCIRSym(it.info, "uint16"))
+      of "u8":
+        result.add(newCIRSym(it.info, "uint8"))
       else:
         reportIRError c.info, "Unknow IR suffix `" & it.stringValue & "`"
         result.add(newCIRSym(it.info, "float32"))

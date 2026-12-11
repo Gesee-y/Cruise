@@ -4,9 +4,9 @@
 
 type
   VMConvType* = enum
-    vctInt32
-    vctUInt32
-    vctFloat32
+    vctSignedInt
+    vctUnsignedInt
+    vctFloat
     vctBool
 
   # All operations the virtual machine can execute.
@@ -217,3 +217,21 @@ type
     vocDivf64 = 178 ## dst[lane] /= src[lane] (float64)
     vocLtu    = 179 ## dst = (dst < src), unsigned integer
     vocLeu    = 180 ## dst = (dst <= src), unsigned integer
+    vocConvInt = 181 ## signed integer width conversion; size packs source/target byte widths
+    vocConvIntToFloat = 182 ## signed integer to float; size packs source/target byte widths
+    vocConvUIntToFloat = 183 ## unsigned integer to float; size packs source/target byte widths
+    vocConvFloatToInt = 184 ## float to signed integer; size packs source/target byte widths
+    vocConvFloatToUInt = 185 ## float to unsigned integer; size packs source/target byte widths
+    vocConvFloat = 186 ## float width conversion; size packs source/target byte widths
+    vocConvIntToBool = 187 ## signed integer to bool; size packs source/target byte widths
+    vocConvUIntToBool = 188 ## unsigned integer to bool; size packs source/target byte widths
+    vocConvFloatToBool = 189 ## float to bool; size packs source/target byte widths
+
+func packConversionSize*(sourceSize, targetSize: int): int {.inline.} =
+  (sourceSize shl 4) or targetSize
+
+func conversionSourceSize*(size: int): int {.inline.} =
+  (size shr 4) and 0xF
+
+func conversionTargetSize*(size: int): int {.inline.} =
+  size and 0xF

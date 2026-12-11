@@ -4,6 +4,9 @@
 #  let registerBase = if bfCalls in features: "registerBase" else: "0"
 #  result = ""
 #  result.add("#if defined(cl_khr_fp64)\n#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n#elif defined(cl_amd_fp64)\n#pragma OPENCL EXTENSION cl_amd_fp64 : enable\n#endif\n\n#if defined(cl_khr_fp64) || defined(cl_amd_fp64)\ntypedef double vm_float_t;\n#else\ntypedef float vm_float_t;\n#endif\n\n#define SIZE_POS   24\n#define OPCODE_POS 16\n#define REGA_POS   8\n#define MAX_STACK  16\n\n")
+#if bfFloat64 in features:
+#  result.add("#if !defined(cl_khr_fp64) && !defined(cl_amd_fp64)\n#error CVM float64 conversions require OpenCL fp64 support\n#endif\n")
+#end if
 inline void decodeWord(uint word, int *op, int *dst, int *src, int *size) {
     *op   = (int)((word >> OPCODE_POS) & 0xFF);
     *size = (int)((word >> SIZE_POS) & 0xFF);
@@ -358,6 +361,16 @@ __kernel void runVM(
             case 150: { dst += registerBase; src += registerBase; writeMemInt(mem, dst, 4, (long)mem[src]); break; } // bool -> i32
             case 151: { dst += registerBase; src += registerBase; writeMemUInt(mem, dst, 4, (ulong)mem[src]); break; } // bool -> u32
             case 152: { dst += registerBase; src += registerBase; writeMemFloat(mem, dst, 4, (vm_float_t)mem[src]); break; } // bool -> f32
+
+            case 181: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15, ts = size & 15; writeMemInt(mem, dst, ts, readMemInt(mem, src, ss)); break; }
+            case 182: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15, ts = size & 15; writeMemFloat(mem, dst, ts, (vm_float_t)readMemInt(mem, src, ss)); break; }
+            case 183: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15, ts = size & 15; writeMemFloat(mem, dst, ts, (vm_float_t)readMemUInt(mem, src, ss)); break; }
+            case 184: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15, ts = size & 15; writeMemInt(mem, dst, ts, (long)readMemFloat(mem, src, ss)); break; }
+            case 185: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15, ts = size & 15; writeMemUInt(mem, dst, ts, (ulong)readMemFloat(mem, src, ss)); break; }
+            case 186: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15, ts = size & 15; writeMemFloat(mem, dst, ts, readMemFloat(mem, src, ss)); break; }
+            case 187: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15; writeMemUInt(mem, dst, 1, (ulong)(readMemInt(mem, src, ss) != 0)); break; }
+            case 188: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15; writeMemUInt(mem, dst, 1, (ulong)(readMemUInt(mem, src, ss) != 0)); break; }
+            case 189: { dst += registerBase; src += registerBase; int ss = (size >> 4) & 15; writeMemUInt(mem, dst, 1, (ulong)(readMemFloat(mem, src, ss) != (vm_float_t)0)); break; }
 
             case 11: { // vocAnd
                 dst += registerBase;

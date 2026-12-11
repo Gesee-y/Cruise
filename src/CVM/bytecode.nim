@@ -17,6 +17,7 @@ type
     bfReg64
     bfReg128
     bfReg256
+    bfFloat64
 
   BytecodeProfile* = object
     features*: set[BytecodeFeature]
@@ -228,6 +229,16 @@ proc analyzeBytecode*(code: openArray[uint32]): BytecodeProfile =
     of vocConvInt32ToBool, vocConvUInt32ToBool, vocConvFloat32ToBool:
       dstWidth = 1
       srcWidth = 4
+    of vocConvInt, vocConvIntToFloat, vocConvUIntToFloat,
+       vocConvFloatToInt, vocConvFloatToUInt, vocConvFloat,
+       vocConvIntToBool, vocConvUIntToBool, vocConvFloatToBool:
+      srcWidth = conversionSourceSize(size)
+      dstWidth = conversionTargetSize(size)
+      if opcode in {vocConvIntToFloat, vocConvUIntToFloat,
+                    vocConvFloatToInt, vocConvFloatToUInt,
+                    vocConvFloat, vocConvFloatToBool} and
+          (srcWidth == 8 or dstWidth == 8):
+        result.features.incl(bfFloat64)
     of vocAddi8, vocSubi8, vocMuli8, vocDivi8, vocMod8:
       dstWidth = max(1, size)
       srcWidth = dstWidth
