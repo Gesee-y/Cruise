@@ -58,13 +58,13 @@ template newECSWorld*(max_entities:int=100):ECSWorld =
   var w = ECSWorld(
     registry: initComponentRegistry(),
     archGraph: initArchetypeGraph(),
-    entities: newSeq[Entity](max_entities),
-    handles: newSeq[uint32](max_entities),
+    entities: newSeqOfCap[Entity](max_entities),
+    handles: newSeqOfCap[uint32](max_entities),
     free_list: @[],
     free_entities: @[],
-    generations: newSeq[uint16](max_entities),
-    sparse_gens: newSeq[uint16](max_entities),
-    sparse_arch: newSeq[ArchetypeId](max_entities),
+    generations: newSeqOfCap[uint16](max_entities),
+    sparse_gens: newSeqOfCap[uint16](max_entities),
+    sparse_arch: newSeqOfCap[ArchetypeId](max_entities),
     evmanager: cast[pointer](ev)
   )
   checkWarn(max_entities > 0,
@@ -83,11 +83,13 @@ proc clearEntities*(w: var ECSWorld, max_entities:int=100) =
   for entry in uncheckedBorrow(w).registry.entries:
     entry.raw.clear()
 
-  w.entities = newSeq[Entity](max_entities)
-  w.free_list = newSeq[EntityId](max_entities div 2)
-  w.free_entities = newSeq[uint32](max_entities div 2)
-  w.generations = newSeq[uint16](max_entities)
-  w.sparse_gens = newSeq[uint16](max_entities)
+  w.entities = newSeqOfCap[Entity](max_entities)
+  w.handles = newSeqOfCap[uint32](max_entities)
+  w.free_list = newSeqOfCap[EntityId](max_entities div 2)
+  w.free_entities = newSeqOfCap[uint32](max_entities div 2)
+  w.generations = newSeqOfCap[uint16](max_entities)
+  w.sparse_gens = newSeqOfCap[uint16](max_entities)
+  w.sparse_arch = newSeqOfCap[ArchetypeId](max_entities)
 
 # ################################################################################################################################################## #
 # ###################################################################### OPERATIONS ################################################################ #

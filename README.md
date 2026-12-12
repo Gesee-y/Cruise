@@ -92,6 +92,8 @@ proc main(i {.globalIndex.}: int, a {.ssbo.}: seq[int], b {.ssbo.}: seq[int], c 
     c[i] = a[i] + b[i]
 ```
 
+- **Scripting**: Cruise reuse CVM to allow scripting, through the CPU VM, you can plug in your own fonctions and run them with the VM. You get hot reload and faster development time while using the same language for scripting and core engine with both having ALL Nimony's semantics (borrow checking, static contracts, typechecked generics, sum types, and more). CVM can automatically fetch from functions from other modules so you have a modular approach to programming.
+
 - **[Standard Plugins](https://github.com/Gesee-y/Cruise/tree/main/stdplugin)**: Cruise offers a set of default plugins like: render graph with multi-pass, aliasing, fully backend-agnostic. A SceneTree, SDL implementation of the abstraction,and more.
 
 - **Make your own structure**: Cruise doesn't enforce any architecture, build your game as you feel
