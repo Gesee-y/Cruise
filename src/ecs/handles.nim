@@ -68,7 +68,7 @@ template `==`*(d1,d2:DenseHandle):bool =
   ##
   ## Two handles are equal only if they point to the exact same underlying Entity
   ## **AND** the generation counters match (ensuring neither handle is stale).
-  (d1.widx == d2.widx) and (d1.gen == d2.gen)
+  (d1.world == d2.world) and (d1.widx == d2.widx) and (d1.gen == d2.gen)
 
 template `==`*(d1,d2:SparseHandle):bool = 
   ## Equality operator for `SparseHandle`.

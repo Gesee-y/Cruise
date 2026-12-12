@@ -239,9 +239,9 @@ func unsetRaw*(s: var RawSparseSet, index: int, stride: int) {.requires: stride 
 
 func setLenRaw*(s: var RawSparseSet, n: int, stride: int) {.requires: stride >= 0 and n >= 0 and n <= MAX_SIZE.} =
   {.cast(noSideEffect).}:
-    var l = max(0, s.sparse.len-1)
-    for i in l..<n:
-      s.unsetRaw(i, stride)
+    for i in n..<s.sparse.len:
+      if i >= 0 and i < MAX_SIZE and stride >= 0:
+        s.unsetRaw(i, stride)
       
     for i in 0 ..< n:
       if i >= s.actives.len or not s.actives[i]:

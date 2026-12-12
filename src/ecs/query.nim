@@ -417,22 +417,9 @@ proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
       var sLayer = raw.getChangeMask().sLayer
       result.andi sLayer
   of qeAnd:
-    let left = e.left
-    let right = e.right
-    if right.kind == qeNot:
-      let child = right.child
-      result = evalSparseMask(world, left)
-      var r = evalSparseMask(world, child)
-      result.andNoti(r)
-    elif left.kind == qeNot:
-      let child = left.child
-      result = evalSparseMask(world, right)
-      var l = evalSparseMask(world, child)
-      result.andNoti(l)
-    else:
-      result = evalSparseMask(world, left)
-      var r = evalSparseMask(world, right)
-      result.andi(r)
+    result = evalSparseMask(world, e.left)
+    var r = evalSparseMask(world, e.right)
+    result.andi(r)
   of qeOr:
     let right = e.right
     result = evalSparseMask(world, e.left)
@@ -446,11 +433,17 @@ proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
   of qeNot:
     if e.child.kind == qeModified:
       let cid = e.child.compId
-      if cid < entries.len:
+      if cid >= 0 and cid < entries.len:
         let raw = entries[cid].raw
         result = raw.getSparseMask()[]
+        var alive = world.sparseAlive
+        result.andi(alive)
         var sLayer = raw.getChangeMask().sLayer
         result.andNoti(sLayer)
+    else:
+      result = world.sparseAlive
+      var child = evalSparseMask(world, e.child)
+      result.andNoti(child)
 
 iterator sparseQuery*(world: ECSWorld, sig: QuerySignature): (int, SparseIterator) =
   ## Iterate through sparse entities matching the query
@@ -473,13 +466,14 @@ iterator sparseQuery*(world: ECSWorld, sig: QuerySignature): (int, SparseIterato
         of qInclude, qModified, qNotModified: includeIds.add(comp.id)
         of qExclude: excludeIds.add(comp.id)
 
+      let entries = world.registry.entries
+      var res = world.sparseAlive
       if includeIds.len > 0:
-        # Iterate through chunks with entities; includeIds/excludeIds/modified/notModified hold registered IDs
-        let entries = world.registry.entries
         let firstId = includeIds[0]
         {.assume: firstId >= 0 and firstId < entries.len.}
         let entry = entries[firstId]
-        var res = entry.raw.getSparseMask()[]
+        res = entry.raw.getSparseMask()[]
+        res.andi(world.sparseAlive)
 
         for idx in 1 ..< includeIds.len:
           let compId = includeIds[idx]
@@ -487,29 +481,29 @@ iterator sparseQuery*(world: ECSWorld, sig: QuerySignature): (int, SparseIterato
           let entry = entries[compId]
           res.andi entry.raw.getSparseMask()[]
 
-        for compId in excludeIds:
-          {.assume: compId >= 0 and compId < entries.len.}
-          let entry = entries[compId]
-          res.andNoti(entry.raw.getSparseMask()[])
+      for compId in excludeIds:
+        {.assume: compId >= 0 and compId < entries.len.}
+        let entry = entries[compId]
+        res.andNoti(entry.raw.getSparseMask()[])
 
-        for compId in sig.modified:
-          {.assume: compId >= 0 and compId < entries.len.}
-          let entry = entries[compId]
-          var sLayer = entry.raw.getChangeMask().sLayer
-          res.andi sLayer
+      for compId in sig.modified:
+        {.assume: compId >= 0 and compId < entries.len.}
+        let entry = entries[compId]
+        var sLayer = entry.raw.getChangeMask().sLayer
+        res.andi(sLayer)
 
-        for compId in sig.notModified:
-          {.assume: compId >= 0 and compId < entries.len.}
-          let entry = entries[compId]
-          var sLayer = entry.raw.getChangeMask().sLayer
-          res.andNoti(sLayer)
+      for compId in sig.notModified:
+        {.assume: compId >= 0 and compId < entries.len.}
+        let entry = entries[compId]
+        var sLayer = entry.raw.getChangeMask().sLayer
+        res.andNoti(sLayer)
 
-        for qf in sig.filters:
-          var qfLayer = qf.sLayer
-          res.andi qfLayer
+      for qf in sig.filters:
+        var qfLayer = qf.sLayer
+        res.andi(qfLayer)
 
-        for chunkIdx in res.blkIter:
-          yield (chunkIdx, SparseIterator(m:res.getL0(chunkIdx)))
+      for chunkIdx in res.blkIter:
+        yield (chunkIdx, SparseIterator(m:res.getL0(chunkIdx)))
 
 iterator items*(sr:sparseQueryResult):(int, uint) =
   ## Iterator for the cached `sparseQueryResult`.
@@ -602,7 +596,6 @@ proc queryExpr*(id: int): QueryExpr =
   QueryExpr(kind: qeLeaf, compId: id)
 
 proc query*(world: ECSWorld, expr: QueryExpr): QuerySignature =
-  assert expr.kind != qeNot, "Can't have query expression starting with not."
   buildQuerySignature(world, expr)
 
 proc query*(world: ECSWorld, compId: int): QuerySignature =

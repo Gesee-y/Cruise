@@ -17,8 +17,7 @@ proc clear(t: var TableRange) =
   t.r = default(Range)
 
 proc clear(t: var TablePartition) =
-  for z in uncheckedBorrow(t).zones.mitems:
-    z.clear()
+  t.zones.setLen(0)
   t.fill_index = 0
 
 
@@ -39,6 +38,7 @@ type
     generations:seq[uint16]
     sparse_gens:seq[uint16]
     sparse_arch:seq[ArchetypeId]
+    sparseAlive: HiBitSetType
     free_entities:seq[uint32]
     archGraph*:ArchetypeGraph
     free_list:seq[EntityId]
@@ -65,6 +65,7 @@ template newECSWorld*(max_entities:int=100):ECSWorld =
     generations: newSeqOfCap[uint16](max_entities),
     sparse_gens: newSeqOfCap[uint16](max_entities),
     sparse_arch: newSeqOfCap[ArchetypeId](max_entities),
+    sparseAlive: newHiBitSet(),
     evmanager: cast[pointer](ev)
   )
   checkWarn(max_entities > 0,
@@ -83,13 +84,17 @@ proc clearEntities*(w: var ECSWorld, max_entities:int=100) =
   for entry in uncheckedBorrow(w).registry.entries:
     entry.raw.clear()
 
+  for i in 0 ..< w.generations.len:
+    w.generations[i] += 1'u16
+  for i in 0 ..< w.sparse_gens.len:
+    w.sparse_gens[i] += 1'u16
+
   w.entities = newSeqOfCap[Entity](max_entities)
   w.handles = newSeqOfCap[uint32](max_entities)
   w.free_list = newSeqOfCap[EntityId](max_entities div 2)
   w.free_entities = newSeqOfCap[uint32](max_entities div 2)
-  w.generations = newSeqOfCap[uint16](max_entities)
-  w.sparse_gens = newSeqOfCap[uint16](max_entities)
-  w.sparse_arch = newSeqOfCap[ArchetypeId](max_entities)
+  w.sparseAlive.clear()
+  w.blockCount = 0
 
 # ################################################################################################################################################## #
 # ###################################################################### OPERATIONS ################################################################ #
@@ -176,9 +181,7 @@ func freeEntityAddr(freeList: var seq[uint32], idx: int): ptr uint32 {.inline.} 
 
 proc isAlive*(w:ECSWorld, d:DenseHandle):bool =
   let gens = w.generations
-  # Handle wid is within generations capacity
-  {.assume: d.wid.int >= 0 and d.wid.int < gens.len.}
-  return d.gen == gens[d.wid]
+  return d.world == w and d.wid.int < gens.len and d.gen == gens[d.wid]
 
 {.pop.}
 
@@ -193,7 +196,8 @@ proc getStableEntity(world:ECSWorld):uint32 =
       "getStableEntity: entity pool nearing uint32 limit (" & $id &
       " / " & $high(uint32) & "). Recycle entities to avoid exhaustion.")
     world.entities.setLen(id.int + 1)
-    world.generations.setLen(id.int + 1)
+    if world.generations.len <= id.int:
+      world.generations.setLen(id.int + 1)
     id
 
 # Same as above but allocate multiple entities
@@ -217,7 +221,9 @@ proc getStableEntities(world:ECSWorld, n:int):seq[uint32] =
   if world.free_entities.len == 0:
     let L = world.entities.len
     world.entities.setLen(L+(n-free_len))
-    world.generations.setLen(L+(n-free_len))
+    let needed = L + (n - free_len)
+    if world.generations.len < needed:
+      world.generations.setLen(needed)
 
     var c = 0
     for i in L..<world.entities.len:

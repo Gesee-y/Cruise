@@ -234,13 +234,17 @@ proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): EntityId =
   let bid = zone.block_idx.uint
   let lid = makeEntityId(bid, last)
 
-  # Move last entity into the deleted slot
-  if lid != i:
-    let comps = partition.components
-    for ci in 0 ..< comps.len:
-      let id = comps[ci]
-      if id < table.registry.entries.len:
-        denseEntryAt(table.registry.entries, id).raw.overrideVals(i, lid)
+  # Move last entity into the deleted slot and carry its change state.
+  let comps = partition.components
+  for ci in 0 ..< comps.len:
+    let id = comps[ci]
+    if id < table.registry.entries.len:
+      template raw: untyped = denseEntryAt(table.registry.entries, id).raw
+      if lid != i:
+        raw.overrideVals(i, lid)
+        raw.moveDenseChange(i, lid)
+      else:
+        raw.clearDenseChange(i)
 
   zone.r.e -= 1
   result = lid

@@ -69,6 +69,7 @@ proc allocateSparseEntity*(
     result = popFreeEntity(table.free_list)
     for cid in compIds:
       sparseEntryAt(table.registry.entries, cid.int).raw.activateSparseBit(result)
+    table.sparseAlive.set(result.toSparseIdx.int)
   else:
     let blkId = table.max_index shr BIT_DIVIDER
     for cid in compIds:
@@ -81,6 +82,7 @@ proc allocateSparseEntity*(
       setFreeEntityAt(table.free_list, curLen + i, makeEntityId(blkId, 1 + i))
 
     result = makeEntityId(blkId, 0)
+    table.sparseAlive.set(result.toSparseIdx.int)
     checkWarn(table.max_index < int(high(uint32)) - UINT_BITS * 100,
       "allocateSparseEntity: sparse entity pool nearing uint32 limit " &
       "(max_index=" & $table.max_index & "). " &
@@ -112,6 +114,8 @@ proc allocateSparseEntities*(
   if toActivate.len > 0:
     for cid in compIds:
       sparseEntryAt(table.registry.entries, cid.int).raw.activateSparseBit(toActivate)
+    for id in toActivate:
+      table.sparseAlive.set(id.toSparseIdx.int)
 
   table.free_list.setLen(free_cursor + 1)
 
@@ -123,7 +127,9 @@ proc allocateSparseEntities*(
     let m     = table.max_index
     let blkId = m shr BIT_DIVIDER
     for i in 0 ..< toAdd:
-      result.add(makeEntityId(blkId, i))
+      let id = makeEntityId(blkId, i)
+      result.add(id)
+      table.sparseAlive.set(id.toSparseIdx.int)
 
     let mask = if toAdd == UINT_BITS: high(uint)
                else: (1'u shl toAdd) - 1'u
@@ -168,6 +174,7 @@ proc deactivateComponentsSparse(table: var ECSWorld, idxs: openArray[EntityId], 
 # The entity ID is recycled and all components are deactivated.
 proc deleteSparseRow(table: var ECSWorld, i: EntityId, components: openArray[ComponentId]) =
   table.free_list.add(i)
+  table.sparseAlive.unset(i.toSparseIdx.int)
   deactivateComponentsSparse(table, i, components)
 
 

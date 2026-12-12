@@ -134,7 +134,7 @@ proc subscribe*[T: object](pool: var EventPool[T], callback: EventCallback[T]): 
 
 proc unsubscribe*[T: object](pool: var EventPool[T], id: int) =
   ## Unsubscribe a callback using its subscription ID.
-  if id >= 0 and id < pool.callbacks.len:
+  if id >= 0 and id < pool.callbacks.len and pool.active[id]:
     # pool.active and pool.callbacks are always grown/cleared in lockstep
     {.assume: id < pool.active.len.}
     pool.active[id] = false

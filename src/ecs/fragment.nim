@@ -364,6 +364,7 @@ proc deactivateSparseBit*(raw: RawFragmentInterface, id: EntityId) =
   assert idx >= 0, "Index wrapped during sparse bit deactivation, got: " & $id & " which became " & $idx
   {.assume: idx >= 0.}
   raw.sparseMaskPtr[].unset(idx)
+  raw.changeFilterPtr[].sLayer.unset(idx)
   let bid = id.blockId.int
   if raw.sparseMaskPtr[].getL0(bid) == 0'u.BitBlock:
     raw.freeSparseBlock(bid)
@@ -373,6 +374,7 @@ proc deactivateSparseBit*(raw: RawFragmentInterface, idxs: openArray[EntityId]) 
   for id in idxs:
     linIdxs.add(id.toSparseIdx)
   raw.sparseMaskPtr[].unsetBatch(linIdxs)
+  raw.changeFilterPtr[].sLayer.unsetBatch(linIdxs)
   for id in idxs:
     let bid = id.blockId.int
     assert bid >= 0, "Index wrapped during sparse bit deactivation, got: " & $id
@@ -434,6 +436,18 @@ proc clearDenseChanges*(raw: RawFragmentInterface) {.inline.} =
 
 proc clearSparseChanges*(raw: RawFragmentInterface) {.inline.} =
   raw.changeFilterPtr[].sLayer.clear()
+
+proc clearDenseChange*(raw: RawFragmentInterface, id: EntityId) {.inline.} =
+  raw.changeFilterPtr[].dLayer.unset(id.toDenseIdx.int)
+
+proc moveDenseChange*(raw: RawFragmentInterface, dst, src: EntityId) {.inline.} =
+  let dstIdx = dst.toDenseIdx.int
+  let srcIdx = src.toDenseIdx.int
+  let wasChanged = raw.changeFilterPtr[].dLayer.get(srcIdx)
+  raw.changeFilterPtr[].dLayer.unset(dstIdx)
+  raw.changeFilterPtr[].dLayer.unset(srcIdx)
+  if wasChanged:
+    raw.changeFilterPtr[].dLayer.set(dstIdx)
 
 proc zeroTicks(ticks: var seq[uint64]) =
   for i in 0 ..< ticks.len:
@@ -648,19 +662,19 @@ func getBlockId*(i: uint): uint =
 func getIdInBlock*(i: uint): uint =
   return i.uint and ID_MASK.uint
 
-template getBlock*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],
-    i: uint): untyped =
+func getBlock*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: FragmentArray[N, P, B, T, S],
+    i: uint): var T =
   ## Get the dense block from a packed ID.
   f.blocks[getBlockId(i).int]
 
-template activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: uint) =
+proc activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: uint) =
   ## Mark a sparse index as active.
   let bid = i.uint shr BIT_DIVIDER.uint
   if not f.sparse.contains(bid.int):
     f.newSparseBlock(i.int, 0'u)
   f.sparseMask.set(i.int)
 
-template activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S],
+proc activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S],
     idxs: seq[uint]) =
   ## Mark multiple sparse indices as active.
   ## Optimized to allocate blocks first then set bits in batch.
@@ -670,7 +684,7 @@ template activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllF
       f.newSparseBlock(i.int, 0'u)
   f.sparseMask.setBatch(@idxs)
 
-template deactivateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: uint) =
+proc deactivateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: uint) =
   ## Deactivate a sparse index.
   f.sparseMask.unset(i.int)
   f.changeFilter.sLayer.unset(i.int)
