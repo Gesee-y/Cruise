@@ -12,16 +12,16 @@ else:
   type BitBlock* = uint64
 
 # ============================================================================
-# Dense HiBitSet — 3-level
+# Dense HiBitSet, 3-level
 # ============================================================================
 
 type
   HiBitSet* = object
     ## Dense 3-level hierarchical bitset.
     ## Memory usage: O(capacity / 8) bytes, allocated up front.
-    layer0: seq[BitBlock]   ## Bottom  — actual bits
-    layer1: seq[BitBlock]   ## Middle  — one bit per layer0 block
-    layer2: seq[BitBlock]   ## Top     — one bit per layer1 block
+    layer0: seq[BitBlock]   ## Bottom , actual bits
+    layer1: seq[BitBlock]   ## Middle , one bit per layer0 block
+    layer2: seq[BitBlock]   ## Top    , one bit per layer1 block
 
 proc newHiBitSet*(capacity: int = 4096): HiBitSet =
   ## Creates a new dense HiBitSet able to hold `capacity` bits.
@@ -176,7 +176,7 @@ template rebuildL1L2(res: var HiBitSet) =
 # ---------- bitwise operators ----------
 
 template `and`*(a, b: var HiBitSet): HiBitSet =
-  ## Bitwise AND — result capacity is min(a.len, b.len).
+  ## Bitwise AND, result capacity is min(a.len, b.len).
   var res = newHiBitSet()
   let minL0 = min(a.layer0.len, b.layer0.len)
   let minL1 = (minL0 + L0_BITS - 1) shr L0_SHIFT
@@ -206,7 +206,7 @@ proc `andi`*(a: var HiBitSet, b: HiBitSet) {.inline.} =
   a.rebuildL1L2()
 
 template `or`*(a, b: var HiBitSet): HiBitSet =
-  ## Bitwise OR — result capacity is max(a.len, b.len).
+  ## Bitwise OR, result capacity is max(a.len, b.len).
   var res = newHiBitSet()
   let maxL0 = max(a.layer0.len, b.layer0.len)
   let maxL1 = (maxL0 + L0_BITS - 1) shr L0_SHIFT
@@ -237,7 +237,7 @@ proc `ori`*(a: var HiBitSet, b: var HiBitSet) {.inline.} =
   a.rebuildL1L2()
 
 proc `xor`*(a, b: var HiBitSet): HiBitSet {.inline.} =
-  ## Bitwise XOR — result capacity is max(a.len, b.len).
+  ## Bitwise XOR, result capacity is max(a.len, b.len).
   var res = newHiBitSet()
   let maxL0 = max(a.layer0.len, b.layer0.len)
   let maxL1 = (maxL0 + L0_BITS - 1) shr L0_SHIFT
@@ -255,7 +255,7 @@ proc `xor`*(a, b: var HiBitSet): HiBitSet {.inline.} =
   res
 
 template andNot*(a, b: HiBitSet): HiBitSet =
-  ## AND NOT — bits in `a` that are not in `b`.
+  ## AND NOT, bits in `a` that are not in `b`.
   var res = newHiBitSet()
   res.layer0.setLen(a.layer0.len)
   res.layer1.setLen(a.layer1.len)
@@ -276,7 +276,7 @@ proc andNoti*(a: var HiBitSet, b: HiBitSet) {.inline.} =
   a.rebuildL1L2()
 
 template `not`*(a: HiBitSet): HiBitSet =
-  ## Bitwise NOT — inverts all bits within the allocated range.
+  ## Bitwise NOT, inverts all bits within the allocated range.
   var res = newHiBitSet()
   res.layer0.setLen(a.layer0.len)
   res.layer1.setLen(a.layer1.len)

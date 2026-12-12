@@ -446,7 +446,7 @@ proc evalSparseMask(world: ECSWorld, e: QueryExpr): HiBitSet =
   of qeNot:
     if e.child.kind == qeModified:
       let cid = e.child.compId
-      if cid >= 0 and cid < entries.len:
+      if cid < entries.len:
         let raw = entries[cid].raw
         result = raw.getSparseMask()[]
         var sLayer = raw.getChangeMask().sLayer
@@ -602,6 +602,7 @@ proc queryExpr*(id: int): QueryExpr =
   QueryExpr(kind: qeLeaf, compId: id)
 
 proc query*(world: ECSWorld, expr: QueryExpr): QuerySignature =
+  assert expr.kind != qeNot, "Can't have query expression starting with not."
   buildQuerySignature(world, expr)
 
 proc query*(world: ECSWorld, compId: int): QuerySignature =
