@@ -221,7 +221,7 @@ proc deleteRow(table: var ECSWorld, i: EntityId, arch: ArchetypeId): EntityId =
   if partition.zones.len <= partition.fill_index or isEmpty(denseZone(partition.zones, partition.fill_index)):
     check(partition.fill_index > 0,
       "deleteRow: fill_index would underflow (currently 0) for archetype " & $arch &
-      ". The partition is empty — possible double-delete or entity count corruption.")
+      ". The partition is empty, possible double-delete or entity count corruption.")
     partition.fill_index -= 1
 
   template zone: untyped = denseZone(partition.zones, partition.fill_index)
@@ -269,7 +269,7 @@ template changePartition(
      isEmpty(denseZonePtr(oldPartition.zones, oldPartition.fill_index)[]):
     check(oldPartition.fill_index > 0,
       "changePartition: source fill_index would underflow for archetype " & $oldArch &
-      ". Source partition is empty — entity may not exist here.")
+      ". Source partition is empty, entity may not exist here.")
     oldPartition.fill_index -= 1
 
   check(oldPartition.fill_index >= 0,

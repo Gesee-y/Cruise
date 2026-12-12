@@ -673,6 +673,7 @@ template activateSparseBit*[N: static int, P: static bool, B: object, T, S: AllF
 template deactivateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFragment[B]](f: var FragmentArray[N, P, B, T, S], i: uint) =
   ## Deactivate a sparse index.
   f.sparseMask.unset(i.int)
+  f.changeFilter.sLayer.unset(i.int)
   let bid = i.int shr BIT_DIVIDER
   if f.sparseMask.getL0(bid) == 0'u.BitBlock:
     f.freeSparseBlock(bid)
@@ -682,6 +683,7 @@ proc deactivateSparseBit*[N: static int, P: static bool, B: object, T, S: AllFra
     idxs: seq[uint]) =
   ## Deactivate multiple sparse indices.
   f.sparseMask.unsetBatch(@idxs)
+  f.changeFilter.sLayer.unsetBatch(@idxs)
   # Check and free blocks that became empty
   for i in idxs:
     let bid = i.int shr BIT_DIVIDER

@@ -132,7 +132,7 @@ proc createDenseEntities*[C: tuple](w: var ECSWorld, n: int,
   for _ in 0..<n:
     result.add(w.createDenseEntity(components))
 
-template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
+proc deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   ## Immediately deletes an entity from the dense storage.
   ##
   ## This operation performs a "swap-and-pop" at the block level to maintain memory contiguity.
@@ -141,6 +141,7 @@ template deleteEntity*(world: var ECSWorld, d: DenseHandle) =
   ## Parameter:
   ## - world: The mutable `ECSWorld` instance.
   ## - d: The `DenseHandle` of the entity to delete.
+  assert w.isAlive(d), "Can't delete dead entity"
   check(d.widx < world.entities.len.uint32,
     "deleteEntity: handle widx=" & $d.widx &
     " is out of bounds for entities array (len=" & $world.entities.len &
@@ -285,7 +286,7 @@ proc removeComponent*(world: var ECSWorld, d: DenseHandle, components: openArray
   ## - d: The `DenseHandle` of the entity.
   ## - components: Variadic list of Component IDs to remove.
   check(components.len > 0,
-    "removeComponent: component list is empty — no structural change will occur.")
+    "removeComponent: component list is empty, no structural change will occur.")
   let e = d.obj
   for cid in components:
     check(cid >= 0 and cid < MAX_COMPONENTS,
@@ -403,7 +404,7 @@ proc removeComponent*(world: var ECSWorld, s: SparseHandle,
     check(cid >= 0 and cid < MAX_COMPONENTS,
       "removeComponent: component ID=" & $cid & " is out of range.")
     targetArch = world.archGraph.removeComponent(targetArch, cid)
-    
+
   world.migrateEntity(s, targetArch)
   if targetArch != currentArch:
     var ev = world.events
@@ -446,6 +447,7 @@ proc deleteEntity*(w: var ECSWorld, s: SparseHandle) =
   ## Parameters:
   ## - w: The mutable `ECSWorld` instance.
   ## - s: The `SparseHandle` of the entity to delete.
+  assert w.isAlive(s), "Can't delete dead entity"
   var ev = w.events
   ev.emitSparseEntityDestroyed(s)
   let sIdx = s.id.toSparseIdx.int
