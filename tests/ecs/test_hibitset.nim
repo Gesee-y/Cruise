@@ -1,5 +1,5 @@
 import std/[algorithm, random]
-import ./test_support
+import ../support
 import ../../src/ecs/hibitset
 
 randomize(1234)

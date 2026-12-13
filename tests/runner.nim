@@ -7,7 +7,7 @@ var testFiles: seq[string] = @[]
 for path in walkDirRec(rootDir):
   let (_, name, ext) = splitFile(path)
   # Match .nim files starting with "t" (e.g., t_ecs.nim, tbasic.nim)
-  if ext == ".nim" and name.startsWith("t"):
+  if ext == ".nim" and (name.startsWith("t") or name.startsWith("bug")):
     testFiles.add(path)
 
 # Deterministic execution order across all OSes

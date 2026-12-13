@@ -1,4 +1,4 @@
-import ./test_support
+import ../support
 import std/[syncio]
 include "../../src/ecs/table.nim"
 

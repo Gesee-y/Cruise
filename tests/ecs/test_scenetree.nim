@@ -1,4 +1,4 @@
-import ./test_support
+import ../support
 import "../../src/ecs/table.nim"
 include "../../src/ecs/plugins/scenetree.nim"
 

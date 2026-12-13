@@ -4,7 +4,7 @@ import ../../src/cvm/vms/[cpu, object_config]
 
 echo "[Test: case statement dropped in toIR]"
 
-let code = readBytecode("tests/cvm/shaders/bug_case_dropped.cbc")
+let code = readBytecode("shaders/bug_case_dropped.cbc")
 assert code.len > 0, "Missing bytecode: tests/cvm/shaders/bug_case_dropped.cbc"
 var res = newSeq[int32](7)
 var vm = initCpuVm()

@@ -1,5 +1,5 @@
 include ../../src/ecs/table
-import ./test_support
+import ../support
 
 test "archetype graph initializes with root only":
   let g = initArchetypeGraph()

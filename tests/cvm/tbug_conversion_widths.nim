@@ -2,7 +2,7 @@ import vm_runner
 import std/[syncio, assertions]
 import ../../src/cvm/bytecode
 
-const bytecodePath = "shaders/bug_conversion_widths.cbc"
+const bytecodePath = "bug_conversion_widths.cbc"
 let code = readBytecode(bytecodePath)
 let profile = analyzeBytecode(code)
 assert bfFloat64 in profile.features
