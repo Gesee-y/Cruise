@@ -1434,7 +1434,7 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
 
 proc genRet(ctx: var CodeGenCtx, c: CIRNode) =
   if c.args[0].kind != cnkEmpty:
-    let retTarget = CAllocation(pos: 0, size: 1, isTemp: false)
+    let retTarget = CAllocation(pos: 0, size: ctx.cache.getType(ctx.cache.inferType(c.args[0])).size, isTemp: false)
     let retAlloc = ctx.genExpr(c.args[0], target = retTarget)
     if retAlloc.pos != 0:
       ctx.emitInst(vocMov, 0, retAlloc.pos, max(1, retAlloc.size))

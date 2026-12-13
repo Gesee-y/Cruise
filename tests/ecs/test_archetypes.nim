@@ -1,4 +1,4 @@
-include ../../src/ecs/table
+include ../../src/ecs/archetypes
 import ../support
 
 test "archetype graph initializes with root only":
