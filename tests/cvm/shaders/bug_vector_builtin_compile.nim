@@ -1,5 +1,5 @@
 import std/math
-import ../../../src/cvm/[bytecode, default_type]
+import ../../../src/CVM/[bytecode, default_type]
 
 translateToBytecode()
 setShaderName("bug_vector_builtin_compile")

@@ -1,6 +1,6 @@
 import vm_runner
 import std/[syncio, assertions]
-import ../../src/cvm/bytecode
+import ../../src/CVM/bytecode
 
 const bytecodePath = "bug_conversion_widths.cbc"
 let code = readBytecode(bytecodePath)

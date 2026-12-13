@@ -1,6 +1,5 @@
 import vm_runner
 import std/[syncio, assertions]
-import ../../src/cvm/[bytecode]
 
 let res = runInt32Shader("bug_cmp_bool_clobber.cbc")
 echo "[Test: bool comparison 4-byte vocMov clobber]"

@@ -1,4 +1,4 @@
-import ../../../src/cvm/bytecode
+import ../../../src/CVM/bytecode
 
 translateToBytecode()
 setShaderName("bug_int64_literal")

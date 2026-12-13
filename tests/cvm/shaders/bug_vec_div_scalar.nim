@@ -1,4 +1,4 @@
-import ../../../src/cvm/[bytecode, default_type]
+import ../../../src/CVM/[bytecode, default_type]
 
 translateToBytecode()
 setShaderName("bug_vec_div_scalar")

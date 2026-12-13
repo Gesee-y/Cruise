@@ -65,7 +65,7 @@ suite "QueryFilter":
 suite "QuerySignature building":
 
   test "include only":
-    let sig = buildQuerySignature[(Position, Velocity)](w, @[
+    let sig = buildQuerySignature(w, @[
       includeComp(w.registry.toComponentId(Position)),
       includeComp(w.registry.toComponentId(Velocity))
     ])
@@ -76,7 +76,7 @@ suite "QuerySignature building":
     check sig.excludeMask[0] == 0
 
   test "exclude only":
-    let sig = buildQuerySignature[tuple[]](w, @[
+    let sig = buildQuerySignature(w, @[
       excludeComp(w.registry.toComponentId(Dead))
     ])
 
@@ -84,7 +84,7 @@ suite "QuerySignature building":
 
   test "modified implies include":
     let pid = w.registry.toComponentId(Position)
-    let sig = buildQuerySignature[(Position,)](w, @[
+    let sig = buildQuerySignature(w, @[
       modifiedComp(pid)
     ])
 
@@ -95,12 +95,12 @@ suite "matchesArchetype":
 
   test "matches include":
     let arch = maskOf(0, 1)
-    let sig = buildQuerySignature[(Position,)](w, @[includeComp(w.registry.toComponentId(Position)) ])
+    let sig = buildQuerySignature(w, @[includeComp(w.registry.toComponentId(Position)) ])
     check matchesArchetype(sig, arch)
 
   test "fails exclude":
     let arch = maskOf(0, 3)
-    let sig = buildQuerySignature[tuple[]](w, @[excludeComp(w.registry.toComponentId(Dead)) ])
+    let sig = buildQuerySignature(w, @[excludeComp(w.registry.toComponentId(Dead)) ])
     check not matchesArchetype(sig, arch)
 
 suite "Dense query basic":

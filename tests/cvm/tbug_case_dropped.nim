@@ -1,11 +1,11 @@
 import std/[syncio, assertions]
-import ../../src/cvm/bytecode
-import ../../src/cvm/vms/[cpu, object_config]
+import ../../src/CVM/bytecode
+import ../../src/CVM/vms/[cpu, object_config]
 
 echo "[Test: case statement dropped in toIR]"
 
-let code = readBytecode("shaders/bug_case_dropped.cbc")
-assert code.len > 0, "Missing bytecode: tests/cvm/shaders/bug_case_dropped.cbc"
+let code = readBytecode("bug_case_dropped.cbc")
+assert code.len > 0, "Missing bytecode: tests/CVM/shaders/bug_case_dropped.cbc"
 var res = newSeq[int32](7)
 var vm = initCpuVm()
 vm.setBuffer(0, addr res[0])

@@ -1,6 +1,5 @@
 import vm_runner
 import std/[syncio, assertions]
-import ../../src/cvm/[bytecode]
 
 # CVramAllocator places float32 after bool at byte offset 1; 
 # CpuVm vocAddf uses (offset shr 2), corrupting operand/dst.

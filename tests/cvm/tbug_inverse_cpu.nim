@@ -1,5 +1,5 @@
-import ../../src/cvm/bytecode
-import ../../src/cvm/vms/cpu
+import ../../src/CVM/bytecode
+import ../../src/CVM/vms/cpu
 import std/[syncio, assertions]
 
 let path = "bug_inverse_cpu.cbc"

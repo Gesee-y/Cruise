@@ -1,4 +1,4 @@
-import ../../../src/cvm/bytecode
+import ../../../src/CVM/bytecode
 
 translateToBytecode()
 setShaderName("tests/cvm/shaders/bug_clamp_mutate")

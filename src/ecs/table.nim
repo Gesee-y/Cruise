@@ -233,7 +233,7 @@ proc getStableEntities(world:ECSWorld, n:int):seq[uint32] =
       result[idx] = i.uint32
       inc c
 
-template registerComponent*(world:var ECSWorld, t:typed, P:static bool=false, layout: untyped=SoAFragment):int =
+template registerComponent*(world:var ECSWorld, t:typed, P:static bool=false, layout: untyped=SoAFragment):ComponentId =
   ## Register a components `t` in the world context (module), `P` is to activate change tracking and `layout is the orrganization of the chunks
   ## This is mostly automated so no need to use it most of the time.
   ## But you can do it to have deterministic component ID (that you can get with `toComponentID(componentType)`)
