@@ -1,5 +1,5 @@
-import ../../src/cvm/bytecode
-import ../../src/cvm/vms/[cpu, object_config]
+import ../../src/CVM/bytecode
+import ../../src/CVM/vms/[cpu, object_config]
 import std/[assertions]
 
 proc runInt32Shader*(cbcPath: string, outLen: int = 4): seq[int32] =

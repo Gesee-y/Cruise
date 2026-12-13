@@ -1,7 +1,7 @@
 import ../../../src/CVM/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_return_int32_local")
+setShaderName("bug_return_int32_local")
 
 proc getValue(): int32 =
   var guard: int32 = 287454020'i32

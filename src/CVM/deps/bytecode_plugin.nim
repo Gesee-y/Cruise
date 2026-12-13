@@ -49,7 +49,6 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   var cache = newTypeCache()
   result = createTree()
   var source = n
-  echo source.renderNode
   let defs = loadTypeDefinitions()
 
   cache.collectTypeDecls(source)
@@ -121,7 +120,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   
   var f = open(cache.programName & ".cbc", fmWrite)
   if ctx.code.data.len > 0:
-    echo writeBuffer(f, addr ctx.code.data[0], ctx.code.data.len * sizeof(uint32))
+    discard writeBuffer(f, addr ctx.code.data[0], ctx.code.data.len * sizeof(uint32))
   close(f)
 
 proc noTransform(n: var NifCursor): NifBuilder =

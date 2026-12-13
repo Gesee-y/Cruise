@@ -1,7 +1,7 @@
 import ../../../src/CVM/[bytecode, default_type]
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_vec_add")
+setShaderName("bug_vec_add")
 setShaderType(Vec3, "vec3f")
 
 proc main(res {.ssbo.}: var seq[float32]) =

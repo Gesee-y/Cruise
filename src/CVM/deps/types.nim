@@ -459,13 +459,11 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
 # Directly get informations about procs
 proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
   result = TypeInst()
-  echo "Addind proc"
 
   var symNode = firstChild(pDef) # Definition of the proc
   if symNode.kind == SymbolDef:
     let name = symNode.symText
     result.name = name
-    echo "name = ", name
 
     # Skip directly to parameters
     skip symNode
@@ -485,7 +483,6 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
     let body = symNode
     if body.otherKind == ParamsU:
       var fieldCursor = firstChild(body)
-      echo "-- Arguments --"
 
       while fieldCursor.hasMore:
         if fieldCursor.exprKind != DotX:
@@ -497,7 +494,6 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
           skip field # pragmas
           let fieldType = field
           let fieldTyName = c.getTypeName(fieldType)
-          echo fieldName, " = ", fieldTyName
           
           recordTypeWrappers(fieldType, f.subinfo)
 

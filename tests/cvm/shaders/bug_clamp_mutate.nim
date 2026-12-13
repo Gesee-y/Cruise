@@ -1,7 +1,7 @@
 import ../../../src/CVM/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_clamp_mutate")
+setShaderName("bug_clamp_mutate")
 
 proc main(res {.ssbo.}: var seq[float32]) =
   var x: float32 = float32(5.0)

@@ -1,7 +1,7 @@
 import ../../../src/CVM/bytecode
 
 translateToBytecode()
-setShaderName("shaders/bug_conversion_widths")
+setShaderName("bug_conversion_widths")
 
 proc main(res {.ssbo.}: var seq[int32]) =
   let signedNarrow: int8 = -7'i8
