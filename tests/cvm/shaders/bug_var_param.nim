@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_var_param")
+setShaderName("bug_var_param")
 
 proc bump(x: var int32, delta: int32) =
   x = x + delta

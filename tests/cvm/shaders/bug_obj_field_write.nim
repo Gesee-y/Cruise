@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_obj_field_write")
+setShaderName("bug_obj_field_write")
 
 type Pt = object
   x: int32

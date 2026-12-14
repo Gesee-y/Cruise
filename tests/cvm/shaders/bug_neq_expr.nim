@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_neq_expr")
+setShaderName("bug_neq_expr")
 
 proc main(res {.ssbo.}: var seq[int32]) =
   var a: int32 = 2'i32

@@ -1,7 +1,7 @@
 import ../../../src/cvm/bytecode
 
 translateToBytecode()
-setShaderName("tests/cvm/shaders/bug_short_circuit_seq")
+setShaderName("bug_short_circuit_seq")
 
 proc sideEffect(res: var seq[int32]): bool =
   res[1] = 999'i32
