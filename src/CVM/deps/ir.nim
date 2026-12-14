@@ -713,7 +713,7 @@ proc toIR(n: NifCursor): CIRNode =
       of AsgnS:
         result = newCIRNode(c.info, cnkAsgn)
         var it = firstChild(c)
-        result.add(newCIRSym(it.info, it.symText))
+        result.add(toIR(it))
         skip it
         result.add(toIR(it))
       of StmtsS, BlockS, ScopeS:
