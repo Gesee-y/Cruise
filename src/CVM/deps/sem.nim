@@ -26,6 +26,31 @@ proc extendLifetime(cache: var TypeCache, n: CIRNode, pos: LineInfo) =
     except:
       discard
 
+proc ensureArrayType(cache: var TypeCache, tyName: string): int =
+  result = cache.nameToId.getOrDefault(tyName, -1)
+  if result >= 0 or not tyName.startsWith("array["):
+    return
+  let comma = tyName.find(',')
+  if comma < 0 or tyName[^1] != ']':
+    return
+  let countStr = tyName[6 ..< comma]
+  let elemName = tyName[comma + 1 .. ^2]
+  var count = 0
+  try:
+    count = parseInt(countStr)
+  except:
+    return
+  let elemId = cache.nameToId.getOrDefault(elemName, -1)
+  let elemSize = if elemId >= 0: max(1, cache.instances[elemId].size) else: 4
+  result = cache.instances.len
+  cache.nameToId[tyName] = result
+  cache.instances.add TypeInst(
+    kind: ObjectType,
+    name: tyName,
+    size: max(1, count) * elemSize,
+    returnType: elemName
+  )
+
 proc isValidDefinition(cache: var TypeCache, n: CIRNode, allowContainer = false): bool =
   result = true
   let ty = n.args[1].name
@@ -36,6 +61,8 @@ proc isValidDefinition(cache: var TypeCache, n: CIRNode, allowContainer = false)
     let shortName = ty.split(".")[0]
     let shortEq = cache.equivalences.getOrDefault(shortName, shortName)
     typeId = cache.nameToId.getOrDefault(shortEq, -1)
+  if typeId < 0:
+    typeId = cache.ensureArrayType(tyName)
   if typeId < 0:
     if n.args[1].kind == cnkSym:
       cache.addMissingType(n.args[1].symId)
@@ -53,7 +80,10 @@ proc getTypeName(cache: TypeCache, n: CIRNode): string =
   result = cache.equivalences.getOrDefault(n.name, n.name)
 
 proc getTypeId(cache: var TypeCache, n: CIRNode): int =
-  result = cache.nameToId.getOrDefault(cache.getTypeName(n), -1)
+  let tyName = cache.getTypeName(n)
+  result = cache.nameToId.getOrDefault(tyName, -1)
+  if result < 0:
+    result = cache.ensureArrayType(tyName)
   if result < 0 and n.kind == cnkSym:
     cache.addMissingType(n.symId)
 
@@ -235,7 +265,7 @@ proc inferTypeOrAdd*(cache: var TypeCache, node: var CIRNode): string =
     fields.add(current.name.split(".")[0])
     result = cache.getType(r, fields).name
 
-  of cnkObjConstr:
+  of cnkObjConstr, cnkBracket:
     result = node.args[0].name
 
   of cnkArrAt:
@@ -307,7 +337,7 @@ proc inferType*(cache: var TypeCache, node: CIRNode): string =
     fields.add(current.name.split(".")[0])
     result = cache.getType(r, fields).name
 
-  of cnkObjConstr:
+  of cnkObjConstr, cnkBracket:
     result = node.args[0].name
 
   of cnkArrAt:
@@ -626,6 +656,13 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
     if not inFunc:
       reportSemError n.info, "Top level statements are unsupported on GPU."
     cache.lowerCaseStmt(n, inFunc)
+  of cnkBracket:
+    if not inFunc:
+      reportSemError n.info, "Top level statements are unsupported on GPU."
+    if n.args.len > 0 and n.args[0].kind == cnkSym:
+      discard cache.getTypeId(n.args[0])
+    for i in 1..<n.args.len:
+      cache.resolveNode(n.args[i], inFunc = inFunc)
   of cnkObjConstr:
     if not inFunc:
       reportSemError n.info, "Top level statements are unsupported on GPU."

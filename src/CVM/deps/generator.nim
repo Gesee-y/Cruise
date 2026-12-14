@@ -1267,6 +1267,22 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     ctx.emitWord(uint32(ord(c.charVal)))
     return
 
+  of cnkBracket:
+    let typeName = c.args[0].name
+    let typeInst = ctx.cache.getType(typeName)
+    let totalSize = max(1, typeInst.size)
+    let elemTypeName = typeInst.returnType
+    let elemSize = max(1, ctx.cache.getType(elemTypeName).size)
+    result = if target.size >= totalSize: target else: ctx.code.allocator.alloc(totalSize)
+    for i in 1 ..< c.args.len:
+      let elemTarget = CAllocation(pos: result.pos + (i - 1) * elemSize, size: elemSize, isTemp: false)
+      let valAlloc = ctx.genExpr(c.args[i], target = elemTarget)
+      if valAlloc.pos != elemTarget.pos:
+        let copyBytes = min(elemSize, max(1, valAlloc.size))
+        ctx.emitInst(vocMov, elemTarget.pos, valAlloc.pos, copyBytes)
+      ctx.freeIfTemp(valAlloc)
+    return
+
   of cnkObjConstr:
     let typeName = c.args[0].name
     let typeInst = ctx.cache.getType(typeName)

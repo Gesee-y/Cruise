@@ -581,6 +581,20 @@ proc toIR(n: NifCursor): CIRNode =
       result.add(toIR(it))
       skip it
       result.add(toIR(it))
+    of AtX, ArratX:
+      result = newCIRNode(c.info, cnkArrAt)
+      var it = firstChild(c)
+      result.add(toIR(it))
+      skip it
+      result.add(toIR(it))
+    of AconstrX:
+      result = newCIRNode(c.info, cnkBracket)
+      var it = firstChild(c)
+      result.add(newCIRSym(it.info, it.getTypeName, it.getTypeSymId))
+      skip it
+      while it.hasMore:
+        result.add(toIR(it))
+        skip it
     of HderefX:
       var it = firstChild(c)
       return toIR(it)
@@ -710,11 +724,19 @@ proc toIR(n: NifCursor): CIRNode =
           reportIRError typ.info, "A variable can't be uninitialized to be translated to bytecode."
         result.add(toIR(typ))
       of AsgnS:
-        result = newCIRNode(c.info, cnkAsgn)
         var it = firstChild(c)
-        result.add(toIR(it))
+        let lhs = toIR(it)
         skip it
-        result.add(toIR(it))
+        let rhs = toIR(it)
+        if lhs.kind == cnkArrAt and lhs.args.len >= 2:
+          result = newCIRNode(c.info, cnkArrAsgnAt)
+          result.add(lhs.args[0])
+          result.add(lhs.args[1])
+          result.add(rhs)
+        else:
+          result = newCIRNode(c.info, cnkAsgn)
+          result.add(lhs)
+          result.add(rhs)
       of StmtsS, BlockS, ScopeS:
         result = newCIRNode(c.info, cnkStmtList)
         var it = c

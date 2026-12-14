@@ -231,6 +231,21 @@ proc getTypeName(ty: NifCursor): string =
       result = "uint"
   of BoolT:
     result = "bool"
+  of ArrayT:
+    var elemCur = firstChild(n)
+    var rangeCur = elemCur
+    skip rangeCur
+    let elemName = elemCur.getTypeName
+    var count = 0
+    if rangeCur.kind == TagLit and rangeCur.typeKind == RangetypeT:
+      var r = firstChild(rangeCur)
+      skip r # base int type
+      if r.kind == IntLit:
+        let lo = r.intValue
+        skip r
+        if r.kind == IntLit:
+          count = int(r.intValue - lo + 1)
+    result = "array[" & $count & "," & elemName & "]"
   of RefT:
     inc n
     if n.kind in {Symbol, SymbolDef}:
