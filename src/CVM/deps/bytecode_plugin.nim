@@ -65,7 +65,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
     result.withTree StmtsS, n.info:
       flushIRErrors(result)
     return
-
+  
   cache.semPass(irCode)
   if cache.missingTypes.len > 0:
     return needTypes(cache.missingTypes)

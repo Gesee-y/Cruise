@@ -602,7 +602,7 @@ proc toIR(n: NifCursor): CIRNode =
       result = newCIRNode(c.info, cnkInfix)
       var it = firstChild(c)
       result.add(newCIRSym(it.info, c.toInfixOp))
-      skip it # Skip type
+      if c.exprKind notin {AndX, OrX, XorX}: skip it # Skip type
 
       result.add(toIR(it))
       skip it
