@@ -192,7 +192,7 @@ proc getRawTypeKind*(t: NifCursor): TypeKind =
   case n.typeKind:
   of RefT:
    result = RefType
-  of EnumT:
+  of EnumT, AnumT:
    result = EnumType
   of ProcT, TemplateT, MethodT, IteratorT:
     result = ProcType
@@ -380,9 +380,10 @@ proc collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor
         if caseCur.hasMore and caseCur.kind == TagLit and caseCur.otherKind in {FldU, GfldU}:
           let discField = c.parseObjectField(caseCur)
           inst.addField discField
-          if discField.ty.len > 0 and discField.ty notin c.nameToId:
-            c.addInstance(TypeInst(kind: EnumType, name: discField.ty, size: 1))
-          let discTypeId = c.nameToId.getOrDefault(discField.ty, -1)
+          if discField.ty.len > 0 and discField.ty notin c.nameToId and discField.ty notin c.equivalences:
+            c.equivalences[discField.ty] = "uint8"
+          let resolvedDiscTy = c.equivalences.getOrDefault(discField.ty, discField.ty)
+          let discTypeId = c.nameToId.getOrDefault(resolvedDiscTy, -1)
           skip caseCur
           while caseCur.hasMore:
             if caseCur.kind == TagLit and caseCur.otherKind == OfU:
@@ -444,9 +445,10 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
     of EnumType:
       var baseCur = firstChild(body)
       let baseTyName = c.getTypeName(baseCur)
-      let baseId = c.nameToId.getOrDefault(baseTyName, -1)
-      result.size = if baseId >= 0: max(1, c.instances[baseId].size) else: 4
-      let enumTypeId = c.instances.len
+      let mappedTy = if baseTyName.len > 0: baseTyName else: "int32"
+      let baseId = c.nameToId.getOrDefault(mappedTy, -1)
+      c.equivalences[name] = mappedTy
+      result.kind = UnknownType
       var ordIdx = 0'i64
       skip baseCur
       while baseCur.hasMore:
@@ -463,7 +465,7 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
             if lit.kind == IntLit:
               val = lit.intValue
           c.enumValues[fieldSym] = val
-          c.variables[fieldSym] = enumTypeId
+          c.variables[fieldSym] = baseId
           inc ordIdx
         skip baseCur
     of RefType:
@@ -649,7 +651,8 @@ proc getType*(c: TypeCache, root: TypeInst, additional: seq[string]): TypeInst =
     if fid == -1: return TypeInst(kind: UnknownType)
     let field = inst.fields[fid]
 
-    var ty = c.nameToId.getOrDefault(field.ty, -1)
+    let fTy = c.equivalences.getOrDefault(field.ty, field.ty)
+    var ty = c.nameToId.getOrDefault(fTy, -1)
     if ty == -1: return TypeInst(kind: UnknownType)
     inst = c.instances[ty]
 
@@ -666,7 +669,8 @@ proc getType*(c: TypeCache, root: TypeInst, idx: int): TypeInst =
   if idx < inst.fields.len:
     let field = inst.fields[idx]
 
-    var ty = c.nameToId.getOrDefault(field.ty, -1)
+    let fTy = c.equivalences.getOrDefault(field.ty, field.ty)
+    var ty = c.nameToId.getOrDefault(fTy, -1)
     if ty == -1: return TypeInst(kind: UnknownType)
     inst = c.instances[ty]
 
