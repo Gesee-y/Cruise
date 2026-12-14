@@ -1223,11 +1223,58 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
       var res = [d * invDet, -b * invDet, -c * invDet, a * invDet]
       copyMem(addr vm.memory[dst], addr res[0], 16)
 
-    of vocInvert3, vocInvert4:
+    of vocInvert3:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      # Copy through for fallback if general 4x4 inverse not needed on CPU
-      copyMem(addr vm.memory[dst], unsafeAddr vm.memory[src], if op == vocInvert3: 36 else: 64)
+      var m: array[9, float32]
+      for i in 0 ..< 9:
+        m[i] = cast[ptr float32](unsafeAddr vm.memory[int(src) + i * 4])[]
+      let c00 = m[4] * m[8] - m[5] * m[7]
+      let c01 = -(m[3] * m[8] - m[5] * m[6])
+      let c02 = m[3] * m[7] - m[4] * m[6]
+      let c10 = -(m[1] * m[8] - m[2] * m[7])
+      let c11 = m[0] * m[8] - m[2] * m[6]
+      let c12 = -(m[0] * m[7] - m[1] * m[6])
+      let c20 = m[1] * m[5] - m[2] * m[4]
+      let c21 = -(m[0] * m[5] - m[2] * m[3])
+      let c22 = m[0] * m[4] - m[1] * m[3]
+      let det = m[0] * c00 + m[1] * c01 + m[2] * c02
+      let invDet = if abs(det) > 1e-6'f32: 1.0'f32 / det else: 0.0'f32
+      var res = [
+        c00 * invDet, c10 * invDet, c20 * invDet,
+        c01 * invDet, c11 * invDet, c21 * invDet,
+        c02 * invDet, c12 * invDet, c22 * invDet
+      ]
+      copyMem(addr vm.memory[dst], addr res[0], 36)
+
+    of vocInvert4:
+      dst = uint8(int(dst) + vm.registerBase)
+      src = uint8(int(src) + vm.registerBase)
+      var m: array[16, float32]
+      for i in 0 ..< 16:
+        m[i] = cast[ptr float32](unsafeAddr vm.memory[int(src) + i * 4])[]
+      var inv: array[16, float32]
+      inv[0]  =  m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10]
+      inv[4]  = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10]
+      inv[8]  =  m[4]*m[9]*m[15]  - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9]
+      inv[12] = -m[4]*m[9]*m[14]  + m[4]*m[10]*m[13] + m[8]*m[5]*m[14] - m[8]*m[6]*m[13] - m[12]*m[5]*m[10] + m[12]*m[6]*m[9]
+      inv[1]  = -m[1]*m[10]*m[15] + m[1]*m[11]*m[14] + m[9]*m[2]*m[15] - m[9]*m[3]*m[14] - m[13]*m[2]*m[11] + m[13]*m[3]*m[10]
+      inv[5]  =  m[0]*m[10]*m[15] - m[0]*m[11]*m[14] - m[8]*m[2]*m[15] + m[8]*m[3]*m[14] + m[12]*m[2]*m[11] - m[12]*m[3]*m[10]
+      inv[9]  = -m[0]*m[9]*m[15]  + m[0]*m[11]*m[13] + m[8]*m[1]*m[15] - m[8]*m[3]*m[13] - m[12]*m[1]*m[11] + m[12]*m[3]*m[9]
+      inv[13] =  m[0]*m[9]*m[14]  - m[0]*m[10]*m[13] - m[8]*m[1]*m[14] + m[8]*m[2]*m[13] + m[12]*m[1]*m[10] - m[12]*m[2]*m[9]
+      inv[2]  =  m[1]*m[6]*m[15]  - m[1]*m[7]*m[14]  - m[5]*m[2]*m[15] + m[5]*m[3]*m[14] + m[13]*m[2]*m[7]  - m[13]*m[3]*m[6]
+      inv[6]  = -m[0]*m[6]*m[15]  + m[0]*m[7]*m[14]  + m[4]*m[2]*m[15] - m[4]*m[3]*m[14] - m[12]*m[2]*m[7]  + m[12]*m[3]*m[6]
+      inv[10] =  m[0]*m[5]*m[15]  - m[0]*m[7]*m[13]  - m[4]*m[1]*m[15] + m[4]*m[3]*m[13] + m[12]*m[1]*m[7]  - m[12]*m[3]*m[5]
+      inv[14] = -m[0]*m[5]*m[14]  + m[0]*m[6]*m[13]  + m[4]*m[1]*m[14] - m[4]*m[2]*m[13] - m[12]*m[1]*m[6]  + m[12]*m[2]*m[5]
+      inv[3]  = -m[1]*m[6]*m[11]  + m[1]*m[7]*m[10]  + m[5]*m[2]*m[11] - m[5]*m[3]*m[10] - m[9]*m[2]*m[7]   + m[9]*m[3]*m[6]
+      inv[7]  =  m[0]*m[6]*m[11]  - m[0]*m[7]*m[10]  - m[4]*m[2]*m[11] + m[4]*m[3]*m[10] + m[8]*m[2]*m[7]   - m[8]*m[3]*m[6]
+      inv[11] = -m[0]*m[5]*m[11]  + m[0]*m[7]*m[9]   + m[4]*m[1]*m[11] - m[4]*m[3]*m[9]  - m[8]*m[1]*m[7]   + m[8]*m[3]*m[5]
+      inv[15] =  m[0]*m[5]*m[10]  - m[0]*m[6]*m[9]   - m[4]*m[1]*m[10] + m[4]*m[2]*m[9]  + m[8]*m[1]*m[6]   - m[8]*m[2]*m[5]
+      let det = m[0]*inv[0] + m[1]*inv[4] + m[2]*inv[8] + m[3]*inv[12]
+      let invDet = if abs(det) > 1e-6'f32: 1.0'f32 / det else: 0.0'f32
+      for i in 0 ..< 16:
+        inv[i] = inv[i] * invDet
+      copyMem(addr vm.memory[dst], addr inv[0], 64)
 
     of vocReflect2:
       dst = uint8(int(dst) + vm.registerBase)

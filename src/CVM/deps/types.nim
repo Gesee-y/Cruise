@@ -54,6 +54,7 @@ type
     ## Size in virtual-memory words. Primitive shader values occupy one word.
     size*: int
     scopeId: int
+    alias: bool
 
   ProcOverloadNode* = object
     id: int = -1
@@ -353,7 +354,8 @@ proc genContainerType(cache: TypeCache, tyDef: NifCursor): TypeInst =
       var c = firstChild(node)
       var ty = c
       skip ty
-      result = TypeInst(kind: ContainerType, name: name, returnType: cache.getTypeName(ty), size: 1)
+      result = TypeInst(kind: ContainerType, name: name, returnType: cache.getTypeName(ty), size: 1, 
+        alias: cache.getType(name.split(".")[0]).alias)
 
 proc parseObjectField(c: TypeCache, fieldCursor: NifCursor): TypeField =
   var field = firstChild(fieldCursor)
@@ -786,7 +788,7 @@ proc newTypeCache(): TypeCache =
 
   # Container types that returns a particular element type
   result.nameToId["seq"] = result.instances.len
-  result.instances.add TypeInst(kind: GenericContainerType, name: "seq", size:1)
+  result.instances.add TypeInst(kind: GenericContainerType, name: "seq", size:1, alias: true)
 
   # Builtin vector type
   result.newVectorType2("vec2i", "int32", 4)

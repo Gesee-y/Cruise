@@ -72,7 +72,7 @@ proc isValidDefinition(cache: var TypeCache, n: CIRNode, allowContainer = false)
   if cache.instances[typeId].kind in {ProcType, RefType}:
     reportSemError n.info, "Can't declare variable `" & vname & "` of type `" & tyName & "` `ref` or `proc` because pointers are unsupported."
     return false
-  if not allowContainer and cache.instances[typeId].kind == ContainerType:
+  if not allowContainer and cache.instances[typeId].kind == ContainerType and cache.instances[typeId].alias:
     reportSemError n.info, "Container type `" & tyName & "` for `" & vname & "` is only supported on `{.ssbo.}` shader parameters."
     return false
 

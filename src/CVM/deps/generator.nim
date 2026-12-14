@@ -355,6 +355,11 @@ proc unaryMathOpcode(name: string): VMOpCode =
   of "atanh": vocAtanh
   of "abs": vocAbsf
   of "inversesqrt": vocRsqrtf
+  of "sqrt": vocSqrtf
+  of "sin": vocSinf
+  of "cos": vocCosf
+  of "floor": vocFloorf
+  of "fract": vocFractf
   else: assert false, "Unsupported unary shading function: " & name
 
 # ################################################################################################################################ #
@@ -496,15 +501,25 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     let vecOp = vecMulResult.code
     let vecSize = vecMulResult.size
     if vecOp != vocNoOp:
-      let rVec = ctx.genExpr(lhsNode)
-      let rScalar = ctx.genExpr(rhsNode)
+      let vecOnLeft = lhsTyName.startsWith("vec")
+      let vecTyName = if vecOnLeft: lhsTyName else: rhsTyName
+      let rVec = ctx.genExpr(if vecOnLeft: lhsNode else: rhsNode)
+      let rScalar = ctx.genExpr(if vecOnLeft: rhsNode else: lhsNode)
       let vecDim = vecSize div 4
-      result = if target.size >= vecSize: target
-               elif rVec.isTemp: rVec
-               else: ctx.code.allocator.alloc(vecSize)
-      if result.pos != rVec.pos:
-        ctx.emitInst(vocMov, result.pos, rVec.pos, vecSize)
-      ctx.emitInst(vecOp, result.pos, rScalar.pos, vecDim)
+      if not vecOnLeft and opName == "-":
+        result = if target.size >= vecSize and target.pos != rVec.pos: target
+                 else: ctx.code.allocator.alloc(vecSize)
+        for lane in 0 ..< vecDim:
+          ctx.emitInst(vocMov, result.pos + lane * FLOAT_SIZE, rScalar.pos, FLOAT_SIZE)
+        let subOp = if vecTyName.endsWith("f"): vocSubf else: vocSubi
+        ctx.emitInst(subOp, result.pos, rVec.pos, vecDim)
+      else:
+        result = if target.size >= vecSize: target
+                 elif rVec.isTemp: rVec
+                 else: ctx.code.allocator.alloc(vecSize)
+        if result.pos != rVec.pos:
+          ctx.emitInst(vocMov, result.pos, rVec.pos, vecSize)
+        ctx.emitInst(vecOp, result.pos, rScalar.pos, vecDim)
       if result.pos != rVec.pos:
         ctx.freeIfTemp(rVec)
       ctx.freeIfTemp(rScalar)
@@ -692,7 +707,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     if procName in ["tan", "asin", "acos", "atan", "exp", "log", "exp2",
                     "log2", "ceil", "trunc", "round", "sign", "radians",
                     "degrees", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
-                    "inversesqrt"] and c.args.len == 2:
+                    "inversesqrt", "sqrt", "sin", "cos", "floor", "fract"] and c.args.len == 2:
       let arg = ctx.genExpr(c.args[1])
       let tyName = ctx.cache.inferType(c.args[1])
       let argSize = max(4, ctx.cache.getType(tyName).size)
