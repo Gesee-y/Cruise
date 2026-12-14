@@ -1226,7 +1226,7 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocInvert3:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var m: array[9, float32]
+      var m: array[9, float32] = [0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f]
       for i in 0 ..< 9:
         m[i] = cast[ptr float32](unsafeAddr vm.memory[int(src) + i * 4])[]
       let c00 = m[4] * m[8] - m[5] * m[7]
@@ -1250,7 +1250,8 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
     of vocInvert4:
       dst = uint8(int(dst) + vm.registerBase)
       src = uint8(int(src) + vm.registerBase)
-      var m: array[16, float32]
+      var m: array[16, float32] = [0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f]
       for i in 0 ..< 16:
         m[i] = cast[ptr float32](unsafeAddr vm.memory[int(src) + i * 4])[]
       var inv: array[16, float32]
