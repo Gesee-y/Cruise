@@ -471,6 +471,16 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
       result.associated = @[associated]
     else: discard
 
+proc isBacktickedOpName(shortName: string): bool =
+  if shortName.len == 0:
+    return false
+  if shortName in ["and", "or", "xor", "not", "mod", "div", "shl", "shr"]:
+    return true
+  for ch in shortName:
+    if ch notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}:
+      return true
+  false
+
 # Directly get informations about procs
 proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
   result = TypeInst()
@@ -478,6 +488,10 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
   var symNode = firstChild(pDef) # Definition of the proc
   if symNode.kind == SymbolDef:
     let name = symNode.symText
+    let shortName = name.split(".")[0]
+    let modTag = name.split(".")[^1]
+    if not modTag.startsWith(SYSTEM_MODULE) and isBacktickedOpName(shortName):
+      reportIRError symNode.info, "Operator or backticked proc definition `" & shortName & "` is unsupported in GPU shaders."
     result.name = name
 
     # Skip directly to parameters
