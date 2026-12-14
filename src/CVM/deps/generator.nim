@@ -1020,20 +1020,18 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     result = if returnSize == 0: CAllocation(pos: 0, size: 0)
              elif target.size >= returnSize: target
              else: ctx.code.allocator.alloc(returnSize)
-    # The call header has one byte for a register-file offset (memory is 256
-    # bytes). A saturated frame will be rejected by the VM's frame-size check.
-    let frameOffset = min(255, ctx.code.allocator.highWaterMark)
-    var argsToFree: seq[CAllocation] = @[]
+    var argAllocs: seq[CAllocation] = @[]
     var argumentBytes = 0
 
     for i in 1 ..< c.args.len:
       let argAlloc = ctx.genExpr(c.args[i])
       ctx.emitInst(vocPush, argAlloc.pos, 0, argAlloc.size)
       argumentBytes += argAlloc.size
-      argsToFree.add(argAlloc)
+      argAllocs.add(argAlloc)
 
-    for argAlloc in argsToFree:
-      ctx.freeIfTemp(argAlloc)
+    # The call header has one byte for a register-file offset (memory is 256
+    # bytes). Compute after argument evaluation so nested calls cannot overlap.
+    let frameOffset = min(255, ctx.code.allocator.highWaterMark)
 
     let procPos = ctx.code.procTable.getOrDefault(procName, -1)
 
@@ -1045,6 +1043,19 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     let packedFrameInfo = (uint32(max(0, calleeFrameSize)) shl 16) or
                           uint32(argumentBytes and 0xFFFF)
     ctx.emitWord(packedFrameInfo)
+
+    if c.args[0].kind in {cnkSym, cnkRSym} and c.args[0].tid >= 0 and c.args[0].tid < ctx.cache.instances.len:
+      let procInst = ctx.cache.instances[c.args[0].tid]
+      var paramOffset = 0
+      for i in 0 ..< min(procInst.fields.len, argAllocs.len):
+        let f = procInst.fields[i]
+        let fsize = max(1, ctx.cache.getType(f.ty).size)
+        if (VarF in f.subinfo or OutF in f.subinfo) and c.args[i + 1].kind in {cnkSym, cnkRSym}:
+          ctx.emitInst(vocMov, argAllocs[i].pos, frameOffset + paramOffset, fsize)
+        paramOffset += fsize
+
+    for argAlloc in argAllocs:
+      ctx.freeIfTemp(argAlloc)
 
     if procPos < 0 or calleeFrameSize < 0:
       var list = ctx.code.callToPatch.getOrDefault(procName, @[])
