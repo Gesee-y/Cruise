@@ -455,6 +455,73 @@ proc lowerCaseStmt(cache: var TypeCache, n: var CIRNode, inFunc: bool) =
 
   cache.resolveNode(n, inFunc = inFunc)
 
+proc assignBranchResult(branchBody: var CIRNode, tmpSym: CIRNode) =
+  if branchBody.kind == cnkStmtList and branchBody.args.len > 0:
+    assignBranchResult(branchBody.args[^1], tmpSym)
+  else:
+    var asgn = newCIRNode(branchBody.info, cnkAsgn)
+    asgn.add(tmpSym)
+    asgn.add(branchBody)
+    branchBody = asgn
+
+proc firstBranchValue(ifNode: CIRNode): CIRNode =
+  if ifNode.args.len == 0:
+    return newCIRNode(ifNode.info, cnkEmpty)
+  let b = ifNode.args[0]
+  var cur = if b.kind == cnkElifBranch and b.args.len > 1: b.args[1]
+            elif b.kind == cnkElse and b.args.len > 0: b.args[0]
+            else: newCIRNode(ifNode.info, cnkEmpty)
+  while cur.kind in {cnkStmtList, cnkStmtListExpr} and cur.args.len > 0:
+    cur = cur.args[^1]
+  result = cur
+
+proc hoistIfExpr(cache: var TypeCache, expr: var CIRNode, hoisted: var seq[CIRNode], inFunc: bool) =
+  case expr.kind
+  of cnkIfStmt:
+    var sample = firstBranchValue(expr)
+    cache.resolveNode(sample, inFunc = inFunc)
+    let ifType = cache.inferTypeOrAdd(sample)
+    let tmpName = "`ifTmp_" & $expr.info.line & "_" & $expr.info.col & "_" & $cache.variables.len
+    var tmpDecl = newCIRNode(expr.info, cnkVarTy)
+    var sd = newCIRNode(expr.info, cnkSymDef)
+    sd.add(newCIRSym(expr.info, tmpName))
+    sd.add(newCIRSym(expr.info, ifType))
+    tmpDecl.add(sd)
+
+    let tmpSym = newCIRSym(expr.info, tmpName)
+    for branch in expr.args.mitems:
+      if branch.kind == cnkElifBranch and branch.args.len > 1:
+        assignBranchResult(branch.args[1], tmpSym)
+      elif branch.kind == cnkElse and branch.args.len > 0:
+        assignBranchResult(branch.args[0], tmpSym)
+
+    hoisted.add(tmpDecl)
+    hoisted.add(expr)
+    expr = tmpSym
+  of cnkStmtListExpr:
+    if expr.args.len > 0:
+      for i in 0 ..< expr.args.len - 1:
+        hoisted.add(expr.args[i])
+      expr = expr.args[^1]
+      cache.hoistIfExpr(expr, hoisted, inFunc)
+  of cnkSym, cnkRSym, cnkIntLit, cnkUintLit, cnkCharLit, cnkFloatLit, cnkBoolLit, cnkEmpty:
+    discard
+  else:
+    let startIdx = if expr.kind in {cnkCall, cnkInfix, cnkPrefix, cnkConv}: 1 else: 0
+    for i in startIdx ..< expr.args.len:
+      cache.hoistIfExpr(expr.args[i], hoisted, inFunc)
+
+proc wrapHoisted(cache: var TypeCache, n: var CIRNode, hoisted: seq[CIRNode], inFunc: bool): bool =
+  if hoisted.len == 0:
+    return false
+  var stmts = newCIRNode(n.info, cnkStmtList)
+  for h in hoisted:
+    stmts.add(h)
+  stmts.add(n)
+  n = stmts
+  cache.resolveNode(n, inFunc = inFunc)
+  return true
+
 proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
   case n.kind
   of cnkSym:
@@ -489,7 +556,24 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
     cache.transpilation.incl(tmGLSL33)
   of cnkTriggerCLTranspilation:
     cache.transpilation.incl(tmOpenCL)
+  of cnkVarTy:
+    if n.args.len > 1:
+      var hoisted: seq[CIRNode] = @[]
+      cache.hoistIfExpr(n.args[1], hoisted, inFunc)
+      if cache.wrapHoisted(n, hoisted, inFunc): return
+    for arg in n.args.mitems:
+      cache.resolveNode(arg, inFunc = inFunc)
+  of cnkReturnStmt:
+    if n.args.len > 0 and n.args[0].kind != cnkEmpty:
+      var hoisted: seq[CIRNode] = @[]
+      cache.hoistIfExpr(n.args[0], hoisted, inFunc)
+      if cache.wrapHoisted(n, hoisted, inFunc): return
+    for arg in n.args.mitems:
+      cache.resolveNode(arg, inFunc = inFunc)
   of cnkAsgn:
+    var hoisted: seq[CIRNode] = @[]
+    cache.hoistIfExpr(n.args[1], hoisted, inFunc)
+    if cache.wrapHoisted(n, hoisted, inFunc): return
     cache.resolveNode(n.args[0], inFunc=inFunc)
     cache.resolveNode(n.args[1], inFunc=inFunc)
 
