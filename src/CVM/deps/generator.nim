@@ -1079,6 +1079,9 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       for i in 0 ..< min(procInst.fields.len, argAllocs.len):
         let f = procInst.fields[i]
         let fsize = max(1, ctx.cache.getType(f.ty).size)
+
+        # Var/Out parameter gets back the value. For the VM simplicity, everythin is passed by value
+        # So that's why we need to copy back
         if (VarF in f.subinfo or OutF in f.subinfo) and c.args[i + 1].kind in {cnkSym, cnkRSym}:
           ctx.emitInst(vocMov, argAllocs[i].pos, frameOffset + paramOffset, fsize)
         paramOffset += fsize
