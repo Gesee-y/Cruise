@@ -1,4 +1,4 @@
-import ../../../src/cvm/bytecode
+import ../../../src/CVM/bytecode
 
 translateToBytecode()
 setShaderName("tests/cvm/shaders/err_backtick_proc")

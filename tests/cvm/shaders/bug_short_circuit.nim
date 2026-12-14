@@ -1,4 +1,4 @@
-import ../../../src/cvm/bytecode
+import ../../../src/CVM/bytecode
 
 translateToBytecode()
 setShaderName("bug_short_circuit")
