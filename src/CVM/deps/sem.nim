@@ -26,7 +26,7 @@ proc extendLifetime(cache: var TypeCache, n: CIRNode, pos: LineInfo) =
     except:
       discard
 
-proc isValidDefinition(cache: var TypeCache, n: CIRNode): bool =
+proc isValidDefinition(cache: var TypeCache, n: CIRNode, allowContainer = false): bool =
   result = true
   let ty = n.args[1].name
   let vname = n.args[0].name
@@ -44,6 +44,9 @@ proc isValidDefinition(cache: var TypeCache, n: CIRNode): bool =
 
   if cache.instances[typeId].kind in {ProcType, RefType}:
     reportSemError n.info, "Can't declare variable `" & vname & "` of type `" & tyName & "` `ref` or `proc` because pointers are unsupported."
+    return false
+  if not allowContainer and cache.instances[typeId].kind == ContainerType:
+    reportSemError n.info, "Container type `" & tyName & "` for `" & vname & "` is only supported on `{.ssbo.}` shader parameters."
     return false
 
 proc getTypeName(cache: TypeCache, n: CIRNode): string =
@@ -128,7 +131,7 @@ proc registerVertexInput(cache: var TypeCache, n: CIRNode) =
 
 proc registerSSBO(cache: var TypeCache, n: CIRNode) =
   let vname = n.args[0].name
-  if cache.isValidDefinition(n):
+  if cache.isValidDefinition(n, allowContainer = true):
     let typeId = cache.getTypeId(n.args[1])
     cache.variables[vname] = typeId
     cache.liveness[vname] = CLiveness(birth: n.args[0].info, dead: n.args[0].info)

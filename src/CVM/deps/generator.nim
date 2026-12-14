@@ -531,6 +531,35 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
         ctx.freeIfTemp(lhs)
       return
 
+    if opName in ["and", "or"] and operandTyName == "bool":
+      let r1 = ctx.genExpr(lhsNode)
+      result = if target.pos != -1: target
+               elif r1.isTemp: r1
+               else: ctx.code.allocator.alloc(1)
+      if result.pos != r1.pos:
+        ctx.emitInst(vocMov, result.pos, r1.pos, 1)
+      ctx.freeIfTemp(r1)
+      ctx.emitInst(vocJmpFalse, result.pos, 0, 0)
+      let falsePatch = ctx.code.data.len
+      ctx.emitWord(0u32)
+      if opName == "and":
+        let r2 = ctx.genExpr(rhsNode, target = result)
+        if r2.pos != result.pos:
+          ctx.emitInst(vocMov, result.pos, r2.pos, 1)
+        ctx.freeIfTemp(r2)
+        ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
+      else:
+        ctx.emitInst(vocJmp, 0, 0, 0)
+        let endPatch = ctx.code.data.len
+        ctx.emitWord(0u32)
+        ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
+        let r2 = ctx.genExpr(rhsNode, target = result)
+        if r2.pos != result.pos:
+          ctx.emitInst(vocMov, result.pos, r2.pos, 1)
+        ctx.freeIfTemp(r2)
+        ctx.code.data[endPatch] = uint32(ctx.code.data.len)
+      return
+
     # Generating regular opcode
     # Use `load` for constant
     # etc etc 
