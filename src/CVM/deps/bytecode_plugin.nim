@@ -47,10 +47,10 @@ proc markDeclaredTypeSyms(root: NifCursor; requested: var HashSet[SymId]) =
 
 proc generateBytecode(n: var NifCursor): NifBuilder =
   var cache = newTypeCache()
-  result = createTree()
   var source = n
   let defs = loadTypeDefinitions()
-
+  result = createTree()
+  
   cache.collectTypeDecls(source)
   cache.collectTypeDecls(defs)
   markDeclaredTypeSyms(source, cache.requestedTypes)
@@ -111,7 +111,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   ctx.emitInst(vocJmp, 0, 0, 0)
   ctx.emitWord(cast[uint32](-1i32))
   ctx.genStmt(irCode)
-  
+
   if ctx.entryPoint > 0: 
     ctx.code.data[1] = uint32(ctx.entryPoint) 
   # The plugin API currently returns a NIF tree. Keep the source unchanged

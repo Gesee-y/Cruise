@@ -19,12 +19,9 @@ proc resolveSymbol(cache: var TypeCache, n: CIRNode) =
     discard
 
 proc extendLifetime(cache: var TypeCache, n: CIRNode, pos: LineInfo) =
-  echo "extending"
-  echo n.kind
   if n.kind in {cnkSym, cnkSymDef}:
     try:
       let name = if n.kind == cnkSymDef: n.args[0].name else: n.name
-      echo "extended: ", name
       cache.liveness[name].dead = pos
     except:
       discard
@@ -386,7 +383,7 @@ proc resolveCall(cache: var TypeCache, n: var CIRNode) =
   for i in 1 ..< n.args.len:
     cache.resolveNode(n.args[i], inFunc=true)
     argTypes.add(cache.inferTypeOrAdd(n.args[i]))
-
+    
   let procId = cache.resolveProc(n, argTypes)
   n.args[0] = newCIRRSym(n.args[0].info, funcName, procId)
 
@@ -594,6 +591,7 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
       if not inFunc:
         reportSemError n.info, "Top level statements are unsupported on GPU."
       cache.resolveCall(n)
+
   of cnkCall, cnkPrefix:
     if not inFunc:
       reportSemError n.info, "Top level statements are unsupported on GPU."

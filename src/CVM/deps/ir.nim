@@ -601,7 +601,6 @@ proc toIR(n: NifCursor): CIRNode =
     of AddX, SubX, MulX, DivX, EqX, NeqX, LtX, LeX, AndX, OrX, XorX:
       result = newCIRNode(c.info, cnkInfix)
       var it = firstChild(c)
-      var ty {.used.} = it.getTypeName
       result.add(newCIRSym(it.info, c.toInfixOp))
       skip it # Skip type
 
@@ -612,7 +611,7 @@ proc toIR(n: NifCursor): CIRNode =
       var it = firstChild(c)
       result = newCIRNode(c.info, cnkPrefix)
       result.add(newCIRSym(c.info, toPrefixOp(c)))
-      skip it
+      if c.exprKind == NegX: skip(it)
       result.add(toIR(it))
     of InfixX:
       result = newCIRNode(c.info, cnkInfix)
