@@ -1254,7 +1254,8 @@ proc runVM*(vm: var CpuVm, program: openArray[uint32]) =
         0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f]
       for i in 0 ..< 16:
         m[i] = cast[ptr float32](unsafeAddr vm.memory[int(src) + i * 4])[]
-      var inv: array[16, float32]
+      var inv: array[16, float32] = [0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f]
       inv[0]  =  m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10]
       inv[4]  = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10]
       inv[8]  =  m[4]*m[9]*m[15]  - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9]
