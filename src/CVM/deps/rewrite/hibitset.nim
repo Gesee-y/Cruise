@@ -5,15 +5,6 @@
 {.feature: "staticContracts".}
 import std/[assertions]
 
-type
-  ## A 4-bit Hierarchical bitset for allocation
-  ## Allows us to quickly get an available memory chuck when allocating
-  BitBlock = uint8
-  CAHiBitSet* = object
-    layer0: seq[uint8] # Get to know if 4 bits are used
-    layer1: seq[uint8] # Get to know if 16 bits are used
-    layer2: seq[uint8] # Get to know if 64 bits are used
-
 const
   L0_BITS*  = 4
   L0_SHIFT* = 2
@@ -23,6 +14,16 @@ const
   L0_FULL*  = 0xF.uint8
   MAX_IDX = high(int)
   MAX_L0 = MAX_IDX shr L0_SHIFT 
+
+type
+  ## A 4-bit Hierarchical bitset for allocation
+  ## Allows us to quickly get an available memory chuck when allocating
+  BitBlock = uint8
+  CAHiBitSet* = object
+    layer0: seq[uint8] # Get to know if 4 bits are used
+    layer1: seq[uint8] # Get to know if 16 bits are used
+    layer2: seq[uint8] # Get to know if 64 bits are used
+  AllocPos* = range[0..MAX_IDX-1]
 
 func firstSetBit(v: BitBlock): int {.inline.} =
   ## Returns the index of the least significant set bit. `v` must be non-zero.
@@ -151,7 +152,7 @@ func clear*(h: var CAHiBitSet) =
   for i in 0..<h.layer1.len: h.layer1[i] = 0
   for i in 0..<h.layer2.len: h.layer2[i] = 0
 
-func getSpace*(c: var CAHiBitSet, size: Natural = 4, elemSize: Natural = 0): int =
+func getSpace*(c: var CAHiBitSet, size: Natural = 4, elemSize: Natural = 0): AllocPos =
   ## Return the starting point of the index with enough space for the request.
   ## `size` in words (needed slots = size * 2)
   if size <= 0: return 0
