@@ -769,7 +769,12 @@ proc toIR(n: NifCursor): CIRNode =
 
         let isMainEntry = shortName == MAIN_ENTRY_NAME
         let parts = name.split(".")
-        if isMainEntry and parts.len > 1 and parts[1].len > 0 and parts[1][0] > '0':
+
+        # Empty proc name aren't possible
+        {.assume: parts.len > 1.}
+
+        let versionPart = parts[1]
+        if isMainEntry and versionPart.len > 0 and versionPart[0] > '0':
           reportError c.info, "Can't have multiple `main` entry point for GPU program."
         result.add(newCIRSym(symNode.info, name))
 
