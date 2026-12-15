@@ -12,10 +12,10 @@ type
     tmGLSL33
     tmOpenCL
 
-include "errors.nim"
+import errors
+import allocator
+import vmops
 include "types.nim"
-include "allocator.nim"
-include "vmops.nim"
 include "ir.nim"
 include "sem.nim"
 include "rewriter.nim"
@@ -29,8 +29,6 @@ proc writeBackendSource(path, source: string) =
   f.write(source)
   close(f)
 
-proc getShaderName(n: NifCursor): string =
-  result = "generated"
 
 proc markDeclaredTypeSyms(root: NifCursor; requested: var HashSet[SymId]) =
   var c = root
@@ -38,8 +36,7 @@ proc markDeclaredTypeSyms(root: NifCursor; requested: var HashSet[SymId]) =
     return
   if c.stmtKind == TypeS:
     let td = asTypeDecl(c)
-    if td.name.kind == SymbolDef:
-      requested.incl(td.name.symId)
+    requested.incl(td.name.symId)
   c.into:
     while c.hasMore:
       markDeclaredTypeSyms(c, requested)
