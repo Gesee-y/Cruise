@@ -17,8 +17,7 @@ proc resolveSymbol(cache: var TypeCache, n: CIRNode) =
 
 proc extendLifetime(cache: var TypeCache, n: CIRNode, pos: LineInfo) =
   if n.kind == cnkSymDef:
-    {.assume: n.args.len >= 1.}
-    setSymDeath(n.args[0].name, pos)
+    setSymDeath(n.getArg(0).name, pos)
   elif n.kind == cnkSym:
     setSymDeath(n.name, pos)
 
@@ -48,10 +47,9 @@ proc ensureArrayType(cache: var TypeCache, tyName: string): int =
   )
 
 proc isValidDefinition(cache: var TypeCache, n: CIRNode, allowContainer = false): bool =
-  {.assume: n.args.len >= 2.}
   result = true
-  let ty = n.args[1].name
-  let vname = n.args[0].name
+  let ty = n.getArg(1).name
+  let vname = n.getArg(0).name
   let tyName = cache.equivalences.getOrDefault(ty, ty)
   var typeId = cache.nameToId.getOrDefault(tyName, -1)
   if typeId < 0:
@@ -61,8 +59,8 @@ proc isValidDefinition(cache: var TypeCache, n: CIRNode, allowContainer = false)
   if typeId < 0:
     typeId = cache.ensureArrayType(tyName)
   if typeId < 0 or typeId >= cache.instances.len:
-    if n.args[1].kind == cnkSym:
-      cache.addMissingType(n.args[1].symId)
+    if n.getArg(1).kind == cnkSym:
+      cache.addMissingType(n.getArg(1).symId)
     reportError n.info, "Unknown type `" & tyName & "` for variable/uniform `" & vname  & "`. Maybe the type is not native to GPU or undeclared in the current module."
     return false
 
@@ -86,27 +84,25 @@ proc getTypeId(cache: var TypeCache, n: CIRNode): int =
 
 proc registerSymWithLiveness(cache: var TypeCache, symDef: CIRNode, allowContainer = false): int =
   {.assume: symDef.args.len >= 2.}
-  let vname = symDef.args[0].name
+  let vname = symDef.getArg(0).name
   if not cache.isValidDefinition(symDef, allowContainer = allowContainer):
     return -1
-  let typeId = cache.getTypeId(symDef.args[1])
+  let typeId = cache.getTypeId(symDef.getArg(1))
   setSymType(vname, typeId)
-  setLiveness(vname, CLiveness(birth: symDef.args[0].info, dead: symDef.args[0].info))
+  setLiveness(vname, CLiveness(birth: symDef.getArg(0).info, dead: symDef.getArg(0).info))
   result = typeId
 
 proc registerDefinition(cache: var TypeCache, n: CIRNode) =
   discard cache.registerSymWithLiveness(n)
 
 proc registerUniform(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 1 and n.args[0].args.len >= 2.}
-  let typeId = cache.registerSymWithLiveness(n.args[0])
+  let typeId = cache.registerSymWithLiveness(n.getArg(0))
   if typeId >= 0:
-    cache.addUniform(n.args[0].args[0].name, typeId)
+    cache.addUniform(n.getArg(0).getArg(0).name, typeId)
 
 proc registerFragment(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 2.}
-  let vname = n.args[0].name
-  let tyName = cache.getTypeName(n.args[1])
+  let vname = n.getArg(0).name
+  let tyName = cache.getTypeName(n.getArg(1))
   if tyName != "vec4f":
     reportError n.info, "Fragment shader output should be a `vec4f`"
   if cache.registerSymWithLiveness(n) >= 0:
@@ -124,50 +120,43 @@ proc addShaderBlockItem(items: var seq[ShaderBlockItem], name, typeName: string,
                             offset: offset, size: size)
 
 proc registerVertex(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 2.}
   if cache.registerSymWithLiveness(n) >= 0:
-    cache.shaderParams.vertOut = n.args[0].name
+    cache.shaderParams.vertOut = n.getArg(0).name
 
 proc registerVertexVarying(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 2.}
   let typeId = cache.registerSymWithLiveness(n)
   if typeId >= 0:
     let size = max(1, cache.typeSize(typeId))
-    addShaderBlockItem(cache.shaderParams.vertVaryings, n.args[0].name, cache.getTypeName(n.args[1]), size, n.info)
+    addShaderBlockItem(cache.shaderParams.vertVaryings, n.getArg(0).name, cache.getTypeName(n.getArg(1)), size, n.info)
 
 proc registerFragmentInput(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 2.}
   let typeId = cache.registerSymWithLiveness(n)
   if typeId >= 0:
     let size = max(1, cache.typeSize(typeId))
-    addShaderBlockItem(cache.shaderParams.fragInputs, n.args[0].name, cache.getTypeName(n.args[1]), size, n.info)
+    addShaderBlockItem(cache.shaderParams.fragInputs, n.getArg(0).name, cache.getTypeName(n.getArg(1)), size, n.info)
 
 proc registerVertexInput(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 2.}
   let typeId = cache.registerSymWithLiveness(n)
   if typeId >= 0:
     let size = max(1, cache.typeSize(typeId))
-    addShaderBlockItem(cache.shaderParams.vertInputs, n.args[0].name, cache.getTypeName(n.args[1]), size, n.info)
+    addShaderBlockItem(cache.shaderParams.vertInputs, n.getArg(0).name, cache.getTypeName(n.getArg(1)), size, n.info)
 
 proc registerSSBO(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 2.}
   let typeId = cache.registerSymWithLiveness(n, allowContainer = true)
   if typeId >= 0:
-    cache.addSSBO(n.args[0].name, typeId)
+    cache.addSSBO(n.getArg(0).name, typeId)
 
 proc registerTexture(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 1 and n.args[0].args.len >= 2.}
-  let vname = n.args[0].args[0].name
-  if cache.isValidDefinition(n.args[0]):
+  let vname = n.getArg(0).getArg(0).name
+  if cache.isValidDefinition(n.getArg(0)):
     let typeId = cache.nameToId.getOrDefault("sampler2D", -1)
     setSymType(vname, typeId)
     cache.addTexture(vname, typeId)
 
 proc registerGlobalIndex(cache: var TypeCache, n: CIRNode) =
-  {.assume: n.args.len >= 2.}
   let typeId = cache.registerSymWithLiveness(n)
   if typeId >= 0:
-    cache.addGlobalIndex(n.args[0].name, typeId)
+    cache.addGlobalIndex(n.getArg(0).name, typeId)
 
 proc isWildCardType(ty: string): bool =
   return ty == "int" or ty == "float" or ty == "uint"
@@ -239,16 +228,16 @@ proc inferTypeOrAdd*(cache: var TypeCache, node: var CIRNode): string =
       
   of cnkDotExpr:
     {.assume: node.args.len >= 2.}
-    var r = cache.inferTypeOrAdd(node.args[0])
-    var current = node.args[1]
+    var r = cache.inferTypeOrAdd(node.getArg(0))
+    var current = node.getArg(1)
     var fields: seq[string] = @[]
 
     while current.kind == cnkDotExpr:
       {.assume: current.args.len >= 2.}
       # Since fields name are unique and already validated
       # We can normalize them to only the first part of the Nimony's symbol
-      let f = firstDotPart(current.args[0].name)
-      current = current.args[1]
+      let f = firstDotPart(current.getArg(0).name)
+      current = current.getArg(1)
       fields.add(f)
     
     fields.add(firstDotPart(current.name))
@@ -256,41 +245,41 @@ proc inferTypeOrAdd*(cache: var TypeCache, node: var CIRNode): string =
 
   of cnkObjConstr, cnkBracket:
     {.assume: node.args.len >= 1.}
-    result = node.args[0].name
+    result = node.getArg(0).name
 
   of cnkArrAt:
     {.assume: node.args.len >= 2.}
-    let t = cache.inferTypeOrAdd(node.args[0])
+    let t = cache.inferTypeOrAdd(node.getArg(0))
     result = cache.typeReturn(t)
 
   of cnkInfix:
     {.assume: node.args.len >= 3.}
-    if node.args[0].name.isInplaceOperator:
-      result = cache.inferTypeOrAdd(node.args[1])
+    if node.getArg(0).name.isInplaceOperator:
+      result = cache.inferTypeOrAdd(node.getArg(1))
     else:
-      if node.args[0].kind == cnkSym:
+      if node.getArg(0).kind == cnkSym:
         resolveCall(cache, node)
       {.assume: node.args.len >= 1.}
-      let tid = node.args[0].tid
+      let tid = node.getArg(0).tid
       if tid >= 0 and tid < cache.instances.len:
         result = cache.instances[tid].returnType
 
   of cnkPrefix, cnkCall:
     {.assume: node.args.len >= 1.}
-    if node.args[0].kind == cnkSym:
+    if node.getArg(0).kind == cnkSym:
       resolveCall(cache, node)
     {.assume: node.args.len >= 1.}
-    let tid = node.args[0].tid
+    let tid = node.getArg(0).tid
     if tid >= 0 and tid < cache.instances.len:
       result = cache.instances[tid].returnType
 
   of cnkConv:
     {.assume: node.args.len >= 2.}
-    result = node.args[0].name
+    result = node.getArg(0).name
 
   of cnkFma, cnkRsqrt:
     {.assume: node.args.len >= 1.}
-    var operand = node.args[0]
+    var operand = node.getArg(0)
     result = cache.inferTypeOrAdd(operand)
     
   else:
@@ -324,14 +313,14 @@ proc inferType*(cache: var TypeCache, node: CIRNode): string =
       result = cache.instances[node.tid].name
   of cnkDotExpr:
     {.assume: node.args.len >= 2.}
-    var r = cache.inferType(node.args[0])
-    var current = node.args[1]
+    var r = cache.inferType(node.getArg(0))
+    var current = node.getArg(1)
     var fields: seq[string] = @[]
 
     while current.kind == cnkDotExpr:
       {.assume: current.args.len >= 2.}
-      let f = firstDotPart(current.args[0].name)
-      current = current.args[1]
+      let f = firstDotPart(current.getArg(0).name)
+      current = current.getArg(1)
       fields.add(f)
     
     fields.add(firstDotPart(current.name))
@@ -339,35 +328,35 @@ proc inferType*(cache: var TypeCache, node: CIRNode): string =
 
   of cnkObjConstr, cnkBracket:
     {.assume: node.args.len >= 1.}
-    result = node.args[0].name
+    result = node.getArg(0).name
 
   of cnkArrAt:
     {.assume: node.args.len >= 2.}
-    let t = cache.inferType(node.args[0])
+    let t = cache.inferType(node.getArg(0))
     result = cache.typeReturn(t)
 
   of cnkInfix:
     {.assume: node.args.len >= 3.}
-    if node.args[0].name.isInplaceOperator:
-      result = cache.inferType(node.args[1])
+    if node.getArg(0).name.isInplaceOperator:
+      result = cache.inferType(node.getArg(1))
     else:
-      let tid = node.args[0].tid
+      let tid = node.getArg(0).tid
       if tid >= 0 and tid < cache.instances.len:
         result = cache.instances[tid].returnType
 
   of cnkPrefix, cnkCall:
     {.assume: node.args.len >= 1.}
-    let tid = node.args[0].tid
+    let tid = node.getArg(0).tid
     if tid >= 0 and tid < cache.instances.len:
       result = cache.instances[tid].returnType
 
   of cnkConv:
     {.assume: node.args.len >= 2.}
-    result = node.args[0].name
+    result = node.getArg(0).name
 
   of cnkFma, cnkRsqrt:
     {.assume: node.args.len >= 1.}
-    var operand = node.args[0]
+    var operand = node.getArg(0)
     result = cache.inferType(operand)
     
   else:
@@ -376,8 +365,7 @@ proc inferType*(cache: var TypeCache, node: CIRNode): string =
   result = cache.equivalences.getOrDefault(result, result)
 
 proc resolveProc*(c: TypeCache, n: CIRNode, argTypes: seq[string]): int =
-  {.assume: n.args.len >= 1.}
-  let fullName = n.args[0].name
+  let fullName = n.getArg(0).name
   let shortName = firstDotPart(fullName)
   let name = if shortName in c.functions: shortName else: fullName
 
@@ -394,11 +382,14 @@ proc resolveProc*(c: TypeCache, n: CIRNode, argTypes: seq[string]): int =
   var pos = 0
   
   for argTy in argTypes:
+
+    # This guard is true as `pos` is increased `argTypes.len` times, starting from 0
+    {.assume: pos >= 0 and pos < argTypes.len.}
     if currentNodeId < 0 or currentNodeId >= overload.nodes.len:
       return -1
     var nextId = overload.nodes[currentNodeId].children.getOrDefault(argTy, -1)
     if nextId < 0 and isWildCardType(argTy):
-      let errInfo = if pos < n.args.len: n.args[pos].info else: n.info
+      let errInfo = n.getArg(pos).info
       let ty = overload.nodes[currentNodeId].findSimilar(argTy, errInfo, pos)
       nextId = overload.nodes[currentNodeId].children.getOrDefault(ty, -1)
     if nextId < 0 and name in ["==", "!=", "<", "<="] and c.typeKind(argTy) == EnumType:
@@ -418,20 +409,18 @@ proc resolveProc*(c: TypeCache, n: CIRNode, argTypes: seq[string]): int =
     inc pos
 
 proc resolveCall(cache: var TypeCache, n: var CIRNode) =
-  {.assume: n.args.len >= 1.}
-  let fullName = n.args[0].name
+  let fullName = n.getArg(0).name
   let shortName = firstDotPart(fullName)
   let funcName = if shortName in cache.functions: shortName else: fullName
   var argTypes: seq[string] = @[]
 
   for i in 1 ..< n.args.len:
-    cache.resolveNode(n.args[i], inFunc=true)
+    cache.resolveNode(n.getArg(i), inFunc=true)
     {.assume: i < n.args.len.}
-    argTypes.add(cache.inferTypeOrAdd(n.args[i]))
+    argTypes.add(cache.inferTypeOrAdd(n.getArg(i)))
     
   let procId = cache.resolveProc(n, argTypes)
-  {.assume: n.args.len >= 1.}
-  n.args[0] = newCIRRSym(n.args[0].info, funcName, procId)
+  n.getArg(0) = newCIRRSym(n.getArg(0).info, funcName, procId)
 
 proc makeCaseInfix(info: LineInfo, op: string, lhs, rhs: CIRNode): CIRNode =
   result = newCIRNode(info, cnkInfix)
@@ -441,28 +430,26 @@ proc makeCaseInfix(info: LineInfo, op: string, lhs, rhs: CIRNode): CIRNode =
 
 proc buildRangeMatchCond(info: LineInfo, selRef, item: CIRNode): CIRNode =
   if item.kind == cnkRange and item.args.len >= 2:
-    let geLow = makeCaseInfix(info, "<=", item.args[0], selRef)
-    let leHigh = makeCaseInfix(info, "<=", selRef, item.args[1])
+    let geLow = makeCaseInfix(info, "<=", item.getArg(0), selRef)
+    let leHigh = makeCaseInfix(info, "<=", selRef, item.getArg(1))
     result = makeCaseInfix(info, "and", geLow, leHigh)
   else:
     result = makeCaseInfix(info, "==", selRef, item)
 
 proc buildOfBranchCond(info: LineInfo, selRef, rangesNode: CIRNode): CIRNode =
   assert rangesNode.args.len > 0, "Case `of` branch must have at least one range/value."
-  result = buildRangeMatchCond(info, selRef, rangesNode.args[0])
+  result = buildRangeMatchCond(info, selRef, rangesNode.getArg(0))
   for i in 1 ..< rangesNode.args.len:
-    let nextCond = buildRangeMatchCond(info, selRef, rangesNode.args[i])
+    let nextCond = buildRangeMatchCond(info, selRef, rangesNode.getArg(i))
     result = makeCaseInfix(info, "or", result, nextCond)
 
 proc lowerCaseStmt(cache: var TypeCache, n: var CIRNode, inFunc: bool) =
-  {.assume: n.args.len >= 2.}
-  cache.resolveNode(n.args[0], inFunc = inFunc)
-  {.assume: n.args.len >= 2.}
-  let selType = cache.inferTypeOrAdd(n.args[0])
+  cache.resolveNode(n.getArg(0), inFunc = inFunc)
+  let selType = cache.inferTypeOrAdd(n.getArg(0))
   let info = n.info
 
-  var needTemp = n.args[0].kind notin {cnkSym, cnkRSym}
-  var selRef = n.args[0]
+  var needTemp = n.getArg(0).kind notin {cnkSym, cnkRSym}
+  var selRef = n.getArg(0)
   var tmpDecl = default(CIRNode)
   if needTemp:
     let tmpName = "`caseSel_" & $info.line & "_" & $info.col & "_" & $symCount()
@@ -471,20 +458,20 @@ proc lowerCaseStmt(cache: var TypeCache, n: var CIRNode, inFunc: bool) =
     sd.add(newCIRSym(info, tmpName))
     sd.add(newCIRSym(info, selType))
     tmpDecl.add(sd)
-    tmpDecl.add(n.args[0])
+    tmpDecl.add(n.getArg(0))
     selRef = newCIRSym(info, tmpName)
 
   var ifNode = newCIRNode(info, cnkIfStmt)
   for i in 1 ..< n.args.len:
-    let branch = n.args[i]
+    let branch = n.getArg(i)
     case branch.kind
     of cnkOfBranch:
       {.assume: branch.args.len >= 1.}
-      let cond = buildOfBranchCond(branch.info, selRef, branch.args[0])
+      let cond = buildOfBranchCond(branch.info, selRef, branch.getArg(0))
       var elifNode = newCIRNode(branch.info, cnkElifBranch)
       elifNode.add(cond)
       if branch.args.len > 1:
-        elifNode.add(branch.args[1])
+        elifNode.add(branch.getArg(1))
       ifNode.add(elifNode)
     of cnkElifBranch, cnkElse:
       ifNode.add(branch)
@@ -503,7 +490,7 @@ proc lowerCaseStmt(cache: var TypeCache, n: var CIRNode, inFunc: bool) =
 
 proc assignBranchResult(branchBody: var CIRNode, tmpSym: CIRNode) =
   if branchBody.kind == cnkStmtList and branchBody.args.len > 0:
-    assignBranchResult(branchBody.args[^1], tmpSym)
+    assignBranchResult(branchBody.getArg(^1), tmpSym)
   else:
     var asgn = newCIRNode(branchBody.info, cnkAsgn)
     asgn.add(tmpSym)
@@ -513,12 +500,12 @@ proc assignBranchResult(branchBody: var CIRNode, tmpSym: CIRNode) =
 proc firstBranchValue(ifNode: CIRNode): CIRNode =
   if ifNode.args.len == 0:
     return newCIRNode(ifNode.info, cnkEmpty)
-  let b = ifNode.args[0]
-  var cur = if b.kind == cnkElifBranch and b.args.len > 1: b.args[1]
-            elif b.kind == cnkElse and b.args.len > 0: b.args[0]
+  let b = ifNode.getArg(0)
+  var cur = if b.kind == cnkElifBranch and b.args.len > 1: b.getArg(1)
+            elif b.kind == cnkElse and b.args.len > 0: b.getArg(0)
             else: newCIRNode(ifNode.info, cnkEmpty)
   while cur.kind in {cnkStmtList, cnkStmtListExpr} and cur.args.len > 0:
-    cur = cur.args[^1]
+    cur = cur.getArg(^1)
   result = cur
 
 proc hoistIfExpr(cache: var TypeCache, expr: var CIRNode, hoisted: var seq[CIRNode], inFunc: bool) =
@@ -537,9 +524,9 @@ proc hoistIfExpr(cache: var TypeCache, expr: var CIRNode, hoisted: var seq[CIRNo
     let tmpSym = newCIRSym(expr.info, tmpName)
     for branch in expr.args.mitems:
       if branch.kind == cnkElifBranch and branch.args.len > 1:
-        assignBranchResult(branch.args[1], tmpSym)
+        assignBranchResult(branch.getArg(1), tmpSym)
       elif branch.kind == cnkElse and branch.args.len > 0:
-        assignBranchResult(branch.args[0], tmpSym)
+        assignBranchResult(branch.getArg(0), tmpSym)
 
     hoisted.add(tmpDecl)
     hoisted.add(expr)
@@ -549,16 +536,16 @@ proc hoistIfExpr(cache: var TypeCache, expr: var CIRNode, hoisted: var seq[CIRNo
       let lastIdx = expr.args.len - 1
       for i in 0 ..< lastIdx:
         if i < expr.args.len:
-          hoisted.add(expr.args[i])
+          hoisted.add(expr.getArg(i))
       if expr.args.len > 0:
-        expr = expr.args[^1]
+        expr = expr.getArg(^1)
         cache.hoistIfExpr(expr, hoisted, inFunc)
   of cnkSym, cnkRSym, cnkIntLit, cnkUintLit, cnkCharLit, cnkFloatLit, cnkBoolLit, cnkEmpty:
     discard
   else:
     let startIdx = if expr.kind in {cnkCall, cnkInfix, cnkPrefix, cnkConv}: 1 else: 0
     for i in startIdx ..< expr.args.len:
-      cache.hoistIfExpr(expr.args[i], hoisted, inFunc)
+      cache.hoistIfExpr(expr.getArg(i), hoisted, inFunc)
 
 proc wrapHoisted(cache: var TypeCache, n: var CIRNode, hoisted: seq[CIRNode], inFunc: bool): bool =
   if hoisted.len == 0:
@@ -576,8 +563,7 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
   of cnkSym:
     cache.resolveSymbol(n)
   of cnkShaderName:
-    {.assume: n.args.len >= 1.}
-    setProgramName(n.args[0].name)
+    setProgramName(n.getArg(0).name)
   of cnkRSym, cnkIntLit, cnkUintLit, cnkCharLit, cnkFloatLit, cnkBoolLit,
      cnkDiscardStmt, cnkEmpty, cnkContinueStmt, cnkBreakStmt, cnkWritOnly,
      cnkReadOnly:
@@ -609,41 +595,34 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
   of cnkVarTy:
     if n.args.len > 1:
       var hoisted: seq[CIRNode] = @[]
-      cache.hoistIfExpr(n.args[1], hoisted, inFunc)
+      cache.hoistIfExpr(n.getArg(1), hoisted, inFunc)
       if cache.wrapHoisted(n, hoisted, inFunc): return
     for arg in n.args.mitems:
       cache.resolveNode(arg, inFunc = inFunc)
   of cnkReturnStmt:
-    if n.args.len > 0 and n.args[0].kind != cnkEmpty:
+    if n.args.len > 0 and n.getArg(0).kind != cnkEmpty:
       var hoisted: seq[CIRNode] = @[]
-      cache.hoistIfExpr(n.args[0], hoisted, inFunc)
+      cache.hoistIfExpr(n.getArg(0), hoisted, inFunc)
       if cache.wrapHoisted(n, hoisted, inFunc): return
     for arg in n.args.mitems:
       cache.resolveNode(arg, inFunc = inFunc)
   of cnkAsgn:
-    {.assume: n.args.len >= 2.}
     var hoisted: seq[CIRNode] = @[]
-    cache.hoistIfExpr(n.args[1], hoisted, inFunc)
+    cache.hoistIfExpr(n.getArg(1), hoisted, inFunc)
     if cache.wrapHoisted(n, hoisted, inFunc): return
-    {.assume: n.args.len >= 2.}
-    cache.resolveNode(n.args[0], inFunc=inFunc)
-    {.assume: n.args.len >= 2.}
-    cache.resolveNode(n.args[1], inFunc=inFunc)
-    {.assume: n.args.len >= 2.}
-    let ty = cache.inferTypeOrAdd(n.args[0])
+    cache.resolveNode(n.getArg(0), inFunc=inFunc)
+    cache.resolveNode(n.getArg(1), inFunc=inFunc)
+    let ty = cache.inferTypeOrAdd(n.getArg(0))
     if cache.typeKind(ty) == ContainerType:
       reportError n.info, "Can't assign a container to a variable. This would cause aliasing on GPU."
   of cnkInfix:
-    {.assume: n.args.len >= 3.}
-    if n.args[0].name.isInplaceOperator:
-      cache.resolveNode(n.args[1], inFunc = inFunc)
-      {.assume: n.args.len >= 3.}
-      cache.resolveNode(n.args[2], inFunc = inFunc)
-      {.assume: n.args.len >= 3.}
-      let lhsType = cache.inferTypeOrAdd(n.args[1])
-      let rhsType = cache.inferTypeOrAdd(n.args[2])
+    if n.getArg(0).name.isInplaceOperator:
+      cache.resolveNode(n.getArg(1), inFunc = inFunc)
+      cache.resolveNode(n.getArg(2), inFunc = inFunc)
+      let lhsType = cache.inferTypeOrAdd(n.getArg(1))
+      let rhsType = cache.inferTypeOrAdd(n.getArg(2))
       if not isInplaceTypeCompatible(cache, lhsType, rhsType):
-        reportError n.info, "In-place operator `" & n.args[0].name &
+        reportError n.info, "In-place operator `" & n.getArg(0).name &
           "` requires matching scalar types or a compatible vector/scalar pair; got `" &
           lhsType & "` and `" & rhsType & "`."
     else:
@@ -656,37 +635,28 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
       reportError n.info, "Top level statements are unsupported on GPU."
     cache.resolveCall(n)
   of cnkDotExpr:
-    {.assume: n.args.len >= 2.}
-    cache.resolveNode(n.args[0], inFunc = inFunc)
+    cache.resolveNode(n.getArg(0), inFunc = inFunc)
   of cnkFuncDef:
-    {.assume: n.args.len >= 4.}
-    cache.resolveNode(n.args[1], inFunc = true)
-    {.assume: n.args.len >= 4.}
-    cache.resolveNode(n.args[3], inFunc = true)
+    cache.resolveNode(n.getArg(1), inFunc = true)
+    cache.resolveNode(n.getArg(3), inFunc = true)
   of cnkForStmt:
-    {.assume: n.args.len >= 3.}
-    cache.resolveNode(n.args[0], inFunc = inFunc)
+    cache.resolveNode(n.getArg(0), inFunc = inFunc)
     
     # Loop info
-    {.assume: n.args.len >= 3 and n.args[1].args.len >= 3.}
-    cache.resolveNode(n.args[1].args[1], inFunc = inFunc)
-    {.assume: n.args.len >= 3 and n.args[1].args.len >= 3.}
-    cache.resolveNode(n.args[1].args[2], inFunc = inFunc)
-    {.assume: n.args.len >= 3.}
-    cache.resolveNode(n.args[2], inFunc = inFunc)
+    cache.resolveNode(n.getArg(1).getArg(1), inFunc = inFunc)
+    cache.resolveNode(n.getArg(1).getArg(2), inFunc = inFunc)
+    cache.resolveNode(n.getArg(2), inFunc = inFunc)
     
     # Can't fail since the structure is already valid, just there to satisfy nimony
-    {.assume: n.args.len >= 3 and n.args[0].args.len >= 1 and n.args[0].args[0].args.len >= 1 and n.args[1].args.len >= 3.}
-    if n.args[2].args.len > 0:
-      let endInfo = LineInfo(line: n.args[2].args[^1].info.line+1, col: 0)
-      cache.extendLifetime(n.args[0].args[0].args[0], endInfo)
+    if n.getArg(2).args.len > 0:
+      let endInfo = LineInfo(line: n.getArg(2).getArg(^1).info.line+1, col: 0)
+      cache.extendLifetime(n.getArg(0).getArg(0).getArg(0), endInfo)
 
       # Also extend the lifetime of the loop start and end position, to avoid them being recycled befors the end of the loop
-      cache.extendLifetime(n.args[1].args[1], endInfo)
-      cache.extendLifetime(n.args[1].args[2], endInfo)
+      cache.extendLifetime(n.getArg(1).getArg(1), endInfo)
+      cache.extendLifetime(n.getArg(1).getArg(2), endInfo)
   of cnkTypeEqv:
-    {.assume: n.args.len >= 2.}
-    cache.equivalences[n.args[0].name] = n.args[1].name
+    cache.equivalences[n.getArg(0).name] = n.getArg(1).name
   of cnkCaseStmt:
     if not inFunc:
       reportError n.info, "Top level statements are unsupported on GPU."
@@ -694,20 +664,20 @@ proc resolveNode(cache: var TypeCache, n: var CIRNode, inFunc = false) =
   of cnkBracket:
     if not inFunc:
       reportError n.info, "Top level statements are unsupported on GPU."
-    if n.args.len > 0 and n.args[0].kind == cnkSym:
-      discard cache.getTypeId(n.args[0])
+    if n.args.len > 0 and n.getArg(0).kind == cnkSym:
+      discard cache.getTypeId(n.getArg(0))
     for i in 1..<n.args.len:
-      cache.resolveNode(n.args[i], inFunc = inFunc)
+      cache.resolveNode(n.getArg(i), inFunc = inFunc)
   of cnkObjConstr:
     if not inFunc:
       reportError n.info, "Top level statements are unsupported on GPU."
-    if n.args.len > 0 and n.args[0].kind == cnkSym:
-      discard cache.getTypeId(n.args[0])
+    if n.args.len > 0 and n.getArg(0).kind == cnkSym:
+      discard cache.getTypeId(n.getArg(0))
     for i in 1..<n.args.len:
-      {.assume: i < n.args.len and n.args[i].args.len >= 2.}
-      cache.resolveNode(n.args[i].args[1], inFunc = inFunc)
-      {.assume: i < n.args.len and n.args[i].args.len >= 2.}
-      n.args[i].args[0].n = firstDotPart(n.args[i].args[0].name)
+      {.assume: i < n.args.len and n.getArg(i).args.len >= 2.}
+      cache.resolveNode(n.getArg(i).getArg(1), inFunc = inFunc)
+      {.assume: i < n.args.len and n.getArg(i).args.len >= 2.}
+      n.getArg(i).getArg(0).n = firstDotPart(n.getArg(i).getArg(0).name)
   else:
     if not inFunc and n.kind notin {cnkStmtList, cnkSection}:
       reportError n.info, "Top level statements are unsupported on GPU."

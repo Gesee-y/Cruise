@@ -119,6 +119,17 @@ proc name*(c: CIRNode): string =
     result = c.n
   else:
     result = ""
+proc getArg*(c: CIRNode, i: Natural): var CIRNode =
+  assert i < c.args.len, "getArg: index `i` is out of bound"
+  {.assume: i < c.args.len.}
+  c.args[i] 
+
+proc getArg*(c: CIRNode, i: BackwardsIndex): var CIRNode =
+  assert i.int <= c.args.len, "getArg: index `i` is out of bound"
+  let idx = c.args.len - i.int
+  {.assume: idx >= 0.}
+
+  c.getArg(idx) 
 proc isSymbol*(c: CIRNode): bool =
   return c.kind in {cnkSym, cnkRSym}
 proc isLit*(c: CIRNode): bool =
