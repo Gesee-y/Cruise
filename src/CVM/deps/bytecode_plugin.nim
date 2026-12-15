@@ -1,5 +1,5 @@
 {.feature: "assumeSync".}
-
+{.feature: "staticContracts".}
 # ################################################################################################################### #
 # ############################################## BYTECODE TRANSLATOR ################################################ #
 # ################################################################################################################### #
@@ -15,6 +15,7 @@ type
 import errors
 import allocator
 import vmops
+include "global.nim"
 include "types.nim"
 include "ir.nim"
 include "sem.nim"
@@ -57,20 +58,18 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   cache.computeLayouts()
 
   var irCode = toIR(source)
-  var success = irGenErrors.len == 0
-  if not success:
+  if hasErrors():
     result.withTree StmtsS, n.info:
-      flushIRErrors(result)
+      flushErrors(result)
     return
   
   cache.semPass(irCode)
   if cache.missingTypes.len > 0:
     return needTypes(cache.missingTypes)
 
-  success = semErrors.len == 0
-  if not success:
+  if hasErrors():
     result.withTree StmtsS, n.info:
-      flushSemErrors(result)
+      flushErrors(result)
     return
 
   var re = newRewriterEngine()
@@ -80,18 +79,18 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   # tree as the bytecode generator.
   var glslSource = ""
   var openclSource = ""
-  if tmGLSL33 in cache.transpilation:
+  if tmGLSL33 in getTranspilation():
     glslSource = emitGLSL33(irCode, cache)
-  if tmOpenCL in cache.transpilation:
+  if tmOpenCL in getTranspilation():
     openclSource = emitOpenCL(irCode, cache)
-  if irGenErrors.len > 0:
+  if hasErrors():
     result.withTree StmtsS, n.info:
-      flushIRErrors(result)
+      flushErrors(result)
     return
-  if tmGLSL33 in cache.transpilation:
-    writeBackendSource(cache.programName & ".glsl", glslSource)
-  if tmOpenCL in cache.transpilation:
-    writeBackendSource(cache.programName & ".cl", openclSource)
+  if tmGLSL33 in getTranspilation():
+    writeBackendSource(getProgramName() & ".glsl", glslSource)
+  if tmOpenCL in getTranspilation():
+    writeBackendSource(getProgramName() & ".cl", openclSource)
   
   var ctx = CodeGenCtx(
     cache: cache,
@@ -115,7 +114,7 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   # while the generated program is consumed by the forthcoming backend API.
   result.takeTree n
   
-  var f = open(cache.programName & ".cbc", fmWrite)
+  var f = open(getProgramName() & ".cbc", fmWrite)
   if ctx.code.data.len > 0:
     discard writeBuffer(f, addr ctx.code.data[0], ctx.code.data.len * sizeof(uint32))
   close(f)

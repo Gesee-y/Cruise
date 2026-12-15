@@ -2,31 +2,62 @@
  # ###################################################### GLOBAL SYMBOL TABLE ####################################################### #
 # ################################################################################################################################## #
 
+{.feature: "staticContracts".}
+
 type
+  CLiveness* = object
+    birth*: LineInfo
+    dead*: LineInfo
+
   SymbolTable = object
     symToTypeId: Table[string, int]
     symTextToSymId: Table[string, SymId]
-    symLiveness: Table[string, string]
+    symLiveness: Table[string, CLiveness]
     symToDecl: Table[string, NifCursor]
+    programName: string
+    transpilation: set[TranspilationMode]
 
 var symTable = SymbolTable()
 
-proc addSym(name: string, id: SymId) =
+proc addSym*(name: string, id: SymId) =
   symTable.symTextToSymId[name] = id
 
-proc setSymType(name: string, id: int) =
+proc hasSym*(name: string): bool =
+  name in symTable.symToTypeId
+
+proc symCount*(): int =
+  symTable.symToTypeId.len
+
+proc setSymType*(name: string, id: int) =
   symTable.symToTypeId[name] = id
 
-proc addDecl(name: string, decl: NifCursor) =
+proc getSymType*(name: string): int =
+  symTable.symToTypeId.getOrDefault(name, -1)
+
+proc addDecl*(name: string, decl: NifCursor) =
   symTable.symToDecl[name] = decl
 
-proc setLiveness(name: string, l: Liveness) =
+proc setLiveness*(name: string, l: CLiveness) =
   symTable.symLiveness[name] = l
 
-proc setSymDeath(name: string, d: LineInfo) =
-  assert name in symTable.symLiveness, "setSymDeath: `" & name & "` is unknown."
-  try: 
+proc hasLiveness*(name: string): bool =
+  name in symTable.symLiveness
+
+proc getLiveness*(name: string): CLiveness =
+  symTable.symLiveness.getOrDefault(name)
+
+proc setSymDeath*(name: string, d: LineInfo) =
+  if name in symTable.symLiveness:
     symTable.symLiveness[name].dead = d
-  except: discard
 
+proc setProgramName*(name: string) =
+  symTable.programName = name
 
+proc getProgramName*(): string =
+  symTable.programName
+
+proc addTranspilation*(mode: TranspilationMode) =
+  symTable.transpilation.incl(mode)
+
+proc getTranspilation*(): set[TranspilationMode] =
+  symTable.transpilation

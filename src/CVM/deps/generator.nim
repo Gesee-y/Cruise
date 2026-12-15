@@ -368,8 +368,8 @@ proc unaryMathOpcode(name: string): VMOpCode =
 
 # Try to get the allocation for a symbol node
 proc resolveSymbol(ctx: var CodeGenCtx, c: CIRNode): CAllocation =
-  if c.name in ctx.cache.liveness:
-    let l = ctx.cache.liveness.getOrDefault(c.name)
+  if hasLiveness(c.name):
+    let l = getLiveness(c.name)
     return ctx.code.allocator.lookup(l.birth.line, l.birth.col)
   else:
     return CAllocation(pos: -1)
@@ -1189,7 +1189,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
   of cnkSym, cnkRSym:
     if c.name in ctx.cache.enumValues:
       let enumVal = ctx.cache.enumValues.getOrDefault(c.name, 0)
-      let tyId = ctx.cache.variables.getOrDefault(c.name, -1)
+      let tyId = getSymType(c.name)
       let eSize = if tyId >= 0: max(1, ctx.cache.instances[tyId].size) else: 4
       result = if target.size >= eSize: target else: ctx.code.allocator.alloc(eSize)
       ctx.emitInst(vocLoadi, result.pos, 0, eSize)
@@ -1209,13 +1209,13 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     # Uniforms: load via vocLoadUni
     if c.name in ctx.cache.shaderParams.uniformToId:
       let uOffset = ctx.cache.shaderParams.uniformToId.getOrDefault(c.name, 0)
-      let tyId = ctx.cache.variables.getOrDefault(c.name, -1)
+      let tyId = getSymType(c.name)
       let uSize = if tyId >= 0: max(1, ctx.cache.instances[tyId].size) else: 1
       result = 
         if target.size >= uSize: 
           target 
         else: 
-          let l = ctx.cache.liveness.getOrDefault(c.name)
+          let l = getLiveness(c.name)
           let bp = l.birth
           var lline = l.dead.line
           var lcol  = l.dead.col
@@ -1344,7 +1344,7 @@ proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
   let typeName = symDef.args[1].name
   let ty = ctx.cache.getType(typeName)
   let elemSize = ctx.getElemSize(ty.returnType)
-  let l = ctx.cache.liveness.getOrDefault(varName)
+  let l = getLiveness(varName)
   let bp = l.birth
   var lline = l.dead.line
   var lcol  = l.dead.col
@@ -1551,7 +1551,7 @@ proc allocShaderParam(ctx: var CodeGenCtx, param: CIRNode): CAllocation =
   let name = param.args[0].name
   let typeName = param.args[1].name
   let ty = ctx.cache.getType(typeName)
-  let live = ctx.cache.liveness.getOrDefault(name)
+  let live = getLiveness(name)
   let birth = live.birth
   var deadLine = live.dead.line
   var deadCol = live.dead.col
@@ -1590,7 +1590,7 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
         let paramTy = ctx.cache.getType(paramTyName)
         
         # Just fetching some liveness info obviously
-        let l = ctx.cache.liveness.getOrDefault(paramName)
+        let l = getLiveness(paramName)
         let bp = l.birth
         var lline = l.dead.line
         var lcol  = l.dead.col
@@ -1616,7 +1616,7 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
           try:
             var dead = c.args[3].args[^1].info
             dead.line += 1
-            ctx.cache.liveness[param.args[0].name].dead = dead
+            setSymDeath(param.args[0].name, dead)
           except: discard
         discard ctx.allocShaderParam(param)
       else:
@@ -1624,7 +1624,7 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
         let paramTyName = param.args[1].name
         let paramTy = ctx.cache.getType(paramTyName)
         
-        let l = ctx.cache.liveness.getOrDefault(paramName)
+        let l = getLiveness(paramName)
         let bp = l.birth
         var lline = l.dead.line
         var lcol  = l.dead.col
@@ -1648,7 +1648,7 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
     for param in c.args[1].args:
       if param.kind in {cnkVertexOutput, cnkVertexVarying, cnkFragmentOutput}:
         let paramName = param.args[0].name
-        let live = ctx.cache.liveness.getOrDefault(paramName)
+        let live = getLiveness(paramName)
         let output = ctx.code.allocator.lookup(live.birth.line, live.birth.col)
         case param.kind
         of cnkVertexOutput:

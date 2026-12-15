@@ -1,3 +1,5 @@
+import plugins
+
 {.feature: "assumeSync".}
 {.feature: "staticContracts".}
 
@@ -16,6 +18,9 @@ var errors: seq[CError] = @[]
 
 proc reportError*(info: LineInfo, msg: string) =
   errors.add(CError(info: info, msg: msg))
+
+proc hasErrors*(): bool =
+  errors.len > 0
 
 proc flushErrors*(n: var NifBuilder) =
   for e in errors:

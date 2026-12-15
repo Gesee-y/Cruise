@@ -241,7 +241,7 @@ proc backendExpr(cache: TypeCache, node: CIRNode, opencl: bool): string =
       args.add(backendExpr(cache, node.args[i].args[1], opencl))
     result = backendType(cache, node.args[0].name, opencl) & "(" & args.join(", ") & ")"
   else:
-    reportIRError node.info, "Source backend does not support expression node `" & $node.kind & "`."
+    reportError node.info, "Source backend does not support expression node `" & $node.kind & "`."
     result = "0"
 
 proc backendIndent(level: int): string = repeat("  ", level)
@@ -316,7 +316,7 @@ proc backendStmt(cache: TypeCache, node: CIRNode, opencl: bool, level: int): str
   of cnkFuncDef:
     result = ""
   else:
-    reportIRError node.info, "Source backend does not support statement node `" & $node.kind & "`."
+    reportError node.info, "Source backend does not support statement node `" & $node.kind & "`."
     result = ""
 
 proc backendFunction(cache: TypeCache, node: CIRNode, opencl, isEntry: bool): string =

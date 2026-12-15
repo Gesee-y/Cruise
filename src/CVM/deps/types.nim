@@ -64,10 +64,6 @@ type
     name: string
     nodes: seq[ProcOverloadNode]
 
-  CLiveness* = object
-    birth*: LineInfo
-    dead*: LineInfo
-
   ShaderUniform* = object
     tid: int
 
@@ -99,7 +95,6 @@ type
     def: NifCursor
     nameToId*: Table[string, int]
     instances*: seq[TypeInst]
-    variables*: Table[string, int]
     enumValues*: Table[string, int64]
     functions*: Table[string, ProcOverload]
     equivalences*: Table[string, string]
@@ -396,7 +391,7 @@ func collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor
                     if symName notin c.enumValues:
                       c.enumValues[symName] = int64(sumtypeCounter)
                       if discTypeId >= 0:
-                        c.variables[symName] = discTypeId
+                        setSymType(symName, discTypeId)
                       inc sumtypeCounter
                   skip rCur
                 skip ofCur
@@ -465,7 +460,7 @@ func addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
             if lit.kind == IntLit:
               val = lit.intValue
           c.enumValues[fieldSym] = val
-          c.variables[fieldSym] = baseId
+          setSymType(fieldSym, baseId)
           inc ordIdx
         skip baseCur
     of RefType:
