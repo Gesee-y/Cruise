@@ -62,7 +62,7 @@ proc isLaneTypedOp(op: string): bool =
 
 proc elementInfo(cache: TypeCache, tyName: string): tuple[isFloat: bool, elemBytes: int, lanes: int] =
   let norm = cache.equivalences.getOrDefault(tyName, tyName)
-  let totalSize = max(1, cache.getType(tyName).size)
+  let totalSize = max(1, cache.typeSize(tyName))
   let isFloat = tyName.isFloatName or norm.isFloatName or
     ((tyName.startsWith("vec") or norm.startsWith("vec")) and
      (tyName.endsWith("f") or norm.endsWith("f")))
@@ -70,7 +70,7 @@ proc elementInfo(cache: TypeCache, tyName: string): tuple[isFloat: bool, elemByt
     let elemBytes = 4
     result = (isFloat: isFloat, elemBytes: elemBytes, lanes: max(1, totalSize div elemBytes))
   else:
-    let elemBytes = if totalSize in [1, 2, 4, 8]: totalSize else: 4
+    let elemBytes = if totalSize == 1 or totalSize == 2 or totalSize == 4 or totalSize == 8: totalSize else: 4
     result = (isFloat: isFloat, elemBytes: elemBytes, lanes: 1)
 
 # Translate a string op to a vm opcode
@@ -78,8 +78,8 @@ proc elementInfo(cache: TypeCache, tyName: string): tuple[isFloat: bool, elemByt
 # Pretty straight forward
 proc isUnsignedIntType(cache: TypeCache, tyName: string): bool =
   let norm = cache.equivalences.getOrDefault(tyName, tyName)
-  let shortName = tyName.split(".")[^1]
-  let shortNorm = norm.split(".")[^1]
+  let shortName = lastDotPart(tyName)
+  let shortNorm = lastDotPart(norm)
   shortName.startsWith("uint") or shortNorm.startsWith("uint")
 
 proc opcodeFor(op: string, isFloat, isUnsigned: bool, elemBytes: int = 4): VMOpCode =
@@ -171,7 +171,7 @@ proc emitBinaryOp(ctx: var CodeGenCtx, op: string, dst, src: int, tyName: string
     if isLaneTypedOp(op):
       if lanesOverride > 0: lanesOverride else: info.lanes
     else:
-      max(1, ctx.cache.getType(tyName).size)
+      max(1, ctx.cache.typeSize(tyName))
   ctx.emitInst(code, dst, src, instSize)
 
 # Get the opcode but for immediate values
@@ -198,7 +198,7 @@ proc prefixOpcodeFor(op: string, isFloat: bool): VMOpCode =
 # Get us the conversion selector for a cnkConv when used on a runtime value
 proc conversionTypeName(cache: TypeCache, typeName: string): string =
   let canonicalName = cache.equivalences.getOrDefault(typeName, typeName)
-  canonicalName.split(".")[0]
+  firstDotPart(canonicalName)
 
 proc conversionType(cache: TypeCache, typeName: string): VMConvType =
   let name = conversionTypeName(cache, typeName)
@@ -214,7 +214,7 @@ proc conversionType(cache: TypeCache, typeName: string): VMConvType =
 
 proc conversionSize(cache: TypeCache, typeName: string): int =
   let canonicalName = conversionTypeName(cache, typeName)
-  result = max(1, cache.getType(canonicalName).size)
+  result = max(1, cache.typeSize(canonicalName))
   assert result == 1 or result == 2 or result == 4 or result == 8,
     "Unsupported conversion width " & $result & " for " & typeName
 
@@ -376,6 +376,7 @@ proc resolveSymbol(ctx: var CodeGenCtx, c: CIRNode): CAllocation =
 
 # Fetch the allocation for the field path (a.x.y.z) or a node
 proc getFieldReg(ctx: var CodeGenCtx, baseReg: CAllocation, c: CIRNode): CAllocation =
+  {.assume: c.args.len >= 2.}
   result = baseReg
   var offset = 0
   var dummyArg0 = c.args[0]
@@ -385,24 +386,31 @@ proc getFieldReg(ctx: var CodeGenCtx, baseReg: CAllocation, c: CIRNode): CAlloca
 
   # We just successively fetch fields and add their offset to the result
   while current.kind == cnkDotExpr:
-    let f = current.args[0].name.split(".")[0]
-    let fid = ctx.cache.getType(currentType).nameToId.getOrDefault(f, -1)
+    {.assume: current.args.len >= 2.}
+    let f = firstDotPart(current.args[0].name)
+    let curTid = ctx.cache.getType(currentType)
     current = current.args[1]
-
-    if fid >= 0:
-      let field = addr ctx.cache.getType(currentType).fields[fid]
-      offset += field.offset
-      currentType = field.ty
+    if curTid >= 0 and curTid < ctx.cache.instances.len:
+      let fid = ctx.cache.instances[curTid].nameToId.getOrDefault(f, -1)
+      if fid >= 0 and fid < ctx.cache.instances[curTid].fields.len:
+        let fieldOff = ctx.cache.instances[curTid].fields[fid].offset
+        let fieldTy = ctx.cache.instances[curTid].fields[fid].ty
+        offset += fieldOff
+        currentType = fieldTy
   
   # Getting the last field
-  let f = current.name.split(".")[0]
-  let fid = ctx.cache.getType(currentType).nameToId.getOrDefault(f, -1)
-  if fid >= 0:
-    let field = ctx.cache.getType(currentType).fields[fid]
-    offset += field.offset
-    currentType = field.ty
-  result.pos += offset
-  result.size = ctx.cache.getType(currentType).size
+  let f = firstDotPart(current.name)
+  let lastTid = ctx.cache.getType(currentType)
+  if lastTid >= 0 and lastTid < ctx.cache.instances.len:
+    let fid = ctx.cache.instances[lastTid].nameToId.getOrDefault(f, -1)
+    if fid >= 0 and fid < ctx.cache.instances[lastTid].fields.len:
+      let fieldOff = ctx.cache.instances[lastTid].fields[fid].offset
+      let fieldTy = ctx.cache.instances[lastTid].fields[fid].ty
+      offset += fieldOff
+      currentType = fieldTy
+  if offset >= 0 and result.pos + offset >= 0:
+    result.pos += offset
+  result.size = max(0, ctx.cache.typeSize(currentType))
   result.isTemp = false # Should not be freed, only the master register can get freed
 
 # ################################################################################################################################ #
@@ -456,14 +464,14 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
   result = default(CAllocation)
   case c.kind
   of cnkInfix:
+    {.assume: c.args.len >= 3.}
     let opName = c.args[0].name
     let opTypeName = ctx.cache.inferType(c)
     let operandTyName = ctx.cache.inferType(c.args[1])
     let opIsFloat  = operandTyName.isFloatName or
       (operandTyName.startsWith("vec") and operandTyName.endsWith("f"))
-    let operandTy = ctx.cache.getType(operandTyName)
-    let opSize = operandTy.size
-    let retSize = ctx.cache.getType(opTypeName).size
+    let opSize = max(1, ctx.cache.typeSize(operandTyName))
+    let retSize = max(1, ctx.cache.typeSize(opTypeName))
 
     var lhsNode = c.args[1]
     var rhsNode = c.args[2]
@@ -487,7 +495,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     if mmatOp != vocNoOp:
       let r1 = ctx.genExpr(lhsNode)
       let r2 = ctx.genExpr(rhsNode)
-      let retSize = max(1, operandTy.size)
+      let retSize = max(1, opSize)
       result = if target.size >= retSize: target else: ctx.code.allocator.alloc(retSize)
       if result.pos != r1.pos:
         ctx.emitInst(vocMov, result.pos, r1.pos, retSize)
@@ -499,7 +507,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
     let vecMulResult = getVecScalarCode(opName, lhsTyName, rhsTyName)
     let vecOp = vecMulResult.code
-    let vecSize = vecMulResult.size
+    let vecSize = max(1, vecMulResult.size)
     if vecOp != vocNoOp:
       let vecOnLeft = lhsTyName.startsWith("vec")
       let vecTyName = if vecOnLeft: lhsTyName else: rhsTyName
@@ -562,17 +570,20 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
         if r2.pos != result.pos:
           ctx.emitInst(vocMov, result.pos, r2.pos, 1)
         ctx.freeIfTemp(r2)
-        ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
+        if falsePatch >= 0 and falsePatch < ctx.code.data.len:
+          ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
       else:
         ctx.emitInst(vocJmp, 0, 0, 0)
         let endPatch = ctx.code.data.len
         ctx.emitWord(0u32)
-        ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
+        if falsePatch >= 0 and falsePatch < ctx.code.data.len:
+          ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
         let r2 = ctx.genExpr(rhsNode, target = result)
         if r2.pos != result.pos:
           ctx.emitInst(vocMov, result.pos, r2.pos, 1)
         ctx.freeIfTemp(r2)
-        ctx.code.data[endPatch] = uint32(ctx.code.data.len)
+        if endPatch >= 0 and endPatch < ctx.code.data.len:
+          ctx.code.data[endPatch] = uint32(ctx.code.data.len)
       return
 
     # Generating regular opcode
@@ -615,10 +626,10 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
   of cnkFma:
     # The instruction size carries the scalar/vector byte size. The trailing
     # word carries only the two additional source registers.
+    {.assume: c.args.len >= 3.}
     var lhsNode = c.args[0]
     let tyName = ctx.cache.inferType(lhsNode)
-    let ty = ctx.cache.getType(tyName)
-    let opSize = max(1, ty.size)
+    let opSize = max(1, ctx.cache.typeSize(tyName))
     let isVector = tyName.startsWith("vec")
     let isFloat = tyName.startsWith("float") or
       (isVector and tyName.endsWith("f"))
@@ -649,9 +660,10 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
   of cnkRsqrt:
     # Reciprocal square root, almost never explicitly written by the user
     # Result from the term rewriter
+    {.assume: c.args.len >= 1.}
     var argNode = c.args[0]
     let typeName = ctx.cache.inferType(argNode)
-    let size = max(1, ctx.cache.getType(typeName).size)
+    let size = max(1, ctx.cache.typeSize(typeName))
     let arg = ctx.genExpr(c.args[0])
     result = if target.size >= size: target else: ctx.code.allocator.alloc(size)
     ctx.emitInst(vocRsqrtf, result.pos, arg.pos, size)
@@ -660,12 +672,12 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
   of cnkPrefix:
     # Prefix operations, those use only one register as both source and destination (this is `unary` in general)
+    {.assume: c.args.len >= 2.}
     let opName = c.args[0].name
     var dummyNode = c
     let opTypeName = ctx.cache.inferType(dummyNode)
     let opIsFloat  = opTypeName.startsWith("float")
-    let opTy = ctx.cache.getType(opTypeName)
-    let opSize = max(1, opTy.size)
+    let opSize = max(1, ctx.cache.typeSize(opTypeName))
     let operand = ctx.genExpr(c.args[1])
 
     if opName == "-" and opTypeName.startsWith("vec"):
@@ -690,6 +702,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
   of cnkDotExpr:
     # Field access, a solved problem since 100 loc
+    {.assume: c.args.len >= 2.}
     let base = ctx.genExpr(c.args[0])
     let fieldAlloc = ctx.getFieldReg(base, c)
     if target.size > 0 and target.pos != fieldAlloc.pos:
@@ -703,6 +716,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
   of cnkCall:
     # Functions calls
     # If we encounter a predefined unary ops, then we generate the generic VMop for it
+    {.assume: c.args.len >= 1.}
     let procName = c.args[0].name
     if procName in ["tan", "asin", "acos", "atan", "exp", "log", "exp2",
                     "log2", "ceil", "trunc", "round", "sign", "radians",
@@ -710,7 +724,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
                     "inversesqrt", "sqrt", "sin", "cos", "floor", "fract"] and c.args.len == 2:
       let arg = ctx.genExpr(c.args[1])
       let tyName = ctx.cache.inferType(c.args[1])
-      let argSize = max(4, ctx.cache.getType(tyName).size)
+      let argSize = max(4, ctx.cache.typeSize(tyName))
       let lanes = argSize div 4
       result = if target.size >= argSize: target else: ctx.code.allocator.alloc(argSize)
       let op = unaryMathOpcode(procName)
@@ -724,7 +738,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
        ctx.cache.inferType(c.args[1]).startsWith("vec"):
       let arg = ctx.genExpr(c.args[1])
       let tyName = ctx.cache.inferType(c.args[1])
-      let argSize = max(4, ctx.cache.getType(tyName).size)
+      let argSize = max(4, ctx.cache.typeSize(tyName))
       result = if target.size >= argSize: target else: ctx.code.allocator.alloc(argSize)
       for lane in 0 ..< argSize div FLOAT_SIZE:
         ctx.emitInst(vocAbsf, result.pos + lane * FLOAT_SIZE, arg.pos + lane * FLOAT_SIZE, FLOAT_SIZE)
@@ -737,7 +751,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       let lhs = ctx.genExpr(c.args[1])
       let rhs = ctx.genExpr(c.args[2])
       let tyName = ctx.cache.inferType(c.args[1])
-      let resultSize = max(4, ctx.cache.getType(tyName).size)
+      let resultSize = max(4, ctx.cache.typeSize(tyName))
       let lanes = resultSize div 4
       result = if target.size >= resultSize: target else: ctx.code.allocator.alloc(resultSize)
       if result.pos != lhs.pos:
@@ -759,11 +773,12 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "faceforward":
+      {.assume: c.args.len >= 4.}
       let normal = ctx.genExpr(c.args[1])
       let incident = ctx.genExpr(c.args[2])
       let refNormal = ctx.genExpr(c.args[3])
       let tyName = ctx.cache.inferType(c.args[1])
-      let size = max(8, ctx.cache.getType(tyName).size)
+      let size = max(8, ctx.cache.typeSize(tyName))
       let lanes = size div 4
       result = if target.size >= size: target else: ctx.code.allocator.alloc(size)
       if result.pos != normal.pos:
@@ -776,9 +791,10 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName in ["abs", "sqrt", "rsqrt", "inversesqrt", "sin", "cos", "floor", "fract"]:
+      {.assume: c.args.len >= 2.}
       var argNode = c.args[1]
       let typeName = ctx.cache.inferType(argNode)
-      let size = max(1, ctx.cache.getType(typeName).size)
+      let size = max(1, ctx.cache.typeSize(typeName))
       let arg = ctx.genExpr(c.args[1])
       result = if target.size >= size: target else: ctx.code.allocator.alloc(size)
       let op = builtinOpcode(procName, typeName)
@@ -792,12 +808,16 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName in ["mix", "lerp", "smoothstep", "step", "clamp"]:
+      if procName == "step":
+        {.assume: c.args.len >= 3.}
+      else:
+        {.assume: c.args.len >= 4.}
       let resultArgIndex = if procName == "step": 2
                            elif procName == "smoothstep": 3
                            else: 1
       let resultNode = c.args[resultArgIndex]
       let resultTy = ctx.cache.inferType(resultNode)
-      let resultSize = max(4, ctx.cache.getType(resultTy).size)
+      let resultSize = max(4, ctx.cache.typeSize(resultTy))
       let lanes = max(1, resultSize div 4)
       let value = ctx.genExpr(resultNode, target = target)
       result = value
@@ -838,9 +858,10 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName in ["min", "max"]:
+      {.assume: c.args.len >= 3.}
       var leftNode = c.args[1]
       let typeName = ctx.cache.inferType(leftNode)
-      let size = max(1, ctx.cache.getType(typeName).size)
+      let size = max(1, ctx.cache.typeSize(typeName))
       let left = ctx.genExpr(c.args[1])
       let right = ctx.genExpr(c.args[2])
       result = if target.size >= size: target else: ctx.code.allocator.alloc(size)
@@ -857,6 +878,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "sample":
+      {.assume: c.args.len >= 3.}
       let texName = c.args[1].name
       let texId = ctx.cache.shaderParams.textureToId.getOrDefault(texName, 0)
       let uvAlloc = ctx.genExpr(c.args[2])
@@ -868,6 +890,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName in ["sampleLod", "textureLod"]:
+      {.assume: c.args.len >= 4.}
       let texName = c.args[1].name
       let texId = ctx.cache.shaderParams.textureToId.getOrDefault(texName, 0)
       let uvAlloc = ctx.genExpr(c.args[2])
@@ -890,7 +913,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
         if currentOffset >= totalBytes: break
         let arg = c.args[i]
         var argTyName = ctx.cache.inferType(arg)
-        let argSize = max(4, ctx.cache.getType(argTyName).size)
+        let argSize = max(4, ctx.cache.typeSize(argTyName))
         let copySize = min(argSize, totalBytes - currentOffset)
         let subTarget = CAllocation(pos: result.pos + currentOffset, size: copySize, isTemp: false)
         let argAlloc = ctx.genExpr(arg, target = subTarget)
@@ -901,6 +924,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "dot":
+      {.assume: c.args.len >= 3.}
       let arg0 = c.args[1]
       let tyName = ctx.cache.inferType(arg0)
       let r1 = ctx.genExpr(c.args[1])
@@ -915,6 +939,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "normalize":
+      {.assume: c.args.len >= 2.}
       let arg0 = c.args[1]
       let tyName = ctx.cache.inferType(arg0)
       let dim = if tyName.contains("2"): 2 elif tyName.contains("4"): 4 else: 3
@@ -926,6 +951,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "reflect":
+      {.assume: c.args.len >= 3.}
       let arg0 = c.args[1]
       let tyName = ctx.cache.inferType(arg0)
       let is3D = not tyName.contains("2")
@@ -940,9 +966,10 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "distance":
+      {.assume: c.args.len >= 3.}
       let a = ctx.genExpr(c.args[1])
       let b = ctx.genExpr(c.args[2])
-      let vecSize = a.size
+      let vecSize = max(1, a.size)
       let delta = ctx.code.allocator.alloc(vecSize)
       result = if target.size >= 4: target else: ctx.code.allocator.alloc(4)
       if delta.pos != a.pos:
@@ -958,6 +985,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "cross":
+      {.assume: c.args.len >= 3.}
       let lhs = ctx.genExpr(c.args[1])
       let rhs = ctx.genExpr(c.args[2])
       result = if target.size >= 12: target else: ctx.code.allocator.alloc(12)
@@ -969,10 +997,11 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "length":
+      {.assume: c.args.len >= 2.}
       let arg = ctx.genExpr(c.args[1])
       let tyName = ctx.cache.inferType(c.args[1])
       result = if target.size >= 4: target else: ctx.code.allocator.alloc(4)
-      let argSize = ctx.cache.getType(tyName).size
+      let argSize = ctx.cache.typeSize(tyName)
       if argSize == 4:
         ctx.emitInst(vocAbsf, result.pos, arg.pos, 4)
       else:
@@ -981,11 +1010,12 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "refract":
+      {.assume: c.args.len >= 4.}
       let incident = ctx.genExpr(c.args[1])
       let normal = ctx.genExpr(c.args[2])
       let eta = ctx.genExpr(c.args[3])
       let tyName = ctx.cache.inferType(c.args[1])
-      let bytes = max(8, ctx.cache.getType(tyName).size)
+      let bytes = max(8, ctx.cache.typeSize(tyName))
       let lanes = bytes div 4
       result = if target.size >= bytes: target else: ctx.code.allocator.alloc(bytes)
       if result.pos != incident.pos:
@@ -998,15 +1028,17 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "pow":
+      {.assume: c.args.len >= 3.}
       let arg0 = c.args[1]
       let tyName = ctx.cache.inferType(arg0)
       let isFloat = tyName.startsWith("float") or tyName.startsWith("vec")
-      let count = max(1, ctx.cache.getType(tyName).size div 4)
+      let count = max(1, ctx.cache.typeSize(tyName) div 4)
       let r1 = ctx.genExpr(c.args[1])
       let r2 = ctx.genExpr(c.args[2])
-      result = if target.size >= r1.size: target else: ctx.code.allocator.alloc(r1.size)
+      let r1Size = max(1, r1.size)
+      result = if target.size >= r1Size: target else: ctx.code.allocator.alloc(r1Size)
       if result.pos != r1.pos:
-        ctx.emitInst(vocMov, result.pos, r1.pos, r1.size)
+        ctx.emitInst(vocMov, result.pos, r1.pos, r1Size)
       let op = if isFloat: vocPowf else: vocPowi
       ctx.emitInst(op, result.pos, r2.pos, count)
       ctx.freeIfTemp(r1)
@@ -1014,8 +1046,9 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "matrixCompMult":
+      {.assume: c.args.len >= 3.}
       let tyName = ctx.cache.inferType(c.args[1])
-      let matrixSize = max(16, ctx.cache.getType(tyName).size)
+      let matrixSize = max(16, ctx.cache.typeSize(tyName))
       let lhs = ctx.genExpr(c.args[1])
       let rhs = ctx.genExpr(c.args[2])
       result = if target.size >= matrixSize: target else: ctx.code.allocator.alloc(matrixSize)
@@ -1027,6 +1060,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "determinant":
+      {.assume: c.args.len >= 2.}
       let tyName = ctx.cache.inferType(c.args[1])
       let dim = if tyName.contains("2"): 2 elif tyName.contains("3"): 3 else: 4
       let matrix = ctx.genExpr(c.args[1])
@@ -1037,6 +1071,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName == "transpose":
+      {.assume: c.args.len >= 2.}
       let tyName = ctx.cache.inferType(c.args[1])
       let (op, size) = if tyName.contains("2"): (vocTranspose2, 16)
                        elif tyName.contains("3"): (vocTranspose3, 36)
@@ -1048,6 +1083,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       return
 
     if procName in ["inverse", "invert"]:
+      {.assume: c.args.len >= 2.}
       let tyName = ctx.cache.inferType(c.args[1])
       let (op, size) = if tyName.contains("2"): (vocInvert2, 16)
                        elif tyName.contains("3"): (vocInvert3, 36)
@@ -1060,7 +1096,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
     let returnTypeName = ctx.cache.inferType(c)
     let returnSize = if returnTypeName in ["", "void", "auto"]: 0
-                     else: max(0, ctx.cache.getType(returnTypeName).size)
+                     else: max(0, ctx.cache.typeSize(returnTypeName))
     result = if returnSize == 0: CAllocation(pos: 0, size: 0)
              elif target.size >= returnSize: target
              else: ctx.code.allocator.alloc(returnSize)
@@ -1092,8 +1128,10 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
       let procInst = ctx.cache.instances[c.args[0].tid]
       var paramOffset = 0
       for i in 0 ..< min(procInst.fields.len, argAllocs.len):
+        if i >= procInst.fields.len or i >= argAllocs.len or i + 1 >= c.args.len:
+          break
         let f = procInst.fields[i]
-        let fsize = max(1, ctx.cache.getType(f.ty).size)
+        let fsize = max(1, ctx.cache.typeSize(f.ty))
 
         # Var/Out parameter gets back the value. For the VM simplicity, everythin is passed by value
         # So that's why we need to copy back
@@ -1111,6 +1149,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     return
 
   of cnkConv:
+    {.assume: c.args.len >= 2.}
     let targetTypeName = conversionTypeName(ctx.cache, c.args[0].name)
     let sourceTypeName = conversionTypeName(ctx.cache, ctx.cache.inferType(c.args[1]))
     let targetType = conversionType(ctx.cache, targetTypeName)
@@ -1190,7 +1229,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     if c.name in ctx.cache.enumValues:
       let enumVal = ctx.cache.enumValues.getOrDefault(c.name, 0)
       let tyId = getSymType(c.name)
-      let eSize = if tyId >= 0: max(1, ctx.cache.instances[tyId].size) else: 4
+      let eSize = if tyId >= 0 and tyId < ctx.cache.instances.len: max(1, ctx.cache.instances[tyId].size) else: 4
       result = if target.size >= eSize: target else: ctx.code.allocator.alloc(eSize)
       ctx.emitInst(vocLoadi, result.pos, 0, eSize)
       ctx.emitWord(uint32(enumVal))
@@ -1210,7 +1249,7 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     if c.name in ctx.cache.shaderParams.uniformToId:
       let uOffset = ctx.cache.shaderParams.uniformToId.getOrDefault(c.name, 0)
       let tyId = getSymType(c.name)
-      let uSize = if tyId >= 0: max(1, ctx.cache.instances[tyId].size) else: 1
+      let uSize = if tyId >= 0 and tyId < ctx.cache.instances.len: max(1, ctx.cache.instances[tyId].size) else: 1
       result = 
         if target.size >= uSize: 
           target 
@@ -1219,14 +1258,15 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
           let bp = l.birth
           var lline = l.dead.line
           var lcol  = l.dead.col
-          ctx.code.allocator.alloc(uSize, bp.line, bp.col, lline, lcol)
+          ctx.code.allocator.alloc(uSize, int(bp.line), int(bp.col), int(lline), int(lcol))
       
       ctx.emitInst(vocLoadUni, result.pos, uOffset, uSize)
       return
 
     # Global index fallback if not bound to a local register
     if c.name == ctx.cache.shaderParams.globalIndex.name:
-      let gSize = ctx.cache.instances[ctx.cache.shaderParams.globalIndex.tid].size
+      let gTid = ctx.cache.shaderParams.globalIndex.tid
+      let gSize = if gTid >= 0 and gTid < ctx.cache.instances.len: max(1, ctx.cache.instances[gTid].size) else: 1
       result = if target.size >= gSize: target else: ctx.code.allocator.alloc(gSize)
       ctx.emitInst(vocLoadGI, result.pos, 0, gSize)
       return
@@ -1235,11 +1275,11 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     return
 
   of cnkArrAt:
+    {.assume: c.args.len >= 2.}
     var dummyNode = c.args[0]
     let containerTypeName = ctx.cache.inferType(dummyNode)
-    let containerTy = ctx.cache.getType(containerTypeName)
-    let elemTypeName = containerTy.returnType
-    let elemSize = max(1, ctx.cache.getType(elemTypeName).size)
+    let elemTypeName = ctx.cache.typeReturn(containerTypeName)
+    let elemSize = max(1, ctx.cache.typeSize(elemTypeName))
 
     let indexAlloc = ctx.genExpr(c.args[1])
     let dest = if target.size >= elemSize: target else: ctx.code.allocator.alloc(elemSize)
@@ -1286,11 +1326,13 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     return
 
   of cnkBracket:
+    {.assume: c.args.len >= 1.}
     let typeName = c.args[0].name
-    let typeInst = ctx.cache.getType(typeName)
-    let totalSize = max(1, typeInst.size)
-    let elemTypeName = typeInst.returnType
-    let elemSize = max(1, ctx.cache.getType(elemTypeName).size)
+    let tid = ctx.cache.getType(typeName)
+    {.assume: tid >= 0 and tid < ctx.cache.instances.len.}
+    let totalSize = max(1, ctx.cache.instances[tid].size)
+    let elemTypeName = ctx.cache.instances[tid].returnType
+    let elemSize = max(1, ctx.cache.typeSize(elemTypeName))
     result = if target.size >= totalSize: target else: ctx.code.allocator.alloc(totalSize)
     for i in 1 ..< c.args.len:
       let elemTarget = CAllocation(pos: result.pos + (i - 1) * elemSize, size: elemSize, isTemp: false)
@@ -1302,9 +1344,11 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
     return
 
   of cnkObjConstr:
+    {.assume: c.args.len >= 1.}
     let typeName = c.args[0].name
-    let typeInst = ctx.cache.getType(typeName)
-    let totalSize = max(1, typeInst.size)
+    let tid = ctx.cache.getType(typeName)
+    {.assume: tid >= 0 and tid < ctx.cache.instances.len.}
+    let totalSize = max(1, ctx.cache.instances[tid].size)
     if target.size >= totalSize:
       result = target
     else:
@@ -1312,11 +1356,14 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 
     for i in 1 ..< c.args.len:
       let kv = c.args[i]
+      {.assume: kv.args.len >= 2.}
       let fieldName = kv.args[0].name
-      let fid = typeInst.nameToId.getOrDefault(fieldName, -1)
-      let field = typeInst.fields[fid]
-      let fsize = max(1, ctx.cache.getType(field.ty).size)
-      let fieldTarget = CAllocation(pos: result.pos + field.offset, size: fsize, isTemp: false)
+      let fid = ctx.cache.instances[tid].nameToId.getOrDefault(fieldName, -1)
+      {.assume: fid >= 0 and fid < ctx.cache.instances[tid].fields.len.}
+      let fieldOff = ctx.cache.instances[tid].fields[fid].offset
+      let fieldTy = ctx.cache.instances[tid].fields[fid].ty
+      let fsize = max(1, ctx.cache.typeSize(fieldTy))
+      let fieldTarget = CAllocation(pos: result.pos + fieldOff, size: fsize, isTemp: false)
       let valAlloc = ctx.genExpr(kv.args[1], target = fieldTarget)
       if valAlloc.pos != fieldTarget.pos:
         let copyWords = min(fsize, max(1, valAlloc.size))
@@ -1335,21 +1382,23 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
 proc getElemSize(ctx: CodeGenCtx, name: string, current = -1): int =
   result = current
   if name != "":
-    result = ctx.cache.getType(name).size
-    result = ctx.getElemSize(ctx.cache.getType(name).returnType, result)
+    result = ctx.cache.typeSize(name)
+    result = ctx.getElemSize(ctx.cache.typeReturn(name), result)
 
 proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
+  {.assume: c.args.len >= 1 and c.args[0].args.len >= 2.}
   let symDef = c.args[0]
   let varName {.used.} = symDef.args[0].name
   let typeName = symDef.args[1].name
-  let ty = ctx.cache.getType(typeName)
-  let elemSize = ctx.getElemSize(ty.returnType)
+  let tid = ctx.cache.getType(typeName)
+  {.assume: tid >= 0 and tid < ctx.cache.instances.len.}
+  let elemSize = ctx.getElemSize(ctx.cache.instances[tid].returnType)
   let l = getLiveness(varName)
   let bp = l.birth
   var lline = l.dead.line
   var lcol  = l.dead.col
 
-  let alloc = ctx.code.allocator.alloc(max(1, ty.size), bp.line, bp.col, lline, lcol, elemSize = elemSize)
+  let alloc = ctx.code.allocator.alloc(max(1, ctx.cache.instances[tid].size), int(bp.line), int(bp.col), int(lline), int(lcol), elemSize = max(0, elemSize))
   if c.args.len > 1:
     let initAlloc = ctx.genExpr(c.args[1], target = alloc)
     if initAlloc.pos != alloc.pos:
@@ -1358,6 +1407,7 @@ proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
     ctx.freeIfTemp(initAlloc)
 
 proc genAsgn(ctx: var CodeGenCtx, c: CIRNode) =
+  {.assume: c.args.len >= 2.}
   let lhsAlloc = ctx.genExpr(c.args[0])
   let rhs = ctx.genExpr(c.args[1], target = lhsAlloc)
   if lhsAlloc.size > 0 and rhs.pos != lhsAlloc.pos:
@@ -1372,6 +1422,7 @@ proc genIf(ctx: var CodeGenCtx, c: CIRNode) =
   for i, branch in c.args:
     case branch.kind
     of cnkElifBranch:
+      {.assume: branch.args.len >= 2.}
       let condAlloc = ctx.genExpr(branch.args[0])
       ctx.emitInst(vocJmpFalse, condAlloc.pos, 0, 0)
       let falsePatch = ctx.code.data.len
@@ -1387,16 +1438,19 @@ proc genIf(ctx: var CodeGenCtx, c: CIRNode) =
         ctx.emitWord(0u32)
         endPatches.add(endPatch)
 
-      ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
+      if falsePatch >= 0 and falsePatch < ctx.code.data.len:
+        ctx.code.data[falsePatch] = uint32(ctx.code.data.len)
 
     of cnkElse:
+      {.assume: branch.args.len >= 1.}
       ctx.genStmt(branch.args[0])
 
     else: discard
 
   let endTarget = uint32(ctx.code.data.len)
   for pos in endPatches:
-    ctx.code.data[pos] = endTarget
+    if pos >= 0 and pos < ctx.code.data.len:
+      ctx.code.data[pos] = endTarget
 
 proc genBreak(ctx: var CodeGenCtx, c: CIRNode) =
   if ctx.loops.len == 0:
@@ -1404,20 +1458,24 @@ proc genBreak(ctx: var CodeGenCtx, c: CIRNode) =
   ctx.emitInst(vocJmp, 0, 0, 0)
   let patch = ctx.code.data.len
   ctx.emitWord(0u32)
+  {.assume: ctx.loops.len > 0.}
   ctx.loops[^1].breakPatches.add(patch)
 
 proc genContinue(ctx: var CodeGenCtx, c: CIRNode) =
   if ctx.loops.len == 0:
     return
   ctx.emitInst(vocJmp, 0, 0, 0)
+  {.assume: ctx.loops.len > 0.}
   if ctx.loops[^1].continueTarget >= 0:
     ctx.emitWord(uint32(ctx.loops[^1].continueTarget))
   else:
     let patch = ctx.code.data.len
     ctx.emitWord(0u32)
+    {.assume: ctx.loops.len > 0.}
     ctx.loops[^1].continuePatches.add(patch)
 
 proc genWhile(ctx: var CodeGenCtx, c: CIRNode) =
+  {.assume: c.args.len >= 2.}
   let loopStart = ctx.code.data.len
   let condAlloc = ctx.genExpr(c.args[0])
 
@@ -1430,20 +1488,24 @@ proc genWhile(ctx: var CodeGenCtx, c: CIRNode) =
 
   ctx.genStmt(c.args[1])
 
+  {.assume: ctx.loops.len > 0.}
   let loopCtx = ctx.loops.pop()
 
   ctx.emitInst(vocJmp, 0, 0, 0)
   ctx.emitWord(uint32(loopStart))
 
   let exitTarget = uint32(ctx.code.data.len)
-  ctx.code.data[exitPatch] = exitTarget
+  if exitPatch >= 0 and exitPatch < ctx.code.data.len:
+    ctx.code.data[exitPatch] = exitTarget
   for patch in loopCtx.breakPatches:
-    ctx.code.data[patch] = exitTarget
+    if patch >= 0 and patch < ctx.code.data.len:
+      ctx.code.data[patch] = exitTarget
 
 proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   # c.args[0] = cnkSection containing cnkVarTy for the loop variable
   # c.args[1] = cnkInfix (iterator)
   # c.args[2] = body
+  {.assume: c.args.len >= 3 and c.args[0].args.len >= 1 and c.args[0].args[0].args.len >= 1 and c.args[1].args.len >= 3.}
   let loopVarNode = c.args[0].args[0]
   ctx.genVar(loopVarNode)
 
@@ -1469,7 +1531,7 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
 
   # We allocate the result with the same size as the loop variable
   # To avoid truncating 
-  let condAlloc = ctx.code.allocator.alloc(varAlloc.size)
+  let condAlloc = ctx.code.allocator.alloc(max(1, varAlloc.size))
   ctx.emitInst(vocMov, condAlloc.pos, varAlloc.pos, varAlloc.size)
   ctx.emitInst(cmpOp, condAlloc.pos, stopAlloc.pos, varAlloc.size)
 
@@ -1483,12 +1545,14 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
   # Body
   ctx.genStmt(c.args[2])
 
+  {.assume: ctx.loops.len > 0.}
   let loopCtx = ctx.loops.pop()
 
   # Step target: where continue jumps
   let stepTarget = uint32(ctx.code.data.len)
   for patch in loopCtx.continuePatches:
-    ctx.code.data[patch] = stepTarget
+    if patch >= 0 and patch < ctx.code.data.len:
+      ctx.code.data[patch] = stepTarget
 
   # Increment: varAlloc += 1
   ctx.emitInst(vocAddCi, varAlloc.pos, 0, varAlloc.size)
@@ -1500,15 +1564,18 @@ proc genFor(ctx: var CodeGenCtx, c: CIRNode) =
 
   # Backpatch exit
   let exitTarget = uint32(ctx.code.data.len)
-  ctx.code.data[exitPatch] = exitTarget
+  if exitPatch >= 0 and exitPatch < ctx.code.data.len:
+    ctx.code.data[exitPatch] = exitTarget
   for patch in loopCtx.breakPatches:
-    ctx.code.data[patch] = exitTarget
+    if patch >= 0 and patch < ctx.code.data.len:
+      ctx.code.data[patch] = exitTarget
 
   ctx.freeIfTemp(stopAlloc)
 
 proc genRet(ctx: var CodeGenCtx, c: CIRNode) =
+  {.assume: c.args.len >= 1.}
   if c.args[0].kind != cnkEmpty:
-    let retTarget = CAllocation(pos: 0, size: ctx.cache.getType(ctx.cache.inferType(c.args[0])).size, isTemp: false)
+    let retTarget = CAllocation(pos: 0, size: max(0, ctx.cache.typeSize(ctx.cache.inferType(c.args[0]))), isTemp: false)
     let retAlloc = ctx.genExpr(c.args[0], target = retTarget)
     if retAlloc.pos != 0:
       ctx.emitInst(vocMov, 0, retAlloc.pos, max(1, retAlloc.size))
@@ -1516,6 +1583,7 @@ proc genRet(ctx: var CodeGenCtx, c: CIRNode) =
   ctx.emitInst(vocRet, 0, 0, 0)
 
 proc genDiscard(ctx: var CodeGenCtx, c: CIRNode) =
+  {.assume: c.args.len >= 1.}
   if c.args[0].kind != cnkEmpty:
     let disAlloc = ctx.genExpr(c.args[0])
     ctx.freeIfTemp(disAlloc)
@@ -1525,11 +1593,11 @@ proc genCallStmt(ctx: var CodeGenCtx, c: CIRNode) =
   ctx.freeIfTemp(alloc)
 
 proc genArrAsgn(ctx: var CodeGenCtx, c: CIRNode) =
+  {.assume: c.args.len >= 3.}
   var dummyNode = c.args[0]
   let containerTypeName = ctx.cache.inferType(dummyNode)
-  let containerTy = ctx.cache.getType(containerTypeName)
-  let elemTypeName = containerTy.returnType
-  let elemSize = ctx.cache.getType(elemTypeName).size
+  let elemTypeName = ctx.cache.typeReturn(containerTypeName)
+  let elemSize = max(1, ctx.cache.typeSize(elemTypeName))
 
   let indexAlloc = ctx.genExpr(c.args[1])
   let valAlloc = ctx.genExpr(c.args[2])
@@ -1548,15 +1616,15 @@ proc genArrAsgn(ctx: var CodeGenCtx, c: CIRNode) =
   ctx.freeIfTemp(indexAlloc)
 
 proc allocShaderParam(ctx: var CodeGenCtx, param: CIRNode): CAllocation =
+  {.assume: param.args.len >= 2.}
   let name = param.args[0].name
   let typeName = param.args[1].name
-  let ty = ctx.cache.getType(typeName)
   let live = getLiveness(name)
   let birth = live.birth
   var deadLine = live.dead.line
   var deadCol = live.dead.col
-  result = ctx.code.allocator.alloc(max(1, ty.size), birth.line, birth.col,
-                                    deadLine, deadCol)
+  result = ctx.code.allocator.alloc(max(1, ctx.cache.typeSize(typeName)), int(birth.line), int(birth.col),
+                                    int(deadLine), int(deadCol))
 
 proc shaderBlockOffset(items: seq[ShaderBlockItem], name: string): int =
   for item in items:
@@ -1565,9 +1633,10 @@ proc shaderBlockOffset(items: seq[ShaderBlockItem], name: string): int =
   return 0
 
 proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
+  {.assume: c.args.len >= 4.}
   let name = c.args[0].name
   var isMainEntry = false # Keeps track of wheteher it's the main function
-  if name.split(".")[0] == MAIN_ENTRY_NAME:
+  if firstDotPart(name) == MAIN_ENTRY_NAME:
     isMainEntry = true # Yup it is
     ctx.entryPoint = ctx.code.currentPos
   ctx.currentProcName = name
@@ -1582,22 +1651,18 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
       if param.kind in {cnkSSBO, cnkTexture}:
         # SSBO and Texture parameters are bound as buffers / samplers, not passed on stack or loaded into registers
         continue
-      elif param.kind == cnkGlobalIndex:
+      {.assume: param.args.len >= 2.}
+      if param.kind == cnkGlobalIndex:
         # this is when encountering the global index used in compute shaders and stuffs
         # We just load it (and kill it immediately if not used) at the start of the function
         let paramName = param.args[0].name
         let paramTyName = param.args[1].name
-        let paramTy = ctx.cache.getType(paramTyName)
-        
-        # Just fetching some liveness info obviously
         let l = getLiveness(paramName)
         let bp = l.birth
         var lline = l.dead.line
         var lcol  = l.dead.col
-          
-
-        let fsize = paramTy.size
-        let alloc = ctx.code.allocator.alloc(fsize, bp.line, bp.col, lline, lcol)
+        let fsize = max(1, ctx.cache.typeSize(paramTyName))
+        let alloc = ctx.code.allocator.alloc(fsize, int(bp.line), int(bp.col), int(lline), int(lcol))
         ctx.emitInst(vocLoadGI, alloc.pos, 0, fsize)
       elif param.kind in {cnkVertexInput, cnkFragmentInput}:
         # When writing regular shader, here we handle vertex and fragment inputs
@@ -1612,32 +1677,28 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
       elif param.kind in {cnkVertexOutput, cnkVertexVarying, cnkFragmentOutput}:
         # Here it's just about the output of the shader
         # Pretty straight forward
-        if param.kind in {cnkVertexOutput, cnkFragmentOutput}:
-          try:
-            var dead = c.args[3].args[^1].info
-            dead.line += 1
-            setSymDeath(param.args[0].name, dead)
-          except: discard
+        if param.kind in {cnkVertexOutput, cnkFragmentOutput} and c.args[3].args.len > 0:
+          var dead = c.args[3].args[^1].info
+          dead.line += 1
+          setSymDeath(param.args[0].name, dead)
         discard ctx.allocShaderParam(param)
       else:
         let paramName = param.args[0].name
         let paramTyName = param.args[1].name
-        let paramTy = ctx.cache.getType(paramTyName)
-        
         let l = getLiveness(paramName)
         let bp = l.birth
         var lline = l.dead.line
         var lcol  = l.dead.col
-          
-        let fsize = max(1, paramTy.size)
-        let alloc = ctx.code.allocator.alloc(fsize, bp.line, bp.col, lline, lcol)
+        let fsize = max(1, ctx.cache.typeSize(paramTyName))
+        let alloc = ctx.code.allocator.alloc(fsize, int(bp.line), int(bp.col), int(lline), int(lcol))
         ctx.emitInst(vocSMov, alloc.pos, offset, fsize)
         offset += fsize
 
   if ctx.code.callToPatch.hasKey(name):
     let patchList = ctx.code.callToPatch.getOrDefault(name, @[])
     for patch in patchList:
-      ctx.code.data[patch.targetPos] = uint32(ctx.code.currentPos)
+      if patch.targetPos >= 0 and patch.targetPos < ctx.code.data.len:
+        ctx.code.data[patch.targetPos] = uint32(ctx.code.currentPos)
 
   ctx.genStmt(c.args[3])
 
@@ -1647,6 +1708,7 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
     # Since it would be way more cumbersome to do it with the output itself (to much edge case)
     for param in c.args[1].args:
       if param.kind in {cnkVertexOutput, cnkVertexVarying, cnkFragmentOutput}:
+        {.assume: param.args.len >= 1.}
         let paramName = param.args[0].name
         let live = getLiveness(paramName)
         let output = ctx.code.allocator.lookup(live.birth.line, live.birth.col)
@@ -1667,14 +1729,17 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
   let frameSize = ctx.code.allocator.highWaterMark
   ctx.code.frameSizes[name] = frameSize
   for patch in ctx.code.callToPatch.getOrDefault(name, @[]):
-    ctx.code.data[patch.targetPos] = uint32(ctx.code.procTable.getOrDefault(name, 0))
-    ctx.code.data[patch.frameInfoPos] = (uint32(frameSize) shl 16) or
-      (ctx.code.data[patch.frameInfoPos] and 0xFFFF'u32)
+    if patch.targetPos >= 0 and patch.targetPos < ctx.code.data.len:
+      ctx.code.data[patch.targetPos] = uint32(ctx.code.procTable.getOrDefault(name, 0))
+    if patch.frameInfoPos >= 0 and patch.frameInfoPos < ctx.code.data.len:
+      ctx.code.data[patch.frameInfoPos] = (uint32(frameSize) shl 16) or
+        (ctx.code.data[patch.frameInfoPos] and 0xFFFF'u32)
   if ctx.code.callToPatch.hasKey(name):
     ctx.code.callToPatch.del(name)
   ctx.code.allocator = parentAllocator
 
 proc genInfix(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(pos: -1)): CAllocation =
+  {.assume: c.args.len >= 3.}
   result = default(CAllocation)
   let sourceOp = c.args[0].name
   let inplaceOp = sourceOp.inplaceBaseOperator
@@ -1706,11 +1771,12 @@ proc genInfix(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation
   
   # Inplace operations like v[i] += 2
   if lhsNode.kind == cnkArrAt:
+    {.assume: lhsNode.args.len >= 2.}
     let containerName = lhsNode.args[0].name
     let index = ctx.genExpr(lhsNode.args[1])
     let containerType = ctx.cache.inferType(lhsNode.args[0])
-    let elemType = ctx.cache.getType(containerType).returnType
-    let elemSize = max(1, ctx.cache.getType(elemType).size)
+    let elemType = ctx.cache.typeReturn(containerType)
+    let elemSize = max(1, ctx.cache.typeSize(elemType))
     if containerName in ctx.cache.shaderParams.ssboToId:
       let bufferId = ctx.cache.shaderParams.ssboToId.getOrDefault(containerName, 0)
       ctx.emitInst(vocStoreBuf, lhs.pos, bufferId, elemSize)
@@ -1752,6 +1818,7 @@ proc genStmt*(ctx: var CodeGenCtx, c: CIRNode) =
   of cnkCall:
     ctx.genCallStmt(c)
   of cnkInfix:
+    {.assume: c.args.len >= 3.}
     if c.args[0].name.inplaceBaseOperator.len > 0:
       let value = ctx.genInfix(c)
       ctx.freeIfTemp(value)
@@ -1771,5 +1838,6 @@ proc predeclareFunctions(ctx: var CodeGenCtx, root: CIRNode) =
   let items = if root.kind in {cnkStmtList, cnkSection}: root.args else: @[root]
   for item in items:
     if item.kind == cnkFuncDef:
+      {.assume: item.args.len >= 4.}
       let fnName = item.args[0].name
       ctx.code.procTable[fnName] = -1

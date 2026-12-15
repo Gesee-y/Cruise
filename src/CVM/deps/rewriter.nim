@@ -75,15 +75,18 @@ proc operationTerm(kind: CIRNodeKind, op: string,
   Term(ty: kind, name: op, kind: tkCompound, args: args)
 
 proc rewriteNegatedOperand(node: CIRNode): CIRNode =
+  {.assume: node.args.len >= 3.}
   let rootOp = node.args[0].name
   var op = if rootOp == "+": "-" else: "+"
   var lhs = node.args[1]
   var rhs = node.args[2]
 
   if rhs.kind == cnkPrefix:
+    {.assume: rhs.args.len >= 2.}
     rhs = rhs.args[1]
   else:
     # (+) is commutative, so (-a) + b can also become b - a.
+    {.assume: node.args[1].args.len >= 2.}
     op = "-"
     lhs = node.args[2]
     rhs = node.args[1].args[1]
@@ -97,6 +100,7 @@ proc rewriteNegatedOperand(node: CIRNode): CIRNode =
   result.add(rhs)
 
 proc removeDoublePrefix(node: CIRNode): CIRNode =
+  {.assume: node.args.len >= 2 and node.args[1].args.len >= 2.}
   node.args[1].args[1]
 
 proc isOne(node: CIRNode): bool =
@@ -155,6 +159,7 @@ proc literalAsUnsigned(node: CIRNode): uint64 =
   else: 0'u64
 
 proc rewriteConversionLiteral(node: CIRNode): CIRNode =
+  {.assume: node.args.len >= 2.}
   let source = node.args[1]
   let targetType = node.args[0].name
   let info = node.info
@@ -180,6 +185,7 @@ proc isArithmeticIdentity(node: CIRNode): bool =
   else: false
 
 proc rewriteArithmeticIdentity(node: CIRNode): CIRNode =
+  {.assume: node.args.len >= 3.}
   case node.args[0].name
   of "+":
     if node.args[1].isZero: node.args[2] else: node.args[1]
@@ -189,6 +195,7 @@ proc rewriteArithmeticIdentity(node: CIRNode): CIRNode =
     node.args[1]
 
 proc rewriteDivideBySqrt(node: CIRNode): CIRNode =
+  {.assume: node.args.len >= 3 and node.args[2].args.len >= 2.}
   let root = node.args[2]
   var rsqrt = newCIRNode(root.info, cnkRsqrt)
   rsqrt.add(root.args[1])
@@ -224,6 +231,7 @@ proc newRewriterEngine(): RewriterEngine =
     term: operationTerm(cnkInfix, "+", @[product, any]),
     guard: pgHomogeneousFma,
     rewriter: proc(node: CIRNode): CIRNode =
+      {.assume: node.args.len >= 3 and node.args[1].args.len >= 3.}
       result = newCIRNode(node.info, cnkFma)
       result.add(node.args[1].args[1])
       result.add(node.args[1].args[2])
@@ -233,6 +241,7 @@ proc newRewriterEngine(): RewriterEngine =
     term: operationTerm(cnkInfix, "+", @[any, product]),
     guard: pgHomogeneousFma,
     rewriter: proc(node: CIRNode): CIRNode =
+      {.assume: node.args.len >= 3 and node.args[2].args.len >= 3.}
       result = newCIRNode(node.info, cnkFma)
       result.add(node.args[2].args[1])
       result.add(node.args[2].args[2])
@@ -280,7 +289,8 @@ proc matchTerm*(node: CIRNode, term: Term): bool =
   of tkCompound:
     if node.kind != term.ty: return false
     if term.name != "":
-      if term.name != node.args[0].name: return false
+      if node.args.len == 0 or term.name != node.args[0].name: return false
+    if node.args.len < term.args.len: return false
     var r = true
     var i = 0
     while r and i < term.args.len:
@@ -291,6 +301,8 @@ proc matchTerm*(node: CIRNode, term: Term): bool =
 proc fetchNode(node: CIRNode, path: TermPath): CIRNode =
   var current = addr node
   for id in path:
+    if id < 0 or id >= current.args.len:
+      return default(CIRNode)
     current = addr current.args[id]
 
   return current[]
@@ -327,9 +339,14 @@ proc matchPattern*(node: CIRNode, pattern: Pattern,
     if not node.isArithmeticIdentity:
       return false
   of pgDivideBySqrt:
-    if node.args[2].kind != cnkCall or node.args[2].args[0].name != "sqrt":
+    {.assume: node.args.len >= 3.}
+    if node.args[2].kind != cnkCall:
+      return false
+    {.assume: node.args[2].args.len >= 1.}
+    if node.args[2].args[0].name != "sqrt":
       return false
   of pgConvLiteral:
+    {.assume: node.args.len >= 2.}
     if not node.args[1].isLit or
        node.args[0].kind notin {cnkSym, cnkRSym} or
        not supportsLiteralConversion(node.args[0].name, node.args[1].kind):
@@ -357,6 +374,8 @@ proc matchPattern*(node: CIRNode, pattern: Pattern,
 
 proc rewriteIfMatch*(re: RewriterEngine, node: var CIRNode,
                      cache: var TypeCache): bool =
+  if ord(node.kind) < 0 or ord(node.kind) > ord(high(CIRNodeKind)):
+    return false
   for pattern in re.patterns[node.kind]:
     if node.matchPattern(pattern, cache):
       node = pattern.rewriter(node)
@@ -365,7 +384,8 @@ proc rewriteIfMatch*(re: RewriterEngine, node: var CIRNode,
   return false
 
 proc addPattern*(re: var RewriterEngine, kind: CIRNodeKind, p: Pattern) =
-  re.patterns[kind].add(p)
+  if ord(kind) >= 0 and ord(kind) <= ord(high(CIRNodeKind)):
+    re.patterns[kind].add(p)
 
 proc rewriteNode*(re: RewriterEngine, node: var CIRNode,
                   cache: var TypeCache) =

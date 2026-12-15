@@ -143,6 +143,7 @@ proc `==`*(a, b: CIRNode): bool =
   of cnkDiscardStmt, cnkEmpty, cnkContinueStmt, cnkWritOnly,
     cnkReadOnly: return true
   else:
+    if a.args.len != b.args.len: return false
     for i in 0..<a.args.len:
       let res = a.args[i] == b.args[i]
       if not res: return res
@@ -191,8 +192,10 @@ proc renderIR*(node: CIRNode, indent: int = 0): string =
     if node.args.len > 1:
       result.add(" = " & renderIR(node.args[1], 0))
   of cnkArrAt:
+    {.assume: node.args.len >= 2.}
     result = renderIR(node.args[0]) & "[" & renderIR(node.args[1]) & "]"
   of cnkArrAsgnAt:
+    {.assume: node.args.len >= 3.}
     result = ind & renderIR(node.args[0]) & "[" & renderIR(node.args[1]) & "] = " & renderIR(node.args[2])
   of cnkAsgn:
     result = ind
@@ -241,6 +244,7 @@ proc renderIR*(node: CIRNode, indent: int = 0): string =
       result = ""
 
   of cnkConv:
+    {.assume: node.args.len >= 2.}
     let ty = node.args[0].name
     let v = renderIR(node.args[1])
     result = ty & "(" & v & ")"
@@ -757,14 +761,15 @@ proc toIR(n: NifCursor): CIRNode =
         # Shader metadata helpers are compile-time APIs, not bytecode
         # functions. Their instantiated signatures include static `string`
         # parameters which are intentionally outside the GPU type system.
-        let shortName = name.split(".")[0]
+        let shortName = firstDotPart(name)
         if shortName == "setShaderName" or shortName == "setShaderType" or
             shortName == "translateToGLSL" or shortName == "translateToGLSL33" or
             shortName == "translateToOpenCL":
           return newCIRNode(c.info, cnkEmpty)
 
         let isMainEntry = shortName == MAIN_ENTRY_NAME
-        if isMainEntry and name.split(".")[1][0] > '0':
+        let parts = name.split(".")
+        if isMainEntry and parts.len > 1 and parts[1].len > 0 and parts[1][0] > '0':
           reportError c.info, "Can't have multiple `main` entry point for GPU program."
         result.add(newCIRSym(symNode.info, name))
 
@@ -776,7 +781,7 @@ proc toIR(n: NifCursor): CIRNode =
         if symNode.kind != DotToken:
           # Check to avoid generating IR for system.nim code
           let fc = firstChild(symNode)
-          if fc.kind in {Symbol, SymbolDef} and fc.symText.split(".")[^1].startsWith(SYSTEM_MODULE): return newCIRNode(c.info, cnkEmpty)
+          if fc.kind in {Symbol, SymbolDef} and lastDotPart(fc.symText).startsWith(SYSTEM_MODULE): return newCIRNode(c.info, cnkEmpty)
         skip symNode
 
         let body = symNode

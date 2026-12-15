@@ -17,7 +17,7 @@ type
     programName: string
     transpilation: set[TranspilationMode]
 
-var symTable = SymbolTable()
+var symTable = SymbolTable(programName: "generated")
 
 proc addSym*(name: string, id: SymId) =
   symTable.symTextToSymId[name] = id
@@ -61,3 +61,11 @@ proc addTranspilation*(mode: TranspilationMode) =
 
 proc getTranspilation*(): set[TranspilationMode] =
   symTable.transpilation
+
+func firstDotPart*(s: string): string =
+  let parts = s.split(".")
+  if parts.len > 0: parts[0] else: s
+
+func lastDotPart*(s: string): string =
+  let parts = s.split(".")
+  if parts.len > 0: parts[^1] else: s
