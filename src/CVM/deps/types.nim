@@ -609,18 +609,21 @@ func propagateRefs(t: var TypeCache) =
     if inst notin visited:
       discard updateRef(t, inst, visited)
 
-func computeInstanceLayout*(t: var TypeCache, index: int) =
-  if index < 0 or index >= t.instances.len:
+func computeInstanceLayout*(t: var TypeCache, index: Natural) =
+  if index >= t.instances.len or t.instances[index].kind != ObjectType:
     return
-  if t.instances[index].kind != ObjectType:
-    return
+
+  # Proved from the guard above
+  {.assume: index < t.instances.len.}
   
   var offset = 0
   let fieldCount = t.instances[index].fields.len
+
+  # Trivial
+  {.assume: t.instances[index].fields.len == fieldCount.}
   for fieldIndex in 0..<fieldCount:
-    {.assume: index < t.instances.len and fieldIndex < t.instances[index].fields.len.}
-    t.instances[index].fields[fieldIndex].offset = offset
-    let fieldType = t.nameToId.getOrDefault(t.instances[index].fields[fieldIndex].ty, -1)
+    t.getTypeField(index, fieldIndex).offset = offset
+    let fieldType = t.nameToId.getOrDefault(t.getTypeField(index, fieldIndex).ty, -1)
     if fieldType >= 0 and fieldType < t.instances.len:
       offset += max(1, t.instances[fieldType].size)
     else:
@@ -644,6 +647,18 @@ proc isGenericContainerType*(cache: TypeCache, name: string): bool =
   if tid < 0 or tid >= cache.instances.len: return false
   return cache.instances[tid].kind == GenericContainerType
   
+func getTypeInstance(c: TypeCache, index: Natural): var TypeInst =
+  assert index < c.instances.len, "getTypeInstance: index is out of bound"
+  {.assume: index < c.instances.len.}
+  c.instances[index]
+
+func getTypeField(c: TypeCache, index, fid: Natural): var TypeField =
+  # Prover doesn't reason about pointer
+  # We encapsulate this unsafety in this function
+  var inst = addr c.getTypeInstance(index)
+  assert fid < inst[].fields.len, "getTypeField: `fid` is out of bound"
+  inst[].fields[fid]
+
 func getType*(c: TypeCache, root: string): int =
   if c.instances.len == 0: return 0
   let eq = c.equivalences.getOrDefault(root, root)
@@ -661,15 +676,14 @@ func getType*(c: TypeCache, rootId: int, additional: seq[string]): int =
   var tid = c.getType(rootId)
   for f in additional:
     if tid < 0 or tid >= c.instances.len: return 0
-    if c.instances[tid].associated.len > 0:
-      let assocName = if c.instances[tid].associated.len > 0: c.instances[tid].associated[0] else: ""
-      let id = c.nameToId.getOrDefault(assocName, -1)
-      if id < 0 or id >= c.instances.len: return 0
-      tid = id
+    
+    # Proven from the guard above
+    {.assume: tid >= 0 and tid < c.instances.len.}
+    
     if tid < 0 or tid >= c.instances.len: return 0
     let fid = c.instances[tid].nameToId.getOrDefault(f, -1)
-    if fid < 0 or fid >= c.instances[tid].fields.len: return 0
-    let fTyName = c.instances[tid].fields[fid].ty
+    if fid < 0 or fid >= c.getTypeInstance(tid).fields.len: return 0
+    let fTyName = c.getTypeField(tid, fid).ty
     let fTy = c.equivalences.getOrDefault(fTyName, fTyName)
     let nextTid = c.nameToId.getOrDefault(fTy, -1)
     if nextTid < 0 or nextTid >= c.instances.len: return 0
@@ -682,15 +696,10 @@ func getType*(c: TypeCache, root: string, additional: seq[string]): int =
 func getType*(c: TypeCache, rootId: int, idx: int): int =
   if c.instances.len == 0: return 0
   var tid = c.getType(rootId)
+  
   if tid < 0 or tid >= c.instances.len: return 0
-  if c.instances[tid].associated.len > 0:
-    let assocName = if c.instances[tid].associated.len > 0: c.instances[tid].associated[0] else: ""
-    let id = c.nameToId.getOrDefault(assocName, -1)
-    if id < 0 or id >= c.instances.len: return 0
-    tid = id
-  if tid < 0 or tid >= c.instances.len: return 0
-  if idx >= 0 and idx < c.instances[tid].fields.len:
-    let fTyName = c.instances[tid].fields[idx].ty
+  if idx >= 0 and idx < c.getTypeInstance(tid).fields.len:
+    let fTyName = c.getTypeField(tid, idx).ty
     let fTy = c.equivalences.getOrDefault(fTyName, fTyName)
     let nextTid = c.nameToId.getOrDefault(fTy, -1)
     if nextTid >= 0 and nextTid < c.instances.len:
