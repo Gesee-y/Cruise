@@ -524,6 +524,7 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
           skip field
           skip field # export marker
           skip field # pragmas
+          
           let fieldType = field
           let fieldTyName = c.getTypeName(fieldType)
           

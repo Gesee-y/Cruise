@@ -225,13 +225,11 @@ proc inferTypeOrAdd*(cache: var TypeCache, node: var CIRNode): string =
     result = cache.instances[typeId].name
       
   of cnkDotExpr:
-    {.assume: node.args.len >= 2.}
     var r = cache.inferTypeOrAdd(node.getArg(0))
     var current = node.getArg(1)
     var fields: seq[string] = @[]
 
     while current.kind == cnkDotExpr:
-      {.assume: current.args.len >= 2.}
       # Since fields name are unique and already validated
       # We can normalize them to only the first part of the Nimony's symbol
       let f = firstDotPart(current.getArg(0).name)
@@ -242,41 +240,33 @@ proc inferTypeOrAdd*(cache: var TypeCache, node: var CIRNode): string =
     result = cache.typeName(cache.getType(r, fields))
 
   of cnkObjConstr, cnkBracket:
-    {.assume: node.args.len >= 1.}
     result = node.getArg(0).name
 
   of cnkArrAt:
-    {.assume: node.args.len >= 2.}
     let t = cache.inferTypeOrAdd(node.getArg(0))
     result = cache.typeReturn(t)
 
   of cnkInfix:
-    {.assume: node.args.len >= 3.}
     if node.getArg(0).name.isInplaceOperator:
       result = cache.inferTypeOrAdd(node.getArg(1))
     else:
       if node.getArg(0).kind == cnkSym:
         resolveCall(cache, node)
-      {.assume: node.args.len >= 1.}
       let tid = node.getArg(0).tid
       if tid >= 0 and tid < cache.instances.len:
         result = cache.instances[tid].returnType
 
   of cnkPrefix, cnkCall:
-    {.assume: node.args.len >= 1.}
     if node.getArg(0).kind == cnkSym:
       resolveCall(cache, node)
-    {.assume: node.args.len >= 1.}
     let tid = node.getArg(0).tid
     if tid >= 0 and tid < cache.instances.len:
       result = cache.instances[tid].returnType
 
   of cnkConv:
-    {.assume: node.args.len >= 2.}
     result = node.getArg(0).name
 
   of cnkFma, cnkRsqrt:
-    {.assume: node.args.len >= 1.}
     var operand = node.getArg(0)
     result = cache.inferTypeOrAdd(operand)
     
@@ -310,13 +300,11 @@ proc inferType*(cache: var TypeCache, node: CIRNode): string =
     if node.tid >= 0 and node.tid < cache.instances.len:
       result = cache.instances[node.tid].name
   of cnkDotExpr:
-    {.assume: node.args.len >= 2.}
     var r = cache.inferType(node.getArg(0))
     var current = node.getArg(1)
     var fields: seq[string] = @[]
 
     while current.kind == cnkDotExpr:
-      {.assume: current.args.len >= 2.}
       let f = firstDotPart(current.getArg(0).name)
       current = current.getArg(1)
       fields.add(f)
@@ -325,16 +313,13 @@ proc inferType*(cache: var TypeCache, node: CIRNode): string =
     result = cache.typeName(cache.getType(r, fields))
 
   of cnkObjConstr, cnkBracket:
-    {.assume: node.args.len >= 1.}
     result = node.getArg(0).name
 
   of cnkArrAt:
-    {.assume: node.args.len >= 2.}
     let t = cache.inferType(node.getArg(0))
     result = cache.typeReturn(t)
 
   of cnkInfix:
-    {.assume: node.args.len >= 3.}
     if node.getArg(0).name.isInplaceOperator:
       result = cache.inferType(node.getArg(1))
     else:
@@ -343,17 +328,14 @@ proc inferType*(cache: var TypeCache, node: CIRNode): string =
         result = cache.instances[tid].returnType
 
   of cnkPrefix, cnkCall:
-    {.assume: node.args.len >= 1.}
     let tid = node.getArg(0).tid
     if tid >= 0 and tid < cache.instances.len:
       result = cache.instances[tid].returnType
 
   of cnkConv:
-    {.assume: node.args.len >= 2.}
     result = node.getArg(0).name
 
   of cnkFma, cnkRsqrt:
-    {.assume: node.args.len >= 1.}
     var operand = node.getArg(0)
     result = cache.inferType(operand)
     

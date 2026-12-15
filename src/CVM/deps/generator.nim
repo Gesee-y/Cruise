@@ -1098,21 +1098,21 @@ proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(
                           uint32(argumentBytes and 0xFFFF)
     ctx.emitWord(packedFrameInfo)
 
-    if c.getArg(0).kind in {cnkSym, cnkRSym} and c.getArg(0).tid >= 0 and c.getArg(0).tid < ctx.cache.instances.len:
-      # Will return auto if this fail, but since we passed sem, we know it can't happen
-      let procInst = ctx.cache.getTypeInstance(max(0, c.getArg(0).tid))
-      var paramOffset = 0
-      for i in 0 ..< min(procInst.fields.len, argAllocs.len):
-        if i >= procInst.fields.len or i >= argAllocs.len or i + 1 >= c.args.len:
-          break
-        let f = procInst.fields[i]
-        let fsize = max(1, ctx.cache.typeSize(f.ty))
+    # Will return auto if this fail, but since we passed sem, we know it can't happen
+    let procInst = ctx.cache.getTypeInstance(max(0, c.getArg(0).tid))
 
-        # Var/Out parameter gets back the value. For the VM simplicity, everythin is passed by value
-        # So that's why we need to copy back
-        if (VarF in f.subinfo or OutF in f.subinfo) and c.getArg(i + 1).kind in {cnkSym, cnkRSym}:
-          ctx.emitInst(vocMov, argAllocs[i].pos, frameOffset + paramOffset, fsize)
-        paramOffset += fsize
+    var paramOffset = 0
+    for i in 0 ..< min(procInst.fields.len, argAllocs.len):
+      if i >= procInst.fields.len or i >= argAllocs.len or i + 1 >= c.args.len:
+        break
+      let f = procInst.fields[i]
+      let fsize = max(1, ctx.cache.typeSize(f.ty))
+
+      # Var/Out parameter gets back the value. For the VM simplicity, everythin is passed by value
+      # So that's why we need to copy back
+      if (VarF in f.subinfo or OutF in f.subinfo):
+        ctx.emitInst(vocMov, argAllocs[i].pos, frameOffset + paramOffset, fsize)
+      paramOffset += fsize
 
     for argAlloc in argAllocs:
       ctx.freeIfTemp(argAlloc)
@@ -1366,9 +1366,10 @@ proc getElemSize(ctx: CodeGenCtx, name: string, current = -1): int =
 
 proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
   let symDef = c.getArg(0)
-  let varName {.used.} = symDef.getArg(0).name
+  let varName = symDef.getArg(0).name
   let typeName = symDef.getArg(1).name
   let tid = ctx.cache.getType(typeName)
+  
   {.assume: tid >= 0.}
   let elemSize = ctx.getElemSize(ctx.cache.getTypeInstance(tid).returnType)
   let l = getLiveness(varName)
@@ -1378,12 +1379,12 @@ proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
 
   let alloc = ctx.code.allocator.alloc(max(1, ctx.cache.getTypeInstance(tid).size), max(0, int(bp.line)), 
     max(0, int(bp.col)), max(0, int(lline)), max(0, int(lcol)), elemSize = max(0, elemSize))
-  if c.args.len > 1:
-    let initAlloc = ctx.genExpr(c.getArg(1), target = alloc)
-    if initAlloc.pos != alloc.pos:
-      let wordsToCopy = max(1, min(alloc.size, max(1, initAlloc.size)))
-      ctx.emitInst(vocMov, alloc.pos, initAlloc.pos, wordsToCopy)
-    ctx.freeIfTemp(initAlloc)
+  
+  let initAlloc = ctx.genExpr(c.getArg(1), target = alloc)
+  if initAlloc.pos != alloc.pos:
+    let wordsToCopy = max(1, min(alloc.size, max(1, initAlloc.size)))
+    ctx.emitInst(vocMov, alloc.pos, initAlloc.pos, wordsToCopy)
+  ctx.freeIfTemp(initAlloc)
 
 proc genAsgn(ctx: var CodeGenCtx, c: CIRNode) =
   let lhsAlloc = ctx.genExpr(c.getArg(0))
@@ -1661,7 +1662,7 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
         var lline = l.dead.line
         var lcol  = l.dead.col
         let fsize = max(1, ctx.cache.typeSize(paramTyName))
-        let alloc = ctx.code.allocator.alloc(fsize, max(0, int(bp.col)), max(0, int(lline)), max(0, int(lcol)))
+        let alloc = ctx.code.allocator.alloc(fsize, max(0, int(bp.line)), max(0, int(bp.col)), max(0, int(lline)), max(0, int(lcol)))
         ctx.emitInst(vocSMov, alloc.pos, offset, fsize)
         offset += fsize
 
