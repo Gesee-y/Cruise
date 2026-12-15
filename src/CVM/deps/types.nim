@@ -11,6 +11,7 @@
 #
 
 import std/tables, std/strutils, std/assertions
+{.feature: "staticContracts".}
 
 type
   # Describe which kind of type we are dealing with
@@ -51,10 +52,9 @@ type
     nameToId*: Table[string, int]
     fields*: seq[TypeField]
     returnType*: string
+    alias*: bool
     ## Size in virtual-memory words. Primitive shader values occupy one word.
     size*: int
-    scopeId: int
-    alias: bool
 
   ProcOverloadNode* = object
     id: int = -1
@@ -64,10 +64,6 @@ type
   ProcOverload* = object
     name: string
     nodes: seq[ProcOverloadNode]
-
-  CLiveness* = object
-    birth*: LineInfo
-    dead*: LineInfo
 
   ShaderUniform* = object
     tid: int
@@ -98,16 +94,12 @@ type
   # Type cache, a global structure bookeeping informations about types
   TypeCache* = object
     def: NifCursor
-    programName: string
     nameToId*: Table[string, int]
     instances*: seq[TypeInst]
-    variables*: Table[string, int]
     enumValues*: Table[string, int64]
     functions*: Table[string, ProcOverload]
-    liveness*: Table[string, CLiveness]
     equivalences*: Table[string, string]
     shaderParams*: ShaderParameters
-    transpilation*: set[TranspilationMode]
     missingTypes*: seq[SymId]
     requestedTypes*: HashSet[SymId]
 
@@ -120,11 +112,11 @@ proc addMissingType*(cache: var TypeCache, symId: SymId) =
 # ############################################# CONSTRUCTORS ############################################## #
 # ######################################################################################################### #
 
-proc newProcOverloadNode(id: int, tid = -1): ProcOverloadNode =
+func newProcOverloadNode(id: int, tid = -1): ProcOverloadNode =
   result = ProcOverloadNode(id: id, tid: tid, children: initTable[string, int]())
-proc newProcOverload(name: string): ProcOverload =
+func newProcOverload(name: string): ProcOverload =
   result = ProcOverload(name: name, nodes: @[newProcOverloadNode(0, -1)])
-proc addOverloadNode(p: var ProcOverload, n: int, t: TypeInst, fid, tid: int) =
+func addOverloadNode(p: var ProcOverload, n: int, t: TypeInst, fid, tid: int) {.requires: n >= 0 and n < p.nodes.len and fid >= 0.} =
   if fid >= t.fields.len:
     p.nodes[n].tid = tid
     return
@@ -134,30 +126,33 @@ proc addOverloadNode(p: var ProcOverload, n: int, t: TypeInst, fid, tid: int) =
   if cid < 0:
     cid = p.nodes.len
     p.nodes.add(newProcOverloadNode(cid))
+    {.assume: n < p.nodes.len.}
     p.nodes[n].children[ftype] = cid
 
-  p.addOverloadNode(cid, t, fid + 1, tid)
+  if cid >= 0 and cid < p.nodes.len:
+    p.addOverloadNode(cid, t, fid + 1, tid)
 
-proc addOverload(p: var ProcOverload, t: TypeInst, tid: int) =
-  addOverloadNode(p, 0, t, 0, tid)
+func addOverload(p: var ProcOverload, t: TypeInst, tid: int) =
+  if p.nodes.len > 0:
+    addOverloadNode(p, 0, t, 0, tid)
 
 # ######################################################################################################### #
 # ################################################# UTILS ################################################# #
 # ######################################################################################################### #
 
-proc isFloatName(name: string): bool {.inline.} =
+func isFloatName(name: string): bool {.inline.} =
   name.startsWith("float")
-proc isFloatType(ty: TypeInst): bool {.inline.} =
+func isFloatType(ty: TypeInst): bool {.inline.} =
   ty.name.isFloatName()
-proc isUintName(name: string): bool {.inline.} =
+func isUintName(name: string): bool {.inline.} =
   name.startsWith("uint")
-proc isUintType(ty: TypeInst): bool {.inline.} =
+func isUintType(ty: TypeInst): bool {.inline.} =
   ty.name.isUintName()
-proc isIntName(name: string): bool {.inline.} =
+func isIntName(name: string): bool {.inline.} =
   name.startsWith("int")
-proc isIntType(ty: TypeInst): bool {.inline.} =
+func isIntType(ty: TypeInst): bool {.inline.} =
   ty.name.isIntName()
-proc isTexture(cache: TypeCache, name: string): bool = cache.shaderParams.textureToId.getOrDefault(name, -1) >= 0
+func isTexture(cache: TypeCache, name: string): bool = cache.shaderParams.textureToId.getOrDefault(name, -1) >= 0
 
 # Pass through all wrappers around a function parameter
 proc stripTypeWrappers*(t: NifCursor): NifCursor =
@@ -230,6 +225,8 @@ proc getTypeName(ty: NifCursor): string =
       result = "uint" & $(n.firstChild.intValue)
     else:
       result = "uint"
+  of CT:
+    result = "char"
   of BoolT:
     result = "bool"
   of ArrayT:
@@ -250,10 +247,11 @@ proc getTypeName(ty: NifCursor): string =
   of RefT:
     inc n
     if n.kind in {Symbol, SymbolDef}:
-      var txt = n.symText.split(".")
-      result = txt[0]
-      for i in 2..txt.high:
-        result = result & "." & txt[i]
+      let txt = n.symText.split(".")
+      if txt.len > 0:
+        result = txt[0]
+        for i in 2 ..< txt.len:
+          result = result & "." & txt[i]
   of NoType:
     if n.kind in {Symbol, SymbolDef}:
       return n.symText
@@ -271,7 +269,7 @@ proc getTypeName(c: TypeCache, ty: NifCursor): string =
 
 # Quickly check if the current cursor point to a Ref Type
 proc isRefType*(n: NifCursor): bool =
-  n.getRawTypeKind == RefType
+  n.getRawTypeKind in {RefType, ProcType}
 
 # Fetch sub type information
 proc getSubTypeInfo*(n: NifCursor): set[TypeFlag] =
@@ -310,6 +308,7 @@ proc addUniform(c: var TypeCache, name: string, tid: int) =
   # declaration starts after the preceding declarations' full word-aligned size.
   var wordOffset = 0
   for uniform in c.shaderParams.uniforms:
+    {.assume: uniform.tid >= 0 and uniform.tid < c.instances.len.}
     let byteSize = max(1, c.instances[uniform.tid].size)
     wordOffset += (byteSize + sizeof(uint32) - 1) div sizeof(uint32)
   c.shaderParams.uniformToId[name] = wordOffset
@@ -354,12 +353,11 @@ proc genContainerType(cache: TypeCache, tyDef: NifCursor): TypeInst =
       var c = firstChild(node)
       var ty = c
       skip ty
-      result = TypeInst(kind: ContainerType, name: name, returnType: cache.getTypeName(ty), size: 1, 
-        alias: cache.getType(name.split(".")[0]).alias)
+      result = TypeInst(kind: ContainerType, name: name, returnType: cache.getTypeName(ty), size: 1)
 
 proc parseObjectField(c: TypeCache, fieldCursor: NifCursor): TypeField =
   var field = firstChild(fieldCursor)
-  let fieldName = field.symText.split(".")[0]
+  let fieldName = firstDotPart(field.symText)
   skip field # export marker
   skip field # pragmas
   skip field
@@ -382,8 +380,9 @@ proc collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor
         if caseCur.hasMore and caseCur.kind == TagLit and caseCur.otherKind in {FldU, GfldU}:
           let discField = c.parseObjectField(caseCur)
           inst.addField discField
-          if discField.ty.len > 0 and discField.ty notin c.nameToId and discField.ty notin c.equivalences:
-            c.equivalences[discField.ty] = "uint8"
+
+          assert (discField.ty in c.nameToId or discField.ty in c.equivalences),
+            "Unknown enum type: `" & discField.ty & "`."
           let resolvedDiscTy = c.equivalences.getOrDefault(discField.ty, discField.ty)
           let discTypeId = c.nameToId.getOrDefault(resolvedDiscTy, -1)
           skip caseCur
@@ -398,7 +397,7 @@ proc collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor
                     if symName notin c.enumValues:
                       c.enumValues[symName] = int64(sumtypeCounter)
                       if discTypeId >= 0:
-                        c.variables[symName] = discTypeId
+                        setSymType(symName, discTypeId)
                       inc sumtypeCounter
                   skip rCur
                 skip ofCur
@@ -426,7 +425,7 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
     if node.otherKind == TypevarsU: return
     if node.kind != DotToken:
       # Check to avoid generating IR for system.nim code
-      if firstChild(node).symText.split(".")[^1].startsWith(SYSTEM_MODULE): return
+      if lastDotPart(firstChild(node).symText).startsWith(SYSTEM_MODULE): return
         
     result.raw = tyDef
     skip node
@@ -467,7 +466,7 @@ proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
             if lit.kind == IntLit:
               val = lit.intValue
           c.enumValues[fieldSym] = val
-          c.variables[fieldSym] = baseId
+          setSymType(fieldSym, baseId)
           inc ordIdx
         skip baseCur
     of RefType:
@@ -492,10 +491,10 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
   var symNode = firstChild(pDef) # Definition of the proc
   if symNode.kind == SymbolDef:
     let name = symNode.symText
-    let shortName = name.split(".")[0]
-    let modTag = name.split(".")[^1]
+    let shortName = firstDotPart(name)
+    let modTag = lastDotPart(name)
     if not modTag.startsWith(SYSTEM_MODULE) and isBacktickedOpName(shortName):
-      reportIRError symNode.info, "Operator or backticked proc definition `" & shortName & "` is unsupported in GPU shaders."
+      reportError symNode.info, "Operator or backticked proc definition `" & shortName & "` is unsupported in GPU shaders."
     result.name = name
 
     # Skip directly to parameters
@@ -507,7 +506,7 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
       # Check to avoid generating IR for system.nim code
       let fc = firstChild(symNode)
       if fc.kind in {Symbol, SymbolDef} and 
-        (fc.symText.split(".")[^1].startsWith(SYSTEM_MODULE) or fc.symText.split(".")[0] == "setShaderType"): return
+        (lastDotPart(fc.symText).startsWith(SYSTEM_MODULE) or firstDotPart(fc.symText) == "setShaderType"): return
     result.raw = pDef
     result.kind = ProcType
 
@@ -525,6 +524,7 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
           skip field
           skip field # export marker
           skip field # pragmas
+          
           let fieldType = field
           let fieldTyName = c.getTypeName(fieldType)
           
@@ -574,7 +574,7 @@ proc collectTypeDecls*(c: var TypeCache, root: NifCursor) =
 # Recursively goes through the type cache to mark types with `ref` fields as `ref` types
 proc updateRef(t: var TypeCache, ty: string, visited: var Table[string, bool]): bool =
   var id = t.nameToId.getOrDefault(ty, -1)
-  if id < 0: return false
+  if id < 0 or id >= t.instances.len: return false
 
   # If we have already seen the type, just return it
   if ty in visited:
@@ -593,7 +593,7 @@ proc updateRef(t: var TypeCache, ty: string, visited: var Table[string, bool]): 
   for fieldTy in fieldTypes:
     if updateRef(t, fieldTy, visited):
       var id2 = t.nameToId.getOrDefault(ty, -1)
-      if id2 >= 0:
+      if id2 >= 0 and id2 < t.instances.len:
         t.instances[id2].kind = RefType
       visited[ty] = true
       return true
@@ -610,18 +610,26 @@ proc propagateRefs(t: var TypeCache) =
     if inst notin visited:
       discard updateRef(t, inst, visited)
 
-proc computeInstanceLayout*(t: var TypeCache, index: int) =
-  if t.instances[index].kind != ObjectType:
+func computeInstanceLayout*(t: var TypeCache, index: Natural) =
+  if index >= t.instances.len or t.instances[index].kind != ObjectType:
     return
+
+  # Proved from the guard above
+  {.assume: index < t.instances.len.}
   
   var offset = 0
-  for fieldIndex in 0..<t.instances[index].fields.len:
-    t.instances[index].fields[fieldIndex].offset = offset
-    let fieldType = t.nameToId.getOrDefault(t.instances[index].fields[fieldIndex].ty, -1)
-    if fieldType >= 0:
+  let fieldCount = t.instances[index].fields.len
+
+  # Trivial
+  {.assume: t.instances[index].fields.len == fieldCount.}
+  for fieldIndex in 0..<fieldCount:
+    t.getTypeField(index, fieldIndex).offset = offset
+    let fieldType = t.nameToId.getOrDefault(t.getTypeField(index, fieldIndex).ty, -1)
+    if fieldType >= 0 and fieldType < t.instances.len:
       offset += max(1, t.instances[fieldType].size)
     else:
       inc offset
+  {.assume: index < t.instances.len.}
   t.instances[index].size = max(1, offset)
 
 proc computeLayouts*(t: var TypeCache) =
@@ -635,84 +643,105 @@ proc computeLayouts*(t: var TypeCache) =
 # ########################################################################################################################################## #
 
 proc isGenericContainerType*(cache: TypeCache, name: string): bool =
-  let n = name.split(".")[0]
+  let n = firstDotPart(name)
   let tid = cache.nameToId.getOrDefault(n, -1)
-  if tid < 0: return false
+  if tid < 0 or tid >= cache.instances.len: return false
   return cache.instances[tid].kind == GenericContainerType
   
-proc getType*(c: TypeCache, root: TypeInst, additional: seq[string]): TypeInst =
-  # Fetch the concrete type following a given path
-  var inst = root
+func getTypeInstance(c: TypeCache, index: Natural): var TypeInst =
+  {.cast(noSideEffect).}:
+    assert index < c.instances.len, "getTypeInstance: index is out of bound"
+    {.assume: index < c.instances.len.}
+    return c.instances[index]
 
+func getTypeField(c: TypeCache, index, fid: Natural): var TypeField =
+  # Prover doesn't reason about pointer
+  # We encapsulate this unsafety in this function
+  {.cast(noSideEffect).}:
+    return c.getTypeInstance(index).getField(fid)
+
+func getField(t: TypeInst, fid: Natural): var TypeField =
+  assert fid < t.fields.len, "getField: `fid` is out of bound"
+  {.assume: fid < t.fields.len.}
+  t.fields[fid]
+
+func getType*(c: TypeCache, root: string): int =
+  if c.instances.len == 0: return 0
+  let eq = c.equivalences.getOrDefault(root, root)
+  let ty = c.nameToId.getOrDefault(eq, 0)
+  if ty < 0 or ty >= c.instances.len: return 0
+  result = ty
+
+func getType*(c: TypeCache, ty: int): int =
+  if c.instances.len == 0: return 0
+  if ty < 0 or ty >= c.instances.len: return 0
+  result = ty
+
+func getType*(c: TypeCache, rootId: int, additional: seq[string]): int =
+  if c.instances.len == 0: return 0
+  var tid = c.getType(rootId)
   for f in additional:
-    if inst.associated.len > 0:
-      let id = c.nameToId.getOrDefault(inst.associated[0], -1)
-      if id < 0: return TypeInst(kind: UnknownType)
-      inst = c.instances[id]
-    let fid = inst.nameToId.getOrDefault(f, -1)
-    if fid == -1: return TypeInst(kind: UnknownType)
-    let field = inst.fields[fid]
+    if tid < 0 or tid >= c.instances.len: return 0
+    
+    # Proven from the guard above
+    {.assume: tid >= 0 and tid < c.instances.len.}
+    
+    if tid < 0 or tid >= c.instances.len: return 0
+    let fid = c.instances[tid].nameToId.getOrDefault(f, -1)
+    if fid < 0 or fid >= c.getTypeInstance(tid).fields.len: return 0
+    let fTyName = c.getTypeField(tid, fid).ty
+    let fTy = c.equivalences.getOrDefault(fTyName, fTyName)
+    let nextTid = c.nameToId.getOrDefault(fTy, -1)
+    if nextTid < 0 or nextTid >= c.instances.len: return 0
+    tid = nextTid
+  result = tid
 
-    let fTy = c.equivalences.getOrDefault(field.ty, field.ty)
-    var ty = c.nameToId.getOrDefault(fTy, -1)
-    if ty == -1: return TypeInst(kind: UnknownType)
-    inst = c.instances[ty]
+func getType*(c: TypeCache, root: string, additional: seq[string]): int =
+  c.getType(c.getType(root), additional)
 
-  return inst
+func getType*(c: TypeCache, rootId: int, idx: int): int =
+  if c.instances.len == 0: return 0
+  var tid = c.getType(rootId)
+  
+  if tid < 0 or tid >= c.instances.len: return 0
+  if idx >= 0 and idx < c.getTypeInstance(tid).fields.len:
+    let fTyName = c.getTypeField(tid, idx).ty
+    let fTy = c.equivalences.getOrDefault(fTyName, fTyName)
+    let nextTid = c.nameToId.getOrDefault(fTy, -1)
+    if nextTid >= 0 and nextTid < c.instances.len:
+      return nextTid
+  result = tid
 
-proc getType*(c: TypeCache, root: TypeInst, idx: int): TypeInst =
-  # Fetch the concrete type following a given position
-  # Useful for function the `idx`-th parameter
-  var inst = root
-  if inst.associated.len > 0:
-    let id = c.nameToId.getOrDefault(inst.associated[0], -1)
-    if id < 0: return TypeInst(kind: UnknownType)
-    inst = c.instances[id]
-  if idx < inst.fields.len:
-    let field = inst.fields[idx]
+func getType*(c: TypeCache, root: string, idx: int): int =
+  c.getType(c.getType(root), idx)
 
-    let fTy = c.equivalences.getOrDefault(field.ty, field.ty)
-    var ty = c.nameToId.getOrDefault(fTy, -1)
-    if ty == -1: return TypeInst(kind: UnknownType)
-    inst = c.instances[ty]
+func typeSize*(c: TypeCache, name: string): int =
+  let tid = c.getType(name)
+  if tid >= 0 and tid < c.instances.len: c.instances[tid].size else: 0
 
-  return inst
+func typeSize*(c: TypeCache, tid: int): int =
+  let id = c.getType(tid)
+  if id >= 0 and id < c.instances.len: c.instances[id].size else: 0
 
-proc getType*(c: TypeCache, root: string): TypeInst =
-  # Fetch the concrete type following a given path
-  var eq = c.equivalences.getOrDefault(root, root)
-  var ty = c.nameToId.getOrDefault(eq, -1)
-  if ty == -1: return TypeInst(kind: UnknownType)
+func typeKind*(c: TypeCache, name: string): TypeKind =
+  let tid = c.getType(name)
+  if tid >= 0 and tid < c.instances.len: c.instances[tid].kind else: UnknownType
 
-  return c.instances[ty]
+func typeReturn*(c: TypeCache, name: string): string =
+  let tid = c.getType(name)
+  if tid >= 0 and tid < c.instances.len: c.instances[tid].returnType else: ""
 
-proc getType*(c: TypeCache, ty: int): TypeInst =
-  # Fetch the concrete type following a given path
-  if ty == -1: return TypeInst(kind: UnknownType)
-  return c.instances[ty]
+func typeName*(c: TypeCache, tid: int): string =
+  let id = c.getType(tid)
+  if id >= 0 and id < c.instances.len: c.instances[id].name else: "auto"
 
-proc getType*(c: TypeCache, root: string, additional: seq[string]): TypeInst =
-  # Fetch the concrete type following a given path
-  var inst = c.getType(root)
-  return c.getType(inst, additional)
-
-proc getType*(c: TypeCache, root: string, idx: int): TypeInst =
-  # Fetch the concrete type following a given position
-  # Useful for function the `idx`-th parameter
-  var eq = c.equivalences.getOrDefault(root, root)
-  var ty = c.nameToId.getOrDefault(eq, -1)
-  if ty == -1: return TypeInst(kind: UnknownType)
-
-  var inst = c.instances[ty]
-  return c.getType(inst, idx)
-
-  ########################################################################################################
- ############################################# TYPE CACHE INIT ##########################################
-########################################################################################################
+# ###################################################################################################### #
+# ########################################### TYPE CACHE INIT ########################################## #
+# ###################################################################################################### #
 
 include "builtins.nim"
 
-proc newVectorType2(cache: var TypeCache, name, ty: string, size: int) =
+func newVectorType2(cache: var TypeCache, name, ty: string, size: int) =
   cache.nameToId[name] = cache.instances.len
   var nameToId = initTable[string, int]()
   nameToId["x"] = 0
@@ -720,7 +749,7 @@ proc newVectorType2(cache: var TypeCache, name, ty: string, size: int) =
   var fields = @[TypeField(name: "x", ty: ty, offset: 0), TypeField(name: "y", ty: ty, offset: size)]
   cache.instances.add TypeInst(kind: ObjectType, name: name, size: size*2, nameToId: nameToId, fields: fields)
 
-proc newVectorType3(cache: var TypeCache, name, ty: string, size: int) =
+func newVectorType3(cache: var TypeCache, name, ty: string, size: int) =
   cache.nameToId[name] = cache.instances.len
   var nameToId = initTable[string, int]()
   nameToId["x"] = 0
@@ -730,7 +759,7 @@ proc newVectorType3(cache: var TypeCache, name, ty: string, size: int) =
     TypeField(name: "z", ty: ty, offset: size*2)]
   cache.instances.add TypeInst(kind: ObjectType, name: name, size: size*3, nameToId: nameToId, fields: fields)
 
-proc newVectorType4(cache: var TypeCache, name, ty: string, size: int) =
+func newVectorType4(cache: var TypeCache, name, ty: string, size: int) =
   cache.nameToId[name] = cache.instances.len
   var nameToId = initTable[string, int]()
   nameToId["x"] = 0
@@ -742,8 +771,8 @@ proc newVectorType4(cache: var TypeCache, name, ty: string, size: int) =
   cache.instances.add TypeInst(kind: ObjectType, name: name, size: size*4, nameToId: nameToId, fields: fields)
 
 # Instantiate a new `TypeCache` with primitive types already registered
-proc newTypeCache(): TypeCache =
-  result = TypeCache(programName: "generated", requestedTypes: initHashSet[SymId](), missingTypes: @[])
+func newTypeCache(): TypeCache =
+  result = TypeCache(requestedTypes: initHashSet[SymId](), missingTypes: @[])
   result.nameToId["auto"] = result.instances.len
   result.instances.add TypeInst(kind: UnknownType, name: "auto", size: 0)
   result.nameToId["int"] = result.instances.len

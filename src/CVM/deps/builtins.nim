@@ -3,27 +3,28 @@
 # ###################################################################################################################################### #
 
 # Register a function with an undetermined nombuer of argument
-proc registerFn(c: var TypeCache, name: string, argTys: openArray[string], retTy: string) =
-  var inst = TypeInst(
-    name: name,
-    kind: ProcType,
-    returnType: retTy,
-    size: 0
-  )
-  for i, a in argTys:
-    inst.fields.add(TypeField(name: "p" & $i, ty: a))
-  c.addInstance(inst)
+func registerFn(c: var TypeCache, name: string, argTys: openArray[string], retTy: string) =
+  {.cast(noSideEffect).}:
+    var inst = TypeInst(
+      name: name,
+      kind: ProcType,
+      returnType: retTy,
+      size: 0
+    )
+    for i, a in argTys:
+      inst.fields.add(TypeField(name: "p" & $i, ty: a))
+    c.addInstance(inst)
 
 # Register a binary operation into the cache
-proc registerBinaryOp(c: var TypeCache, op: string, leftTy, rightTy, retTy: string) =
+func registerBinaryOp(c: var TypeCache, op: string, leftTy, rightTy, retTy: string) =
   c.registerFn(op, [leftTy, rightTy], retTy)
 
 # Same as above but with binary op
-proc registerUnaryOp(c: var TypeCache, op: string, argTy, retTy: string) =
+func registerUnaryOp(c: var TypeCache, op: string, argTy, retTy: string) =
   c.registerFn(op, [argTy], retTy)
 
 # This register every builtin types/functions in the cache to make it accepted during semantic check 
-proc registerBuiltins*(c: var TypeCache) =
+func registerBuiltins*(c: var TypeCache) =
   const numericTypes = ["int8", "int16", "int32", "int64", "float", "float32", "float64", "uint8", "uint16", "uint32", "uint64"]
   const allTypes = ["int8", "int16", "int32", "int64", "float", "float32", "float64", "uint8", "uint16", "uint32", "uint64", "bool"]
   const bitwiseTypes = ["int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"]

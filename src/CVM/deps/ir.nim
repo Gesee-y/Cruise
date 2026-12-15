@@ -100,8 +100,11 @@ type
 proc newCIRNode*(info: LineInfo, kind: static CIRNodeKind): CIRNode {.inline.} = CIRNode(src: info, kind: kind)
 proc add*(a: var CIRNode, b: CIRNode) {.inline.} = a.args.add(b)
 proc newCIRSym*(info: LineInfo, name: string, symId: SymId = SymId(0)): CIRNode {.inline.} =
-  CIRNode(src: info, kind: cnkSym, na: name, symId: symId)
-proc newCIRRSym*(info: LineInfo, name: string, tid: int): CIRNode {.inline.} = CIRNode(src: info, kind: cnkRSym, n: name, tid: tid)
+  addSym(name, symId)
+  CIRNode(src: info, kind: cnkSym, na: name)
+proc newCIRRSym*(info: LineInfo, name: string, tid: int): CIRNode {.inline.} = 
+  setSymType(name, tid)
+  CIRNode(src: info, kind: cnkRSym, n: name, tid: tid)
 proc newCIRIntLit*(info: LineInfo, i: int): CIRNode {.inline.} = CIRNode(src: info, kind: cnkIntLit, intVal: i)
 proc newCIRCharLit*(info: LineInfo, i: char): CIRNode {.inline.} = CIRNode(src: info, kind: cnkCharLit, charVal: i)
 proc newCIRUintLit*(info: LineInfo, i: uint): CIRNode {.inline.} = CIRNode(src: info, kind: cnkUintLit, uintVal: i)
@@ -116,6 +119,17 @@ proc name*(c: CIRNode): string =
     result = c.n
   else:
     result = ""
+proc getArg*(c: CIRNode, i: Natural): var CIRNode =
+  assert i < c.args.len, "getArg: index `i` is out of bound"
+  {.assume: i < c.args.len.}
+  c.args[i] 
+
+proc getArg*(c: CIRNode, i: BackwardsIndex): var CIRNode =
+  assert i.int <= c.args.len, "getArg: index `i` is out of bound"
+  let idx = c.args.len - i.int
+  {.assume: idx >= 0.}
+
+  c.getArg(idx) 
 proc isSymbol*(c: CIRNode): bool =
   return c.kind in {cnkSym, cnkRSym}
 proc isLit*(c: CIRNode): bool =
@@ -140,6 +154,7 @@ proc `==`*(a, b: CIRNode): bool =
   of cnkDiscardStmt, cnkEmpty, cnkContinueStmt, cnkWritOnly,
     cnkReadOnly: return true
   else:
+    if a.args.len != b.args.len: return false
     for i in 0..<a.args.len:
       let res = a.args[i] == b.args[i]
       if not res: return res
@@ -188,8 +203,10 @@ proc renderIR*(node: CIRNode, indent: int = 0): string =
     if node.args.len > 1:
       result.add(" = " & renderIR(node.args[1], 0))
   of cnkArrAt:
+    {.assume: node.args.len >= 2.}
     result = renderIR(node.args[0]) & "[" & renderIR(node.args[1]) & "]"
   of cnkArrAsgnAt:
+    {.assume: node.args.len >= 3.}
     result = ind & renderIR(node.args[0]) & "[" & renderIR(node.args[1]) & "] = " & renderIR(node.args[2])
   of cnkAsgn:
     result = ind
@@ -238,6 +255,7 @@ proc renderIR*(node: CIRNode, indent: int = 0): string =
       result = ""
 
   of cnkConv:
+    {.assume: node.args.len >= 2.}
     let ty = node.args[0].name
     let v = renderIR(node.args[1])
     result = ty & "(" & v & ")"
@@ -360,7 +378,7 @@ proc makeCallIR(c: NifCursor): CIRNode =
   elif it.symText.startsWith("translateToOpenCL"):
     result = newCIRNode(c.info, cnkTriggerCLTranspilation)
   else:
-    result.add(newCIRSym(it.info, it.symText))
+    result.add(newCIRSym(it.info, it.symText, it.symId))
   skip it
 
   while it.hasMore:
@@ -429,7 +447,7 @@ proc makeForIR(c: NifCursor): CIRNode =
   while vchild.hasMore:
     if vchild.stmtKind in {VarS, LetS}:
       if found:
-        reportIRError vchild.info, "Can't use more than one iterator in for statement"
+        reportError vchild.info, "Can't use more than one iterator in for statement"
         break
       var v = newCIRNode(vchild.info, cnkVarTy)
       var symNode = firstChild(vchild)
@@ -439,7 +457,7 @@ proc makeForIR(c: NifCursor): CIRNode =
       skip typ
       skip typ
       var name = symNode.symText
-      sd.add(newCIRSym(symNode.info, name))
+      sd.add(newCIRSym(symNode.info, name, symNode.symId))
       sd.add(newCIRSym(typ.info, typ.getTypeName, typ.getTypeSymId))
       v.add(sd)
 
@@ -451,7 +469,7 @@ proc makeForIR(c: NifCursor): CIRNode =
 
   assert found, "Can't make for loop statement without loop variable"
   if iterCur.exprKind != InfixX or not iterCur.firstChild.symText.contains(".."):
-    reportIRError iterCur.info, "Only `..` and `..<` can be used as iterators" 
+    reportError iterCur.info, "Only `..` and `..<` can be used as iterators" 
     return
   var it = newCIRNode(iterCur.info, cnkInfix)
   var ic = firstChild(iterCur)
@@ -506,7 +524,7 @@ proc fetchGPUPragma(c: NifCursor): set[GPUPragma] =
 proc applyGPUFlag(f: var CIRNode, c, pragmas: NifCursor, flags: set[GPUPragma], 
   hasGlobalIndex, hasFragOut, hasVertOut: var bool, wrappers: set[TypeFlag]) =
   if gpUniform in flags:
-    reportIRError pragmas.info, "Can't mark a parameter as uniform."
+    reportError pragmas.info, "Can't mark a parameter as uniform."
   if gpSSBO in flags:
     f = newCIRNode(c.info, cnkSSBO)
   if gpTexture in flags:
@@ -516,28 +534,28 @@ proc applyGPUFlag(f: var CIRNode, c, pragmas: NifCursor, flags: set[GPUPragma],
       f = newCIRNode(c.info, cnkGlobalIndex)
       hasGlobalIndex = true
     else:
-      reportIRError pragmas.info, "Can't have multiple global index"
+      reportError pragmas.info, "Can't have multiple global index"
   if gpFrag in flags:
     if not hasFragOut:
       if OutF notin wrappers and VarF notin wrappers:
-        reportIRError pragmas.info, "Fragment shader output should be a `out` or `var` parameter"
+        reportError pragmas.info, "Fragment shader output should be a `out` or `var` parameter"
       
       f = newCIRNode(c.info, cnkFragmentOutput)
       hasFragOut = true
     else:
-      reportIRError pragmas.info, "Can't have multiple fragment output"
+      reportError pragmas.info, "Can't have multiple fragment output"
   elif gpVert in flags:
     if not hasVertOut:
       if OutF notin wrappers:
-        reportIRError pragmas.info, "Vertex shader output should be a `out` or `var` parameter"
+        reportError pragmas.info, "Vertex shader output should be a `out` or `var` parameter"
 
       f = newCIRNode(c.info, cnkVertexOutput)
       hasVertOut = true
     else:
-      reportIRError pragmas.info, "Can't have multiple vertex output"
+      reportError pragmas.info, "Can't have multiple vertex output"
   elif gpVertVarying in flags:
     if OutF notin wrappers and VarF notin wrappers:
-      reportIRError pragmas.info, "Vertex shader varying should be a `out` or `var` parameter"
+      reportError pragmas.info, "Vertex shader varying should be a `out` or `var` parameter"
 
     f = newCIRNode(c.info, cnkVertexVarying)
   elif gpVertIn in flags:
@@ -670,7 +688,7 @@ proc toIR(n: NifCursor): CIRNode =
       of "u8":
         result.add(newCIRSym(it.info, "uint8"))
       else:
-        reportIRError c.info, "Unknow IR suffix `" & it.stringValue & "`"
+        reportError c.info, "Unknow IR suffix `" & it.stringValue & "`"
         result.add(newCIRSym(it.info, "float32"))
 
       result.add(c)
@@ -704,7 +722,7 @@ proc toIR(n: NifCursor): CIRNode =
         if pragmas.kind != DotToken:
           let flags = pragmas.fetchGPUPragma()
           if flags.len > 0 and not isGlobal:
-            reportIRError pragmas.info, "Can't use GPU pragmas on a local variable."
+            reportError pragmas.info, "Can't use GPU pragmas on a local variable."
           else:
             if gpUniform in flags:
               result = newCIRNode(c.info, cnkUniform)
@@ -721,7 +739,7 @@ proc toIR(n: NifCursor): CIRNode =
         skip typ
 
         if typ.kind == DotToken and c.stmtKind != ResultS:
-          reportIRError typ.info, "A variable can't be uninitialized to be translated to bytecode."
+          reportError typ.info, "A variable can't be uninitialized to be translated to bytecode."
         result.add(toIR(typ))
       of AsgnS:
         var it = firstChild(c)
@@ -754,15 +772,21 @@ proc toIR(n: NifCursor): CIRNode =
         # Shader metadata helpers are compile-time APIs, not bytecode
         # functions. Their instantiated signatures include static `string`
         # parameters which are intentionally outside the GPU type system.
-        let shortName = name.split(".")[0]
+        let shortName = firstDotPart(name)
         if shortName == "setShaderName" or shortName == "setShaderType" or
             shortName == "translateToGLSL" or shortName == "translateToGLSL33" or
             shortName == "translateToOpenCL":
           return newCIRNode(c.info, cnkEmpty)
 
         let isMainEntry = shortName == MAIN_ENTRY_NAME
-        if isMainEntry and name.split(".")[1][0] > '0':
-          reportIRError c.info, "Can't have multiple `main` entry point for GPU program."
+        let parts = name.split(".")
+
+        # Empty proc name aren't possible
+        {.assume: parts.len > 1.}
+
+        let versionPart = parts[1]
+        if isMainEntry and versionPart.len > 0 and versionPart[0] > '0':
+          reportError c.info, "Can't have multiple `main` entry point for GPU program."
         result.add(newCIRSym(symNode.info, name))
 
         # Skip directly to parameters
@@ -773,7 +797,7 @@ proc toIR(n: NifCursor): CIRNode =
         if symNode.kind != DotToken:
           # Check to avoid generating IR for system.nim code
           let fc = firstChild(symNode)
-          if fc.kind in {Symbol, SymbolDef} and fc.symText.split(".")[^1].startsWith(SYSTEM_MODULE): return newCIRNode(c.info, cnkEmpty)
+          if fc.kind in {Symbol, SymbolDef} and lastDotPart(fc.symText).startsWith(SYSTEM_MODULE): return newCIRNode(c.info, cnkEmpty)
         skip symNode
 
         let body = symNode
@@ -800,9 +824,9 @@ proc toIR(n: NifCursor): CIRNode =
                 let flags = pragmas.fetchGPUPragma()
                 let wrappers = fieldType.getTypeWrapper()
                 if flags.len > 0 and not isMainEntry:
-                  reportIRError pragmas.info, "Only the `main` function can have GPU pragmas on it's arguments."
+                  reportError pragmas.info, "Only the `main` function can have GPU pragmas on it's arguments."
                 elif flags.len > 1:
-                  reportIRError pragmas.info, "A parameter can only have one GPU pragma."
+                  reportError pragmas.info, "A parameter can only have one GPU pragma."
                 else: 
                   f.applyGPUFlag(c, pragmas, flags, hasGlobalIndex, hasFragOut, hasVertOut, wrappers)
               

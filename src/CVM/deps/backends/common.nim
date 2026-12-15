@@ -19,7 +19,7 @@ proc backendIsNativeType(name: string, opencl: bool): bool =
 
 proc backendType(cache: TypeCache, sourceType: string, opencl: bool): string =
   let ty = cache.equivalences.getOrDefault(sourceType, sourceType)
-  if cache.getType(ty).kind == EnumType:
+  if cache.typeKind(ty) == EnumType:
     return "int"
   case ty
   of "void": result = "void"
@@ -73,7 +73,7 @@ proc backendSupportsType(cache: TypeCache, sourceType: string, opencl: bool,
   if backendIsNativeType(targetType, opencl): return true
 
   let typeId = cache.backendTypeId(resolved)
-  if typeId < 0: return false
+  if typeId < 0 or typeId >= cache.instances.len: return false
   let inst = cache.instances[typeId]
   case inst.kind
   of EnumType:
@@ -91,6 +91,7 @@ proc backendSupportsType(cache: TypeCache, sourceType: string, opencl: bool,
 
 proc collectBackendStruct(cache: TypeCache, typeId: int, opencl: bool,
                           visiting: var seq[int], ordered: var seq[int]) =
+  if typeId < 0 or typeId >= cache.instances.len: return
   if typeId in ordered or typeId in visiting: return
   let inst = cache.instances[typeId]
   if inst.kind != ObjectType: return
@@ -116,6 +117,7 @@ proc emitBackendTypeDecls*(root: CIRNode, cache: TypeCache,
       cache.collectBackendStruct(i, opencl, visiting, ordered)
 
   for typeId in ordered:
+    if typeId < 0 or typeId >= cache.instances.len: continue
     let inst = cache.instances[typeId]
     let name = backendInternedName(inst.name)
     if opencl:
@@ -133,8 +135,9 @@ proc emitBackendTypeDecls*(root: CIRNode, cache: TypeCache,
   let items = if root.kind in {cnkStmtList, cnkSection}: root.args else: @[root]
   var sourceFunctions: seq[string] = @[]
   for item in items:
-    if item.kind == cnkFuncDef and backendInternedName(item.args[0].name) != "main":
-      sourceFunctions.add(backendInternedName(item.args[0].name))
+    if item.kind == cnkFuncDef:
+      if backendInternedName(item.getArg(0).name) != "main":
+        sourceFunctions.add(backendInternedName(item.getArg(0).name))
 
   var emittedSignatures: seq[string] = @[]
   for inst in cache.instances:
@@ -205,43 +208,43 @@ proc backendExpr(cache: TypeCache, node: CIRNode, opencl: bool): string =
     result = if node.boolVal: "true" else: "false"
   of cnkInfix:
     if node.args.len == 3:
-      let op = node.args[0].name
+      let op = node.getArg(0).name
       let translated = if op == "and": "&&" elif op == "or": "||" elif op == "xor": "^" else: op
-      result = "(" & backendExpr(cache, node.args[1], opencl) & " " & translated & " " &
-        backendExpr(cache, node.args[2], opencl) & ")"
+      result = "(" & backendExpr(cache, node.getArg(1), opencl) & " " & translated & " " &
+        backendExpr(cache, node.getArg(2), opencl) & ")"
     else: result = "0"
   of cnkPrefix:
     if node.args.len >= 2:
-      let op = if node.args[0].name == "not": "!" else: node.args[0].name
-      result = "(" & op & backendExpr(cache, node.args[1], opencl) & ")"
+      let op = if node.getArg(0).name == "not": "!" else: node.getArg(0).name
+      result = "(" & op & backendExpr(cache, node.getArg(1), opencl) & ")"
     else: result = "0"
   of cnkCall:
     var args: seq[string] = @[]
     for i in 1 ..< node.args.len:
-      args.add(backendExpr(cache, node.args[i], opencl))
-    result = backendCallName(node.args[0].name, opencl) & "(" & args.join(", ") & ")"
+      args.add(backendExpr(cache, node.getArg(i), opencl))
+    result = backendCallName(node.getArg(0).name, opencl) & "(" & args.join(", ") & ")"
   of cnkFma:
-    result = "fma(" & backendExpr(cache, node.args[0], opencl) & ", " &
-      backendExpr(cache, node.args[1], opencl) & ", " & backendExpr(cache, node.args[2], opencl) & ")"
+    result = "fma(" & backendExpr(cache, node.getArg(0), opencl) & ", " &
+      backendExpr(cache, node.getArg(1), opencl) & ", " & backendExpr(cache, node.getArg(2), opencl) & ")"
   of cnkRsqrt:
-    result = (if opencl: "rsqrt(" else: "inversesqrt(") & backendExpr(cache, node.args[0], opencl) & ")"
+    result = (if opencl: "rsqrt(" else: "inversesqrt(") & backendExpr(cache, node.getArg(0), opencl) & ")"
   of cnkConv, cnkCast, cnkHiddenStdConv, cnkHiddenSubConv:
     if node.args.len >= 2:
-      result = backendType(cache, node.args[0].name, opencl) & "(" & backendExpr(cache, node.args[1], opencl) & ")"
+      result = backendType(cache, node.getArg(0).name, opencl) & "(" & backendExpr(cache, node.getArg(1), opencl) & ")"
     else: result = "0"
   of cnkDotExpr:
     if node.args.len == 2:
-      result = backendExpr(cache, node.args[0], opencl) & "." & backendInternedName(node.args[1].name)
+      result = backendExpr(cache, node.getArg(0), opencl) & "." & backendInternedName(node.getArg(1).name)
     else: result = "0"
   of cnkArrAt:
-    result = backendExpr(cache, node.args[0], opencl) & "[" & backendExpr(cache, node.args[1], opencl) & "]"
+    result = backendExpr(cache, node.getArg(0), opencl) & "[" & backendExpr(cache, node.getArg(1), opencl) & "]"
   of cnkObjConstr:
     var args: seq[string] = @[]
     for i in 1 ..< node.args.len:
-      args.add(backendExpr(cache, node.args[i].args[1], opencl))
-    result = backendType(cache, node.args[0].name, opencl) & "(" & args.join(", ") & ")"
+      args.add(backendExpr(cache, node.getArg(i).getArg(1), opencl))
+    result = backendType(cache, node.getArg(0).name, opencl) & "(" & args.join(", ") & ")"
   else:
-    reportIRError node.info, "Source backend does not support expression node `" & $node.kind & "`."
+    reportError node.info, "Source backend does not support expression node `" & $node.kind & "`."
     result = "0"
 
 proc backendIndent(level: int): string = repeat("  ", level)
@@ -269,69 +272,69 @@ proc backendStmt(cache: TypeCache, node: CIRNode, opencl: bool, level: int): str
   of cnkStmtList, cnkSection:
     result = backendBlock(cache, node, opencl, level)
   of cnkVarTy:
-    let def = node.args[0]
+    let def = node.getArg(0)
     if def.args.len >= 2:
-      result = ind & backendType(cache, def.args[1].name, opencl) & " " & backendInternedName(def.args[0].name)
-      if node.args.len >= 2 and node.args[1].kind != cnkEmpty:
-        result.add(" = " & backendExpr(cache, node.args[1], opencl))
+      result = ind & backendType(cache, def.getArg(1).name, opencl) & " " & backendInternedName(def.getArg(0).name)
+      if node.args.len >= 2 and node.getArg(1).kind != cnkEmpty:
+        result.add(" = " & backendExpr(cache, node.getArg(1), opencl))
       result.add(";")
   of cnkAsgn:
-    result = ind & backendExpr(cache, node.args[0], opencl) & " = " & backendExpr(cache, node.args[1], opencl) & ";"
+    result = ind & backendExpr(cache, node.getArg(0), opencl) & " = " & backendExpr(cache, node.getArg(1), opencl) & ";"
   of cnkArrAsgnAt:
-    result = ind & backendExpr(cache, node.args[0], opencl) & "[" & backendExpr(cache, node.args[1], opencl) & "] = " & backendExpr(cache, node.args[2], opencl) & ";"
+    result = ind & backendExpr(cache, node.getArg(0), opencl) & "[" & backendExpr(cache, node.getArg(1), opencl) & "] = " & backendExpr(cache, node.getArg(2), opencl) & ";"
   of cnkInfix:
-    if node.args[0].name.endsWith("=") and node.args[0].name.len == 2:
-      result = ind & backendExpr(cache, node.args[1], opencl) & " " & node.args[0].name & " " & backendExpr(cache, node.args[2], opencl) & ";"
+    if node.getArg(0).name.endsWith("=") and node.getArg(0).name.len == 2:
+      result = ind & backendExpr(cache, node.getArg(1), opencl) & " " & node.getArg(0).name & " " & backendExpr(cache, node.getArg(2), opencl) & ";"
     else:
       result = ind & backendExpr(cache, node, opencl) & ";"
   of cnkCall:
     result = ind & backendExpr(cache, node, opencl) & ";"
   of cnkReturnStmt:
     result = ind & "return"
-    if node.args.len > 0 and node.args[0].kind != cnkEmpty:
-      result.add(" " & backendExpr(cache, node.args[0], opencl))
+    if node.args.len > 0 and node.getArg(0).kind != cnkEmpty:
+      result.add(" " & backendExpr(cache, node.getArg(0), opencl))
     result.add(";")
   of cnkBreakStmt: result = ind & "break;"
   of cnkContinueStmt: result = ind & "continue;"
   of cnkIfStmt:
     for i, branch in node.args:
       if branch.kind == cnkElse:
-        result.add(ind & "else {\n" & backendBlock(cache, branch.args[0], opencl, level + 1) & "\n" & ind & "}")
+        result.add(ind & "else {\n" & backendBlock(cache, branch.getArg(0), opencl, level + 1) & "\n" & ind & "}")
       elif branch.kind == cnkElifBranch:
-        result.add(ind & (if i == 0: "if" else: "else if") & " (" & backendExpr(cache, branch.args[0], opencl) & ") {\n")
-        result.add(backendBlock(cache, branch.args[1], opencl, level + 1) & "\n" & ind & "}")
+        result.add(ind & (if i == 0: "if" else: "else if") & " (" & backendExpr(cache, branch.getArg(0), opencl) & ") {\n")
+        result.add(backendBlock(cache, branch.getArg(1), opencl, level + 1) & "\n" & ind & "}")
       if i < node.args.len - 1: result.add("\n")
   of cnkWhileStmt:
-    result = ind & "while (" & backendExpr(cache, node.args[0], opencl) & ") {\n" &
-      backendBlock(cache, node.args[1], opencl, level + 1) & "\n" & ind & "}"
+    result = ind & "while (" & backendExpr(cache, node.getArg(0), opencl) & ") {\n" &
+      backendBlock(cache, node.getArg(1), opencl, level + 1) & "\n" & ind & "}"
   of cnkForStmt:
-    let declarations = node.args[0]
-    let iter = node.args[1]
-    let name = backendInternedName(declarations.args[0].args[0].name)
-    let start = backendExpr(cache, iter.args[1], opencl)
-    let stop = backendExpr(cache, iter.args[2], opencl)
-    let op = if iter.args[0].name == "..": " <= " else: " < "
+    let declarations = node.getArg(0)
+    let iter = node.getArg(1)
+    let name = backendInternedName(declarations.getArg(0).getArg(0).name)
+    let start = backendExpr(cache, iter.getArg(1), opencl)
+    let stop = backendExpr(cache, iter.getArg(2), opencl)
+    let op = if iter.getArg(0).name == "..": " <= " else: " < "
     result = ind & "for (int " & name & " = " & start & "; " & name & op & stop & "; ++" & name & ") {\n" &
-      backendBlock(cache, node.args[2], opencl, level + 1) & "\n" & ind & "}"
+      backendBlock(cache, node.getArg(2), opencl, level + 1) & "\n" & ind & "}"
   of cnkFuncDef:
     result = ""
   else:
-    reportIRError node.info, "Source backend does not support statement node `" & $node.kind & "`."
+    reportError node.info, "Source backend does not support statement node `" & $node.kind & "`."
     result = ""
 
 proc backendFunction(cache: TypeCache, node: CIRNode, opencl, isEntry: bool): string =
   result = ""
-  let name = backendInternedName(node.args[0].name)
-  let retType = backendType(cache, node.args[2].name, opencl)
+  let name = backendInternedName(node.getArg(0).name)
+  let retType = backendType(cache, node.getArg(2).name, opencl)
   var params: seq[string] = @[]
-  for param in node.args[1].args:
+  for param in node.getArg(1).args:
     if isEntry and param.kind in {cnkGlobalIndex, cnkVertexInput, cnkVertexOutput,
         cnkVertexVarying, cnkFragmentInput, cnkFragmentOutput}:
       continue
-    let ty = param.args[1].name
-    let pname = backendInternedName(param.args[0].name)
+    let ty = param.getArg(1).name
+    let pname = backendInternedName(param.getArg(0).name)
     if param.kind == cnkSSBO:
-      let elemTy = cache.getType(ty).returnType
+      let elemTy = cache.typeReturn(ty)
       params.add("__global " & backendType(cache, elemTy, true) & "* " & pname)
     else:
       params.add(backendType(cache, ty, opencl) & " " & pname)
@@ -339,10 +342,10 @@ proc backendFunction(cache: TypeCache, node: CIRNode, opencl, isEntry: bool): st
   let resultType = if isEntry and not opencl: "void" else: retType
   result = resultType & " " & fnName & "(" & params.join(", ") & ") {\n"
   if isEntry and opencl:
-    for param in node.args[1].args:
+    for param in node.getArg(1).args:
       if param.kind == cnkGlobalIndex:
-        let varName = backendInternedName(param.args[0].name)
-        let ty = backendType(cache, param.args[1].name, true)
+        let varName = backendInternedName(param.getArg(0).name)
+        let ty = backendType(cache, param.getArg(1).name, true)
         result.add("  " & ty & " " & varName & " = (" & ty & ")get_global_id(0);\n")
-  result.add(backendBlock(cache, node.args[3], opencl, 1))
+  result.add(backendBlock(cache, node.getArg(3), opencl, 1))
   result.add("\n}")

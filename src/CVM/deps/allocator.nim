@@ -1,4 +1,7 @@
-include "hibitset.nim"
+import hibitset
+import std/[tables]
+
+{.feature: "staticContracts".}
 
   # ########################################################################################################################################## #
  # ############################################################### IR ALLOCATOR ############################################################# #
@@ -26,8 +29,8 @@ type
   # `isTemp` – true when the allocation is a scratch temporary that must be freed
   #            manually; false when it is a named variable managed by `updateTick`.
   CAllocation* = object
-    pos*:    int
-    size*:   int
+    pos*:    AllocPos
+    size*:   Natural
     lastUse: uint
     isTemp*: bool
 
@@ -44,25 +47,25 @@ type
 
 # Pack (line, col) into a single uint so it can be used as a map key or compared
 # directly for ordering (a position is "earlier" when its packed value is smaller).
-proc compactifyLineInfo(line, col: int): uint =
+func compactifyLineInfo(line, col: int): uint =
   (uint(line) shl LINE_BITPOS) or uint(col)
 
-proc decompactLineInfo(info: uint): tuple[line, col: int] =
+func decompactLineInfo(info: uint): tuple[line, col: int] =
   let line = int(info shr LINE_BITPOS)
   let col  = int(info and COL_BITMASK)
   (line, col)
 
 # Release a named allocation identified by its packed birth-position key.
-proc free(c: var CVramAllocator, id: uint) =
+func free(c: var CVramAllocator, id: uint) =
   if not c.active.hasKey(id): return
   let allocation = c.active.getOrDefault(id)
   c.allocator.freeRange(allocation.pos, allocation.size)
   c.active.del(id)
 
-proc free*(c: var CVramAllocator, pos, size: int) =
+func free*(c: var CVramAllocator, pos: AllocPos, size: Natural) =
   c.allocator.freeRange(pos, size)
 
-proc free*(c: var CVramAllocator, allocation: CAllocation) =
+func free*(c: var CVramAllocator, allocation: CAllocation) =
   ## Free the memory owned by `allocation`.
   ## For temporary allocations (`isTemp = true`) this releases the range
   ## immediately.  Named allocations should not be freed this way; the
@@ -71,7 +74,7 @@ proc free*(c: var CVramAllocator, allocation: CAllocation) =
 
 # Scan the active table and release every allocation whose `lastUse` position
 # lies strictly before the current position `(line, col)`.
-proc updateTick(c: var CVramAllocator, line, col: int) =
+func updateTick(c: var CVramAllocator, line, col: int) =
   let id       = compactifyLineInfo(line, col)
   var toDelete: seq[uint] = @[]
 
@@ -86,8 +89,8 @@ proc updateTick(c: var CVramAllocator, line, col: int) =
 # ################################################################# API FUNCTIONS ####################################################### #
 # ########################################################################################################################################## #
 
-proc alloc*(c: var CVramAllocator, size, line, col: int,
-            lline = 0, lcol = 0, cleanup = true, elemSize = -1): CAllocation =
+func alloc*(c: var CVramAllocator, size, line, col: Natural,
+            lline = 0, lcol = 0, cleanup = true, elemSize: Natural = 0): CAllocation =
   ## Allocate `size` words at birth position `(line, col)`.
   ## The allocation lives until `(lline, lcol)` (its last use); when a later
   ## `alloc` call triggers `updateTick`, stale allocations are freed
@@ -103,7 +106,7 @@ proc alloc*(c: var CVramAllocator, size, line, col: int,
   c.active[compactifyLineInfo(line, col)] = allocation
   result = allocation
 
-proc alloc*(c: var CVramAllocator, size: int, elemSize = -1): CAllocation =
+func alloc*(c: var CVramAllocator, size: Natural, elemSize: Natural = 0): CAllocation =
   ## Allocate `size` words as an anonymous temporary.
   ## The caller **must** free the returned allocation manually via `free`.
   ## `isTemp` is set to `true` to signal this obligation.
@@ -112,15 +115,15 @@ proc alloc*(c: var CVramAllocator, size: int, elemSize = -1): CAllocation =
   c.maxMem = max(c.maxMem, s + size)
   result = CAllocation(pos: s, size: size, isTemp: true)
 
-proc lookup*(c: var CVramAllocator, line, col: int): CAllocation =
+func lookup*(c: var CVramAllocator, line, col: int): CAllocation =
   ## Retrieve the named allocation whose birth position is `(line, col)`.
   ## Returns an empty `CAllocation` (size = 0) when no matching entry exists.
   let key = compactifyLineInfo(line, col)
   result  = c.active.getOrDefault(key)
 
-proc newVramAllocator*(): CVramAllocator =
+func newVramAllocator*(): CVramAllocator =
   result = CVramAllocator(active: initTable[uint, CAllocation]())
 
-proc highWaterMark*(c: CVramAllocator): int {.inline.} =
+func highWaterMark*(c: CVramAllocator): int {.inline.} =
   ## Highest byte address reached, even if that allocation has since been freed.
   c.maxMem

@@ -3,25 +3,29 @@ proc emitGLSL33*(root: CIRNode, cache: TypeCache): string =
   result.add(emitBackendTypeDecls(root, cache, false))
   let items = if root.kind in {cnkStmtList, cnkSection}: root.args else: @[root]
   var entry = newCIRNode(default(LineInfo), cnkEmpty)
-  for item in items:
+
+  for i in 0..<items.len:
+    template item: untyped = items[i]
     if item.kind == cnkUniform:
-      let def = item.args[0]
-      result.add("uniform " & backendType(cache, def.args[1].name, false) & " " &
-        backendShortName(def.args[0].name) & ";\n")
+      let def = item.getArg(0)
+      result.add("uniform " & backendType(cache, def.getArg(1).name, false) & " " &
+        backendShortName(def.getArg(0).name) & ";\n")
     elif item.kind == cnkTexture:
-      let def = item.args[0]
-      result.add("uniform sampler2D " & backendShortName(def.args[0].name) & ";\n")
-    elif item.kind == cnkFuncDef and backendShortName(item.args[0].name) == "main":
-      entry = item
+      let def = item.getArg(0)
+      result.add("uniform sampler2D " & backendShortName(def.getArg(0).name) & ";\n")
+    elif item.kind == cnkFuncDef:
+      if backendShortName(item.getArg(0).name) == "main":
+        entry = item
+  {.assume: result.len > 0.}
   if result[^1] != '\n': result.add("\n")
 
   if entry.kind != cnkEmpty:
     var inputLocation = 0
     var varyingLocation = 0
     var outputLocation = 0
-    for param in entry.args[1].args:
-      let name = backendShortName(param.args[0].name)
-      let ty = backendType(cache, param.args[1].name, false)
+    for param in entry.getArg(1).args:
+      let name = backendShortName(param.getArg(0).name)
+      let ty = backendType(cache, param.getArg(1).name, false)
       case param.kind
       of cnkVertexInput:
         result.add("layout(location = " & $inputLocation & ") in " & ty & " " & name & ";\n")
@@ -39,7 +43,8 @@ proc emitGLSL33*(root: CIRNode, cache: TypeCache): string =
     result.add("\n")
 
   for item in items:
-    if item.kind == cnkFuncDef and backendShortName(item.args[0].name) != "main":
-      result.add(backendFunction(cache, item, false, false) & "\n\n")
+    if item.kind == cnkFuncDef:
+      if backendShortName(item.getArg(0).name) != "main":
+        result.add(backendFunction(cache, item, false, false) & "\n\n")
   if entry.kind != cnkEmpty:
     result.add(backendFunction(cache, entry, false, true) & "\n")
