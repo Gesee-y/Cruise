@@ -408,7 +408,7 @@ proc getFieldReg(ctx: var CodeGenCtx, baseReg: CAllocation, c: CIRNode): CAlloca
       currentType = fieldTy
   
   let newPos = result.pos + offset
-  assert newPos > 0, "getFieldReg: `newPos` index overflowed"
+  assert newPos >= 0, "getFieldReg: `newPos` index overflowed"
   {.assume: newPos >= 0 and newPos < high(int).} 
   result.pos = newPos
   result.size = max(0, ctx.cache.typeSize(currentType))

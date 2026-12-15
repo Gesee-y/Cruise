@@ -58,14 +58,12 @@ proc generateBytecode(n: var NifCursor): NifBuilder =
   cache.computeLayouts()
 
   var irCode = toIR(source)
-  echo irCode.renderIR
   if hasErrors():
     result.withTree StmtsS, n.info:
       flushErrors(result)
     return
   
   cache.semPass(irCode)
-  echo cache.missingTypes.len
   if cache.missingTypes.len > 0:
     return needTypes(cache.missingTypes)
 
