@@ -59,8 +59,7 @@ proc isValidDefinition(cache: var TypeCache, n: CIRNode, allowContainer = false)
   if typeId < 0:
     typeId = cache.ensureArrayType(tyName)
   if typeId < 0 or typeId >= cache.instances.len:
-    if n.getArg(1).kind == cnkSym:
-      cache.addMissingType(n.getArg(1).symId)
+    cache.addMissingType(getSymId(n.getArg(1).name))
     reportError n.info, "Unknown type `" & tyName & "` for variable/uniform `" & vname  & "`. Maybe the type is not native to GPU or undeclared in the current module."
     return false
 
@@ -79,11 +78,10 @@ proc getTypeId(cache: var TypeCache, n: CIRNode): int =
   result = cache.nameToId.getOrDefault(tyName, -1)
   if result < 0:
     result = cache.ensureArrayType(tyName)
-  if result < 0 and n.kind == cnkSym:
-    cache.addMissingType(n.symId)
+  if result < 0:
+    cache.addMissingType(getSymId(n.name))
 
 proc registerSymWithLiveness(cache: var TypeCache, symDef: CIRNode, allowContainer = false): int =
-  {.assume: symDef.args.len >= 2.}
   let vname = symDef.getArg(0).name
   if not cache.isValidDefinition(symDef, allowContainer = allowContainer):
     return -1

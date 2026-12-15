@@ -37,6 +37,10 @@ func setSymType*(name: string, id: int) =
   {.cast(noSideEffect).}:
     symTable.symToTypeId[name] = id
 
+func getSymId*(name: string): SymId =
+  {.cast(noSideEffect).}:
+    return symTable.symTextToSymId.getOrDefault(name)
+
 func getSymType*(name: string): int =
   {.cast(noSideEffect).}:
     return symTable.symToTypeId.getOrDefault(name, -1)

@@ -378,7 +378,7 @@ proc makeCallIR(c: NifCursor): CIRNode =
   elif it.symText.startsWith("translateToOpenCL"):
     result = newCIRNode(c.info, cnkTriggerCLTranspilation)
   else:
-    result.add(newCIRSym(it.info, it.symText))
+    result.add(newCIRSym(it.info, it.symText, it.symId))
   skip it
 
   while it.hasMore:
@@ -457,7 +457,7 @@ proc makeForIR(c: NifCursor): CIRNode =
       skip typ
       skip typ
       var name = symNode.symText
-      sd.add(newCIRSym(symNode.info, name))
+      sd.add(newCIRSym(symNode.info, name, symNode.symId))
       sd.add(newCIRSym(typ.info, typ.getTypeName, typ.getTypeSymId))
       v.add(sd)
 
