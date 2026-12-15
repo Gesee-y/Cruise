@@ -539,6 +539,8 @@ proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
     var retNode = symNode
     skip retNode # Skip ParamsU to reach return type slot
     if retNode.hasMore and retNode.kind != DotToken:
+      if getTypeWrapper(retNode) != {}:
+        reportError retNode.info, "Can't use type wrapper on return type"
       result.returnType = c.getTypeName(retNode)
 
 # Collect type declaration and fill the type cache
