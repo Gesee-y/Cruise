@@ -75,33 +75,29 @@ proc operationTerm(kind: CIRNodeKind, op: string,
   Term(ty: kind, name: op, kind: tkCompound, args: args)
 
 proc rewriteNegatedOperand(node: CIRNode): CIRNode =
-  {.assume: node.args.len >= 3.}
-  let rootOp = node.args[0].name
+  let rootOp = node.getArg(0).name
   var op = if rootOp == "+": "-" else: "+"
-  var lhs = node.args[1]
-  var rhs = node.args[2]
+  var lhs = node.getArg(1)
+  var rhs = node.getArg(2)
 
   if rhs.kind == cnkPrefix:
-    {.assume: rhs.args.len >= 2.}
-    rhs = rhs.args[1]
+    rhs = rhs.getArg(1)
   else:
     # (+) is commutative, so (-a) + b can also become b - a.
-    {.assume: node.args[1].args.len >= 2.}
     op = "-"
-    lhs = node.args[2]
-    rhs = node.args[1].args[1]
+    lhs = node.getArg(2)
+    rhs = node.getArg(1).getArg(1)
 
   result = newCIRNode(node.info, cnkInfix)
-  if node.args[0].kind == cnkRSym:
-    result.add(newCIRRSym(node.args[0].info, op, node.args[0].tid))
+  if node.getArg(0).kind == cnkRSym:
+    result.add(newCIRRSym(node.getArg(0).info, op, node.getArg(0).tid))
   else:
-    result.add(newCIRSym(node.args[0].info, op))
+    result.add(newCIRSym(node.getArg(0).info, op))
   result.add(lhs)
   result.add(rhs)
 
 proc removeDoublePrefix(node: CIRNode): CIRNode =
-  {.assume: node.args.len >= 2 and node.args[1].args.len >= 2.}
-  node.args[1].args[1]
+  node.getArg(1).getArg(1)
 
 proc isOne(node: CIRNode): bool =
   case node.kind
@@ -109,7 +105,7 @@ proc isOne(node: CIRNode): bool =
   of cnkUintLit: node.uintVal == 1'u
   of cnkFloatLit: node.floatVal == 1.0
   of cnkConv, cnkCast:
-    node.args.len > 1 and node.args[^1].isOne
+    node.args.len > 1 and node.getArg(^1).isOne
   else: false
 
 proc isZero(node: CIRNode): bool =
@@ -118,7 +114,7 @@ proc isZero(node: CIRNode): bool =
   of cnkUintLit: node.uintVal == 0'u
   of cnkFloatLit: false # Float are not affected but sign simplification to accomodate conventions
   of cnkConv, cnkCast:
-    node.args.len > 1 and node.args[^1].isZero
+    node.args.len > 1 and node.getArg(^1).isZero
   else: false
 
 proc supportsLiteralConversion(targetType: string, source: CIRNodeKind): bool =
@@ -159,9 +155,8 @@ proc literalAsUnsigned(node: CIRNode): uint64 =
   else: 0'u64
 
 proc rewriteConversionLiteral(node: CIRNode): CIRNode =
-  {.assume: node.args.len >= 2.}
-  let source = node.args[1]
-  let targetType = node.args[0].name
+  let source = node.getArg(1)
+  let targetType = node.getArg(0).name
   let info = node.info
   case targetType
   of "float", "float32":
@@ -177,32 +172,30 @@ proc rewriteConversionLiteral(node: CIRNode): CIRNode =
 
 proc isArithmeticIdentity(node: CIRNode): bool =
   if node.args.len != 3: return false
-  case node.args[0].name
-  of "+": node.args[1].isZero or node.args[2].isZero
-  of "-": node.args[2].isZero
-  of "*": node.args[1].isOne or node.args[2].isOne
-  of "/": node.args[2].isOne
+  case node.getArg(0).name
+  of "+": node.getArg(1).isZero or node.getArg(2).isZero
+  of "-": node.getArg(2).isZero
+  of "*": node.getArg(1).isOne or node.getArg(2).isOne
+  of "/": node.getArg(2).isOne
   else: false
 
 proc rewriteArithmeticIdentity(node: CIRNode): CIRNode =
-  {.assume: node.args.len >= 3.}
-  case node.args[0].name
+  case node.getArg(0).name
   of "+":
-    if node.args[1].isZero: node.args[2] else: node.args[1]
+    if node.getArg(1).isZero: node.getArg(2) else: node.getArg(1)
   of "*":
-    if node.args[1].isOne: node.args[2] else: node.args[1]
+    if node.getArg(1).isOne: node.getArg(2) else: node.getArg(1)
   else:
-    node.args[1]
+    node.getArg(1)
 
 proc rewriteDivideBySqrt(node: CIRNode): CIRNode =
-  {.assume: node.args.len >= 3 and node.args[2].args.len >= 2.}
-  let root = node.args[2]
+  let root = node.getArg(2)
   var rsqrt = newCIRNode(root.info, cnkRsqrt)
-  rsqrt.add(root.args[1])
+  rsqrt.add(root.getArg(1))
 
   result = newCIRNode(node.info, cnkInfix)
-  result.add(newCIRRSym(node.args[0].info, "*", node.args[0].tid))
-  result.add(node.args[1])
+  result.add(newCIRRSym(node.getArg(0).info, "*", node.getArg(0).tid))
+  result.add(node.getArg(1))
   result.add(rsqrt)
 
 proc newRewriterEngine(): RewriterEngine =
@@ -231,21 +224,19 @@ proc newRewriterEngine(): RewriterEngine =
     term: operationTerm(cnkInfix, "+", @[product, any]),
     guard: pgHomogeneousFma,
     rewriter: proc(node: CIRNode): CIRNode =
-      {.assume: node.args.len >= 3 and node.args[1].args.len >= 3.}
       result = newCIRNode(node.info, cnkFma)
-      result.add(node.args[1].args[1])
-      result.add(node.args[1].args[2])
-      result.add(node.args[2])
+      result.add(node.getArg(1).getArg(1))
+      result.add(node.getArg(1).getArg(2))
+      result.add(node.getArg(2))
   ))
   result.addPattern(cnkInfix, Pattern(
     term: operationTerm(cnkInfix, "+", @[any, product]),
     guard: pgHomogeneousFma,
     rewriter: proc(node: CIRNode): CIRNode =
-      {.assume: node.args.len >= 3 and node.args[2].args.len >= 3.}
       result = newCIRNode(node.info, cnkFma)
-      result.add(node.args[2].args[1])
-      result.add(node.args[2].args[2])
-      result.add(node.args[1])
+      result.add(node.getArg(2).getArg(1))
+      result.add(node.getArg(2).getArg(2))
+      result.add(node.getArg(1))
   ))
 
   # a + (-b) -> a - b; a - (-b) -> a + b; (-a) + b -> b - a.
@@ -289,12 +280,12 @@ proc matchTerm*(node: CIRNode, term: Term): bool =
   of tkCompound:
     if node.kind != term.ty: return false
     if term.name != "":
-      if node.args.len == 0 or term.name != node.args[0].name: return false
+      if node.args.len == 0 or term.name != node.getArg(0).name: return false
     if node.args.len < term.args.len: return false
     var r = true
     var i = 0
     while r and i < term.args.len:
-      r = node.args[i].matchTerm(term.args[i])
+      r = node.getArg(i).matchTerm(term.args[i])
       inc i
     return r
 
@@ -303,7 +294,7 @@ proc fetchNode(node: CIRNode, path: TermPath): CIRNode =
   for id in path:
     if id < 0 or id >= current.args.len:
       return default(CIRNode)
-    current = addr current.args[id]
+    current = addr current[].getArg(id)
 
   return current[]
 
@@ -339,30 +330,27 @@ proc matchPattern*(node: CIRNode, pattern: Pattern,
     if not node.isArithmeticIdentity:
       return false
   of pgDivideBySqrt:
-    {.assume: node.args.len >= 3.}
-    if node.args[2].kind != cnkCall:
+    if node.getArg(2).kind != cnkCall:
       return false
-    {.assume: node.args[2].args.len >= 1.}
-    if node.args[2].args[0].name != "sqrt":
+    if node.getArg(2).getArg(0).name != "sqrt":
       return false
   of pgConvLiteral:
-    {.assume: node.args.len >= 2.}
-    if not node.args[1].isLit or
-       node.args[0].kind notin {cnkSym, cnkRSym} or
-       not supportsLiteralConversion(node.args[0].name, node.args[1].kind):
+    if not node.getArg(1).isLit or
+       node.getArg(0).kind notin {cnkSym, cnkRSym} or
+       not supportsLiteralConversion(node.getArg(0).name, node.getArg(1).kind):
       return false
   of pgHomogeneousFma:
     if node.args.len != 3:
       return false
-    let productOnLeft = node.args[1].kind == cnkInfix and
-      node.args[1].args.len > 0 and node.args[1].args[0].name == "*"
-    let product = if productOnLeft: node.args[1] else: node.args[2]
-    let addend = if productOnLeft: node.args[2] else: node.args[1]
+    let productOnLeft = node.getArg(1).kind == cnkInfix and
+      node.getArg(1).args.len > 0 and node.getArg(1).getArg(0).name == "*"
+    let product = if productOnLeft: node.getArg(1) else: node.getArg(2)
+    let addend = if productOnLeft: node.getArg(2) else: node.getArg(1)
     if product.kind != cnkInfix or product.args.len != 3 or
-       product.args[0].name != "*":
+       product.getArg(0).name != "*":
       return false
-    let lhsType = cache.inferType(product.args[1])
-    let rhsType = cache.inferType(product.args[2])
+    let lhsType = cache.inferType(product.getArg(1))
+    let rhsType = cache.inferType(product.getArg(2))
     let addendType = cache.inferType(addend)
     if lhsType != rhsType or lhsType != addendType or
        not isFmaSupportedType(lhsType):
