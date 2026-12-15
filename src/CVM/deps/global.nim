@@ -19,48 +19,66 @@ type
 
 var symTable = SymbolTable(programName: "generated")
 
-proc addSym*(name: string, id: SymId) =
-  symTable.symTextToSymId[name] = id
+# This can safely be done as the compiler is single threaded
 
-proc hasSym*(name: string): bool =
-  name in symTable.symToTypeId
+func addSym*(name: string, id: SymId) =
+  {.cast(noSideEffect).}:
+    symTable.symTextToSymId[name] = id
 
-proc symCount*(): int =
-  symTable.symToTypeId.len
+func hasSym*(name: string): bool =
+  {.cast(noSideEffect).}:
+    return name in symTable.symToTypeId
 
-proc setSymType*(name: string, id: int) =
-  symTable.symToTypeId[name] = id
+func symCount*(): int =
+  {.cast(noSideEffect).}:
+    return symTable.symToTypeId.len
 
-proc getSymType*(name: string): int =
-  symTable.symToTypeId.getOrDefault(name, -1)
+func setSymType*(name: string, id: int) =
+  {.cast(noSideEffect).}:
+    symTable.symToTypeId[name] = id
 
-proc addDecl*(name: string, decl: NifCursor) =
-  symTable.symToDecl[name] = decl
+func getSymType*(name: string): int =
+  {.cast(noSideEffect).}:
+    return symTable.symToTypeId.getOrDefault(name, -1)
 
-proc setLiveness*(name: string, l: CLiveness) =
-  symTable.symLiveness[name] = l
+func addDecl*(name: string, decl: NifCursor) =
+  {.cast(noSideEffect).}:
+    symTable.symToDecl[name] = decl
 
-proc hasLiveness*(name: string): bool =
-  name in symTable.symLiveness
+func setLiveness*(name: string, l: CLiveness) =
+  {.cast(noSideEffect).}:
+    symTable.symLiveness[name] = l
 
-proc getLiveness*(name: string): CLiveness =
-  symTable.symLiveness.getOrDefault(name)
+func hasLiveness*(name: string): bool =
+  {.cast(noSideEffect).}:
+    return name in symTable.symLiveness
 
-proc setSymDeath*(name: string, d: LineInfo) =
-  if name in symTable.symLiveness:
-    symTable.symLiveness[name].dead = d
+func getLiveness*(name: string): CLiveness =
+  {.cast(noSideEffect).}:
+    return symTable.symLiveness.getOrDefault(name)
 
-proc setProgramName*(name: string) =
-  symTable.programName = name
+func setSymDeath*(name: string, d: LineInfo) =
+  {.cast(noSideEffect).}:
+    assert name in symTable.symLiveness, "setSymDeath: Unknown symbol `" & name & "`."
+    try: 
+      symTable.symLiveness[name].dead = d
+    except: discard
 
-proc getProgramName*(): string =
-  symTable.programName
+func setProgramName*(name: string) =
+  {.cast(noSideEffect).}:
+    symTable.programName = name
 
-proc addTranspilation*(mode: TranspilationMode) =
-  symTable.transpilation.incl(mode)
+func getProgramName*(): string =
+  {.cast(noSideEffect).}:
+    return symTable.programName
 
-proc getTranspilation*(): set[TranspilationMode] =
-  symTable.transpilation
+func addTranspilation*(mode: TranspilationMode) =
+  {.cast(noSideEffect).}:
+    symTable.transpilation.incl(mode)
+
+func getTranspilation*(): set[TranspilationMode] =
+  {.cast(noSideEffect).}:
+    return symTable.transpilation
 
 func firstDotPart*(s: string): string =
   let parts = s.split(".")
