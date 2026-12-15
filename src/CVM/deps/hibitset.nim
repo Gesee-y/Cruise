@@ -12,7 +12,7 @@ const
   L1_MASK* = L0_BITS*L0_BITS - 1
   L2_MASK* = L0_BITS*L0_BITS*L0_BITS - 1
   L0_FULL*  = 0xF.uint8
-  MAX_IDX = high(int)
+  MAX_IDX* = high(int)
   MAX_L0 = MAX_IDX shr L0_SHIFT 
 
 type
