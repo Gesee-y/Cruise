@@ -4,15 +4,16 @@
 
 # Register a function with an undetermined nombuer of argument
 func registerFn(c: var TypeCache, name: string, argTys: openArray[string], retTy: string) =
-  var inst = TypeInst(
-    name: name,
-    kind: ProcType,
-    returnType: retTy,
-    size: 0
-  )
-  for i, a in argTys:
-    inst.fields.add(TypeField(name: "p" & $i, ty: a))
-  c.addInstance(inst)
+  {.cast(noSideEffect).}:
+    var inst = TypeInst(
+      name: name,
+      kind: ProcType,
+      returnType: retTy,
+      size: 0
+    )
+    for i, a in argTys:
+      inst.fields.add(TypeField(name: "p" & $i, ty: a))
+    c.addInstance(inst)
 
 # Register a binary operation into the cache
 func registerBinaryOp(c: var TypeCache, op: string, leftTy, rightTy, retTy: string) =

@@ -155,14 +155,14 @@ func isIntType(ty: TypeInst): bool {.inline.} =
 func isTexture(cache: TypeCache, name: string): bool = cache.shaderParams.textureToId.getOrDefault(name, -1) >= 0
 
 # Pass through all wrappers around a function parameter
-func stripTypeWrappers*(t: NifCursor): NifCursor =
+proc stripTypeWrappers*(t: NifCursor): NifCursor =
   result = t
   while result.typeKind in {SinkT, MutT, LentT, OutT}:
     inc result
 
 # Record type wrappers in a set
 # Used to construct types `subinfo`
-func recordTypeWrappers*(t: NifCursor, flags: var set[TypeFlag]) =
+proc recordTypeWrappers*(t: NifCursor, flags: var set[TypeFlag]) =
   var n = t
   while n.typeKind in {SinkT, MutT, LentT, OutT}:
     case n.typeKind:
@@ -177,12 +177,12 @@ func recordTypeWrappers*(t: NifCursor, flags: var set[TypeFlag]) =
     else: discard
     inc n
 
-func getTypeWrapper*(t: NifCursor): set[TypeFlag] = 
+proc getTypeWrapper*(t: NifCursor): set[TypeFlag] = 
   result = {}
   recordTypeWrappers(t, result)
 
 # Translate a Nif `TypeKind` directly to CVM `TypeKind`
-func getRawTypeKind*(t: NifCursor): TypeKind =
+proc getRawTypeKind*(t: NifCursor): TypeKind =
   var n = stripTypeWrappers(t)
 
   case n.typeKind:
@@ -263,16 +263,16 @@ proc getTypeName(ty: NifCursor): string =
     else:
       result = ""
 
-func getTypeName(c: TypeCache, ty: NifCursor): string =
+proc getTypeName(c: TypeCache, ty: NifCursor): string =
   result = ty.getTypeName
   result = c.equivalences.getOrDefault(result, result)
 
 # Quickly check if the current cursor point to a Ref Type
-func isRefType*(n: NifCursor): bool =
+proc isRefType*(n: NifCursor): bool =
   n.getRawTypeKind in {RefType, ProcType}
 
 # Fetch sub type information
-func getSubTypeInfo*(n: NifCursor): set[TypeFlag] =
+proc getSubTypeInfo*(n: NifCursor): set[TypeFlag] =
   # Assume modifiers have already been stripped away
   result = {}
   if n.kind == TagLit:
@@ -290,7 +290,7 @@ func getSubTypeInfo*(n: NifCursor): set[TypeFlag] =
     assert false, "Unable to get sub type information."
     return {}
 
-func addInstance(c: var TypeCache, instance: TypeInst) =
+proc addInstance(c: var TypeCache, instance: TypeInst) =
   let id = c.instances.len
   c.nameToId[instance.name] = id
   c.instances.add(instance)
@@ -303,7 +303,7 @@ func addInstance(c: var TypeCache, instance: TypeInst) =
       addOverload(ov, instance, id)
       c.functions[instance.name] = ov
 
-func addUniform(c: var TypeCache, name: string, tid: int) =
+proc addUniform(c: var TypeCache, name: string, tid: int) =
   # Uniform bytecode operands address the packed uint32 uniform table, so each
   # declaration starts after the preceding declarations' full word-aligned size.
   var wordOffset = 0
@@ -314,34 +314,34 @@ func addUniform(c: var TypeCache, name: string, tid: int) =
   c.shaderParams.uniformToId[name] = wordOffset
   c.shaderParams.uniforms.add(ShaderUniform(tid: tid))
 
-func addSSBO(c: var TypeCache, name: string, tid: int) =
+proc addSSBO(c: var TypeCache, name: string, tid: int) =
   let id = c.shaderParams.ssbos.len
   c.shaderParams.ssboToId[name] = id
   c.shaderParams.ssbos.add(ShaderSSBO(tid: tid))
 
-func addTexture(c: var TypeCache, name: string, tid: int) =
+proc addTexture(c: var TypeCache, name: string, tid: int) =
   let id = c.shaderParams.textures.len
   c.shaderParams.textureToId[name] = id
   c.shaderParams.textures.add(ShaderTexture(tid: tid))
 
-func addGlobalIndex(c: var TypeCache, name: string, tid: int) =
+proc addGlobalIndex(c: var TypeCache, name: string, tid: int) =
   c.shaderParams.globalIndex = (name, tid)
 
 # And a field instance to a type
-func addField(t: var TypeInst, field: TypeField) =
+proc addField(t: var TypeInst, field: TypeField) =
   let id = t.fields.len
   t.nameToId[field.name] = id
   t.fields.add(field)
 
 # Fetch the body of a type declaration
-func declaredTypeBody(n: NifCursor): NifCursor =
+proc declaredTypeBody(n: NifCursor): NifCursor =
   result = n
   skip result # export marker
   skip result # pragmas
   skip result # typevars/body prefix
   skip result
 
-func genContainerType(cache: TypeCache, tyDef: NifCursor): TypeInst =
+proc genContainerType(cache: TypeCache, tyDef: NifCursor): TypeInst =
   result = TypeInst()
   let symNode = firstChild(tyDef) # Definition of the type
   if symNode.kind == SymbolDef:
@@ -355,7 +355,7 @@ func genContainerType(cache: TypeCache, tyDef: NifCursor): TypeInst =
       skip ty
       result = TypeInst(kind: ContainerType, name: name, returnType: cache.getTypeName(ty), size: 1)
 
-func parseObjectField(c: TypeCache, fieldCursor: NifCursor): TypeField =
+proc parseObjectField(c: TypeCache, fieldCursor: NifCursor): TypeField =
   var field = firstChild(fieldCursor)
   let fieldName = firstDotPart(field.symText)
   skip field # export marker
@@ -368,7 +368,7 @@ func parseObjectField(c: TypeCache, fieldCursor: NifCursor): TypeField =
     name: fieldName
   )
 
-func collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor, sumtypeCounter: var int) =
+proc collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor, sumtypeCounter: var int) =
   var fieldCursor = cursor
   while fieldCursor.hasMore:
     if fieldCursor.kind == TagLit:
@@ -413,7 +413,7 @@ func collectObjectFields(c: var TypeCache, inst: var TypeInst, cursor: NifCursor
     skip fieldCursor
 
 # Create a new type instance from a type definition
-func addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
+proc addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
   result = TypeInst()
 
   let symNode = firstChild(tyDef) # Definition of the type
@@ -474,7 +474,7 @@ func addTypeInstance*(c: var TypeCache, tyDef: NifCursor): TypeInst =
       result.associated = @[associated]
     else: discard
 
-func isBacktickedOpName(shortName: string): bool =
+proc isBacktickedOpName(shortName: string): bool =
   if shortName.len == 0:
     return false
   if shortName in ["and", "or", "xor", "not", "mod", "div", "shl", "shr"]:
@@ -485,7 +485,7 @@ func isBacktickedOpName(shortName: string): bool =
   false
 
 # Directly get informations about procs
-func addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
+proc addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
   result = TypeInst()
 
   var symNode = firstChild(pDef) # Definition of the proc
@@ -541,7 +541,7 @@ func addProcTypeInstance*(c: var TypeCache, pDef: NifCursor): TypeInst =
       result.returnType = c.getTypeName(retNode)
 
 # Collect type declaration and fill the type cache
-func collectTypeDecls*(c: var TypeCache, root: NifCursor) =
+proc collectTypeDecls*(c: var TypeCache, root: NifCursor) =
   var n = root
   if n.kind != TagLit:
     return
@@ -571,7 +571,7 @@ func collectTypeDecls*(c: var TypeCache, root: NifCursor) =
     n.skip()
 
 # Recursively goes through the type cache to mark types with `ref` fields as `ref` types
-func updateRef(t: var TypeCache, ty: string, visited: var Table[string, bool]): bool =
+proc updateRef(t: var TypeCache, ty: string, visited: var Table[string, bool]): bool =
   var id = t.nameToId.getOrDefault(ty, -1)
   if id < 0 or id >= t.instances.len: return false
 
@@ -600,7 +600,7 @@ func updateRef(t: var TypeCache, ty: string, visited: var Table[string, bool]): 
   visited[ty] = false
   return false
 
-func propagateRefs(t: var TypeCache) =
+proc propagateRefs(t: var TypeCache) =
   var visited = initTable[string, bool]()
   var allKeys: seq[string] = @[]
   for inst in t.nameToId.keys:
@@ -648,16 +648,21 @@ proc isGenericContainerType*(cache: TypeCache, name: string): bool =
   return cache.instances[tid].kind == GenericContainerType
   
 func getTypeInstance(c: TypeCache, index: Natural): var TypeInst =
-  assert index < c.instances.len, "getTypeInstance: index is out of bound"
-  {.assume: index < c.instances.len.}
-  c.instances[index]
+  {.cast(noSideEffect).}:
+    assert index < c.instances.len, "getTypeInstance: index is out of bound"
+    {.assume: index < c.instances.len.}
+    return c.instances[index]
 
 func getTypeField(c: TypeCache, index, fid: Natural): var TypeField =
   # Prover doesn't reason about pointer
   # We encapsulate this unsafety in this function
-  var inst = addr c.getTypeInstance(index)
-  assert fid < inst[].fields.len, "getTypeField: `fid` is out of bound"
-  inst[].fields[fid]
+  {.cast(noSideEffect).}:
+    return c.getTypeInstance(index).getField(fid)
+
+func getField(t: TypeInst, fid: Natural): var TypeField =
+  assert fid < t.fields.len, "getField: `fid` is out of bound"
+  {.assume: fid < t.fields.len.}
+  t.fields[fid]
 
 func getType*(c: TypeCache, root: string): int =
   if c.instances.len == 0: return 0
