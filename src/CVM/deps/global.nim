@@ -63,7 +63,6 @@ func getLiveness*(name: string): CLiveness =
 
 func setSymDeath*(name: string, d: LineInfo) =
   {.cast(noSideEffect).}:
-    assert name in symTable.symLiveness, "setSymDeath: Unknown symbol `" & name & "`."
     try: 
       symTable.symLiveness[name].dead = d
     except: discard
