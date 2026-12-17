@@ -56,7 +56,7 @@ type
     of emParallel:
       wait:bool
   
-  NotifierState[T] = ref object
+  NotifierState[T: tuple] = ref object
     ## The notifier State, it contains all the necessary information about the state of the notifier.
     ## Influenced by NotifVar.
     case kind: NotifVar
@@ -91,9 +91,9 @@ type
   StateMismatch* = object of CatchableError
     ##Exception thrown when a function is called on Notifier with the wrong state.
 
-  Observer[T] = proc(val: T) {.closure.}
+  Observer[T: tuple] = proc(val: T) {.closure.}
 
-  Listener*[T] = ref object
+  Listener*[T: tuple] = ref object
     ## Concrete Listeners impl.
     ## Where `T` is the callback type
     ## `Consume` is the whether the callback should be remoed after its execution
@@ -103,7 +103,7 @@ type
     priority:int
     stop:bool
 
-  EmissionCallback[T] = object
+  EmissionCallback[T: tuple] = object
     ## Concrete instance of an emission of a notifier. Useful for filtering.
     ## Listener instance for this emission is copied (necessary for it to be a snapshot of the current state of the notifier)
     listeners:seq[Listener[T]]
@@ -118,7 +118,7 @@ type
     stream:Channel[EmissionCallback[T]]
     check:bool
 
-  Notifier*[T] = ref object
+  Notifier*[T: tuple] = ref object
     ## Concrete Notifier object, used for the observer pattern.
     ## It uses a state machine to allow users to modify its behavior at runtime.
     cond:Cond
@@ -127,7 +127,7 @@ type
     buffer:seq[EmissionCallback[T]]
     state*:StateData[T]
 
-  CRSubject*[T] = ref object
+  CRSubject*[T: tuple] = ref object
     ## Lightweight implementation of the Notifiers
     ## Less overhead, less powers
     value*: T
@@ -135,11 +135,11 @@ type
 
 # ############################################################## ACCESSORS ###############################################################
 
-proc newCRSubject*[T](value: T): CRSubject[T] =
+proc newCRSubject*[T: tuple](value: T): CRSubject[T] =
   ## Create a new lightweight subject with value type `T` (the type the new notifier will accept, better enter a value)
   CRSubject[T](value: value, observers: @[])
 
-proc callback*[T](l:Listener[T]): Observer[T] = 
+proc callback*[T: tuple](l:Listener[T]): Observer[T] = 
   ## Return the callback of a lister
   l.callback
 
@@ -186,13 +186,13 @@ proc SyncState(priorities=false, consumes:bool=false): EmissionState =
 proc ParallelState(w:bool, mode:TaskMode=SingleTask(), consumes:bool=false): EmissionState =
   return EmissionState(mode: mode, kind: emParallel, wait: w, consumes: consumes)
 
-proc ValState[T](ignore_eqvalue:bool): NotifierState[T] =
-  return NotifierState[T](kind: nValue, ignore_eqvalue: ignore_eqvalue)
+proc ValState[T: tuple](ignore_eqvalue:bool): NotifierState[T] =
+  return NotifierState[T: tuple](kind: nValue, ignore_eqvalue: ignore_eqvalue)
 
-proc EmitState[T](): NotifierState[T] =
+proc EmitState[T: tuple](): NotifierState[T] =
   return NotifierState[T](kind: nEmit)
 
-proc newStateData[T](): StateData[T] = 
+proc newStateData[T: tuple](): StateData[T] = 
   var chan = Channel[EmissionCallback[T]]()
   chan.open(CHANNEL_SIZE)
   
@@ -200,7 +200,7 @@ proc newStateData[T](): StateData[T] =
     mode: EmitState[T](), 
     exec: ExecAll(), delay: NoDelay(), stream: chan, check:false)
 
-proc newNotifier*[T](): Notifier[T] =
+proc newNotifier*[T: tuple](): Notifier[T] =
   ## Build a new notifier
   ## `T` is a tuple of the data the notifier accept.
   ## `L` is the type of the proc that are used as callbacks 
