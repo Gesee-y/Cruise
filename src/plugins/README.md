@@ -17,6 +17,28 @@ Systems are built around the `EffectivePluginNode` concept, which requires imple
 * `update`: Run the system every frame
 * `shutdown`: Stop the system and release resources
 
+## Scheduling
+
+`Schedule` stores a system routine and ordered `ScheduleSegment`s. Use
+`addSegment` to add a batch of node IDs, marking it parallel when its nodes may
+run together, or `addNode` to append one node. A `Scheduler` is a small strategy
+object with a `run` function that receives the plugin and schedule. The built
+in `synchronousScheduler()` and `parallelScheduler()` execute the same schedule
+representation:
+
+```nim
+var schedule = newSchedule(updateSystem)
+schedule.addSegment([firstId, secondId], parallel = true)
+schedule.addNode(mainThreadId, parallel = false)
+let scheduler = parallelScheduler()
+scheduler.run(plugin, schedule)
+```
+
+For graph-derived schedules, `smap(updateSystem, plugin)` and
+`pmap(updateSystem, plugin)` remain convenience procedures. The parallel
+scheduler joins each parallel segment before advancing to the next dependency
+level.
+
 ## Capability
 
 A capability is the interface a system exposes to its dependencies.

@@ -26,7 +26,7 @@
 ##     diffTree    – Full disk walk producing a TreeDiff.  Used at startup and on
 ##                   overflow.  Internally calls updateTree to keep the tree in sync.
 
-import os, strutils, times, sequtils, tables, sets
+import std/[os, strutils, times, sequtils, tables, sets, rawthreads]
 
 type
   FileNodeKind* = enum
@@ -39,7 +39,7 @@ type
     name*:         string       ## Absolute path on disk
     gen*:          int          ## Generation counter when this node was last seen
     lastGen*:      int          ## Previous generation (used for stale-node detection)
-    lastModified*: Time         ## Last modification time, used for hot-reload detection
+    lastModified*: int         ## Last modification time, used for hot-reload detection
     dontWatch*:    bool         ## When true, this node (and its subtree if dir) is excluded
                                 ## from diffTree, detectChanges, and all watch callbacks.
     case kind*: FileNodeKind
