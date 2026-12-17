@@ -54,7 +54,8 @@ proc hasAllDepsInitialized*(s: PluginNode): bool =
   true
 
 proc isResourcesAvailable*(n: PluginNode): bool =
-  let p = n.plugin
+  assert n.plugin.isSome, "Resource checks require an attached node"
+  let p = n.plugin.get
   let nodeIndex = n.id.slot
   for resourceId in p.res_manager.sysToRes[nodeIndex]:
     if p.res_manager.resources[resourceId].isWriteRequested.load > 0:
@@ -90,7 +91,7 @@ proc addSystem*(p: var Plugin, obj: PluginNode): NodeHandle =
     obj.generation = p.generations[id]
     obj.pluginId = p.id
     p.dirty = true
-    obj.plugin = p
+    obj.plugin = some(p)
     p.idtonode[id] = some(obj)
 
   if id > p.res_manager.maxRequestId:
@@ -152,13 +153,16 @@ proc requestWrite*[T](p: var Plugin, node: PluginNode) =
   requestWrite[T](p, node.nodeHandle)
 
 proc getReadResource*[T](node: PluginNode): lent T =
-  let id = node.plugin.res_manager.getId(T)
-  let resource = node.plugin.res_manager.resources[id]
+  assert node.plugin.isSome, "Resource access requires an attached node"
+  let plugin = node.plugin.get
+  let id = plugin.res_manager.getId(T)
+  let resource = plugin.res_manager.resources[id]
   assert resource.readRequests.contains(node.id.slot), "Can't access resources as read."
-  result = node.plugin.res_manager.getResource[:T]()
+  result = plugin.res_manager.getResource[:T]()
 
 proc getWriteResource*[T](node: PluginNode): var T =
-  let plugin = node.plugin
+  assert node.plugin.isSome, "Resource access requires an attached node"
+  let plugin = node.plugin.get
   assert getThreadId() == node.threadId,
     "Trying to access a resource outside the system's scheduled execution."
   let id = plugin.res_manager.getId(T)
@@ -167,10 +171,12 @@ proc getWriteResource*[T](node: PluginNode): var T =
   result = plugin.res_manager.getResource[:T]()
 
 proc releaseResource*(n: PluginNode, id: int) =
-  n.plugin.res_manager.resources[id].resetRequest(n.id.slot)
+  assert n.plugin.isSome, "Resource release requires an attached node"
+  n.plugin.get.res_manager.resources[id].resetRequest(n.id.slot)
 
 proc releaseResources*(n: PluginNode) =
-  let p = n.plugin
+  assert n.plugin.isSome, "Resource release requires an attached node"
+  let p = n.plugin.get
   let nodeIndex = n.id.slot
   if nodeIndex in p.res_manager.sysToRes:
     for resourceId in p.res_manager.sysToRes[nodeIndex]:

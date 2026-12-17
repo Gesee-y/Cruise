@@ -22,6 +22,7 @@ type
     inited: bool
 
 proc newPluginResource[T](obj: T): PluginResource =
+  result = PluginResource()
   result.data = cast[pointer](obj)
 
 template contains(s: seq[bool], sys:int): bool =
@@ -56,7 +57,8 @@ proc addResource*[T](manager: var PResourceManager, obj: T): int =
 
   return id
 
-proc getId[T](m:PResourceManager, t:typedesc[T], i: int = 0): int =
+proc getId[T](m:PResourceManager, t:typedesc[T], i: int = 0): int
+    {.requires: $T in m.toId and i >= 0 and i < m.toId[$T].len.} =
   m.toId[$T][i]
 
 proc getResourceFromId*[T](manager: PResourceManager, id: int): T =
@@ -70,7 +72,8 @@ proc resetRequest(res: var PluginResource, sys: int) =
   if sys in res.writeRequests: discard res.isWriteRequested.fetchSub(1)
   if sys in res.readRequests: discard res.isReadRequested.fetchSub(1)
 
-proc addReadRequest*(manager: var PResourceManager, sys, id: int) =
+proc addReadRequest*(manager: var PResourceManager, sys, id: int)
+    {.requires: sys >= 0 and id >= 0 and id < manager.resources.len.} =
   # A sys cannot read and write the same resource
   assert not manager.resources[id].writeRequests.contains(sys),
     "sys " & $sys & " already has a write request on resource " & $id
@@ -87,10 +90,12 @@ proc addReadRequest*(manager: var PResourceManager, sys, id: int) =
   manager.dirty = true
   manager.resources[id].readRequests.incl sys
 
-proc addReadRequest*[T](manager: var PResourceManager, sys: int) =
+proc addReadRequest*[T](manager: var PResourceManager, sys: int)
+    {.requires: sys >= 0 and $T in manager.toId and manager.toId[$T].len > 0.} =
   manager.addReadRequest(sys, manager.toId[$T][0])
 
-proc addWriteRequest*(manager: var PResourceManager, sys, id: int) =
+proc addWriteRequest*(manager: var PResourceManager, sys, id: int)
+    {.requires: sys >= 0 and id >= 0 and id < manager.resources.len.} =
   # A sys cannot read and write the same resource
   assert not manager.resources[id].readRequests.contains(sys),
     "sys " & $sys & " already has a read request on resource " & $id
@@ -107,7 +112,8 @@ proc addWriteRequest*(manager: var PResourceManager, sys, id: int) =
   manager.dirty = true
   manager.resources[id].writeRequests.incl sys
 
-proc addWriteRequest*[T](manager: var PResourceManager, sys: int) =
+proc addWriteRequest*[T](manager: var PResourceManager, sys: int)
+    {.requires: sys >= 0 and $T in manager.toId and manager.toId[$T].len > 0.} =
   manager.addWriteRequest(sys, manager.toId[$T][0])
 
 # ------------------------------------------------------------
@@ -130,26 +136,31 @@ proc buildAccessGraph(res: var PluginResource) =
   # We work with sys IDs directly as node indices, so we need a graph
   # large enough to hold the largest sys id.
 
-  var maxId = max(res.readRequests.max, res.writeRequests.max)
-
-  res.cachedGraph = newGraph(maxId + 1)
+  let maxId = max(res.readRequests.max, res.writeRequests.max)
+  let initialNodes = if maxId < 0: 0 else: maxId + 1
+  res.cachedGraph = newGraph(initialNodes)
 
   # Writers conflict with everyone else (readers and other writers).
   for w in res.writeRequests:
     # w -> every other writer (sequential ordering between writers)
     for w2 in res.writeRequests:
       if w == w2: continue
-      discard res.cachedGraph.add_edge(w, w2)
+      # BitSet iteration yields nonnegative bit indices; the assertion keeps
+      # malformed bitset data from becoming a graph vertex.
+      assert w >= 0 and w2 >= 0
+      discard res.cachedGraph.add_edge(Natural(w), Natural(w2))
 
     # w -> every reader
     for r in res.readRequests:
-      discard res.cachedGraph.add_edge(w, r)
+      assert w >= 0 and r >= 0
+      discard res.cachedGraph.add_edge(Natural(w), Natural(r))
 
 # Build and merge access graphs for ALL resources into one global graph
 # that encodes which systems can run in parallel across all resources.
 proc buildGlobalAccessGraph(manager: var PResourceManager) =
   if not manager.dirty and manager.inited: return
-  var result = newGraph(manager.maxRequestId+1)
+  let initialNodes = max(0, manager.maxRequestId + 1)
+  var result = newGraph(initialNodes)
   for i in 0..<manager.resources.len:
     buildAccessGraph(manager.resources[i])
     result.mergeEdgeInto(manager.resources[i].cachedGraph)

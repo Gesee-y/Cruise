@@ -70,7 +70,7 @@ type
     execCount: int
     lastTick*: int
     threadId: int
-    plugin: Plugin
+    plugin: Option[Plugin]
 
   Plugin* = ref object
     ## Main object representing a set of system
@@ -104,8 +104,16 @@ type
   NullPluginNode* = ref object of PluginNode
 
 proc newPlugin*(): Plugin =
-  new(result)
-  result.id = newPluginId()
+  Plugin(
+    id: newPluginId(),
+    idtonode: newSeq[Option[PluginNode]](0),
+    generations: newSeq[uint32](0),
+    res_manager: PResourceManager(),
+    bus: newCEventBus(),
+    graph: newGraph(0),
+    parallel_cache: newSeq[array[2, seq[int]]](0),
+    dirty: true
+  )
 
 func isDirty*(p: Plugin): bool = p.dirty
 func getParallelCache*(p: Plugin): var seq[array[2, seq[int]]] = p.parallel_cache
@@ -133,7 +141,6 @@ method setExecAmount*(p: var PluginNode, n:int=1) {.base.} =
   p.execAmount = n
 
 proc newNullPluginNode*():NullPluginNode =
-  var v:NullPluginNode
-  return v
+  NullPluginNode()
 
 include "operations.nim"

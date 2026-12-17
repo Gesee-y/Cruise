@@ -37,6 +37,7 @@ proc newMessage[T](): CMessage =
       GC_unref(d)
 
 proc newCEventBus*(): CEventBus =
+  result = CEventBus()
   result.messages = initTable[string, CMessage]()
 
 proc addMessage*[T](bus: var CEventBus, obj: T) =

@@ -77,9 +77,6 @@ suite "Plugin system core":
 
     let ida = addSystem(p, a)
     let idb = addSystem(p, b)
-    echo ida
-    echo idb
-
     let ok = addDependency(p, ida, idb)
 
     check ok
@@ -212,7 +209,7 @@ suite "mergePlugin":
     let a1 = addSystem(p1, SysA())          # id 0 dans p1
     let b2 = addSystem(p2, SysB())          # id 0 dans p2
     let resId = p2.res_manager.addResource(ResA(val: 5))
-    p2.requestRead[ResA](b2)
+    requestRead[ResA](p2, b2)
 
     mergePlugin(p1, p2)
 
