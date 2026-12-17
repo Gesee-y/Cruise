@@ -2,7 +2,11 @@
 ######################################################### PLUGIN SYSTEM ############################################################################
 ####################################################################################################################################################
 
-import std/[tables, typetraits, macros, options, assertions, monotimes, atomics, locks, parfor, rawthreads]
+import std/[tables, typetraits, macros, options, assertions, monotimes, atomics, locks]
+when defined(nimony):
+  import std/[parfor, rawthreads]
+else:
+  import std/threadpool
 import ../graph/graph
 import ../events/events
 import ../utilities/rwlock

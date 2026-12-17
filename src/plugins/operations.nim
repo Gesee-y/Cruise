@@ -249,10 +249,16 @@ proc runParallel(plugin: var Plugin, schedule: Schedule) =
       let nodes = plugin.idtonode
       let ids = segment.nodes
       let routine = schedule.routine
-      for i in 0 ||< ids.len:
-        let nodeId = ids[i]
-        if nodeId >= 0 and nodeId < nodes.len and nodes[nodeId] != nil:
-          runScheduledNode(nodes[nodeId], routine)
+      when defined(nimony):
+        for i in 0 ||< ids.len:
+          let nodeId = ids[i]
+          if nodeId >= 0 and nodeId < nodes.len and nodes[nodeId] != nil:
+            runScheduledNode(nodes[nodeId], routine)
+      else:
+        for i in 0..<ids.len:
+          let nodeId = ids[i]
+          if nodeId >= 0 and nodeId < nodes.len and nodes[nodeId] != nil:
+            runScheduledNode(nodes[nodeId], routine)
     else:
       for nodeId in segment.nodes:
         if nodeId >= 0 and nodeId < plugin.idtonode.len:
