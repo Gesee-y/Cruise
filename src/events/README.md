@@ -40,11 +40,11 @@ Inspired by Godot signals, Cruise provides `Notifier`s, an implementation of the
 Cruise's notifiers have a similar syntax to Godot:
 
 ```nim
-notifier my_notifier(param:int, another_param:float)
+my_notifier = newNotifier[tuple[param:int, another_param:float]]()
 
-proc foo(param:int, another_param:float) =
-  echo param
-  echo another_param
+proc foo(args: tuple[param:int, another_param:float]) =
+  echo args.param
+  echo args.another_param
 
 my_notifier.connect(foo)
 my_notifier.emit((1, 2.0))

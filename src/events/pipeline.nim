@@ -11,8 +11,8 @@ The Event pipeline is subdivided into multiple phases, we can notably say:
   - Emission phase: We schedule the event and launch them.
 ]#
 
-proc addcallback[T,L](n:var Notifier[T,L], data:T) =
-  send(n.state.stream, EmissionCallback[T,L](data:data, listeners:n.listeners))
+proc addcallback[T](n:var Notifier[T], data:T) =
+  send(n.state.stream, EmissionCallback[T](data:data, listeners:n.listeners))
 
 proc delay_first(d:DelayMode) =
   if d.kind == dDelay and d.first: sleep(d.duration)
@@ -20,14 +20,14 @@ proc delay_first(d:DelayMode) =
 proc delay(d:DelayMode) =
   if d.kind == dDelay: sleep(d.duration)
 
-proc validate[T,L](n:Notifier[T,L], s:NotifierState[T], c:int, mx:int):bool =
+proc validate[T](n:Notifier[T], s:NotifierState[T], c:int, mx:int):bool =
   # Skip validation if not in emit mode, first item, single item, or not ignoring equal values
   if (s.kind == nEmit) or (c == 0 or mx <= 1 or (not s.ignore_eqvalue)): return true
   
   # Check if current data differs from previous to avoid duplicate emissions
   return not (n.buffer[c-1].data == n.buffer[c].data)
 
-proc setvalue[T,L](n:Notifier[T,L], s:var NotifierState[T]) =
+proc setvalue[T](n:Notifier[T], s:var NotifierState[T]) =
   # Update the stored value with the latest emitted data
   if s.kind == nValue:
     s.value = n.buffer[^1].data
@@ -37,7 +37,7 @@ proc call_listener[L,T](l:Listener[L], data:T, d:DelayMode) =
   destructuredCall(callb, data)
   delay(d)
 
-proc nexec_all[T,L](n:var Notifier[T,L]) = 
+proc nexec_all[T](n:var Notifier[T]) = 
   # Retrieve all available messages from the stream
   var tried = n.state.stream.tryRecv()
   
@@ -45,7 +45,7 @@ proc nexec_all[T,L](n:var Notifier[T,L]) =
     n.buffer.add(tried.msg)
     tried = n.state.stream.tryRecv()
 
-proc nexec_latest[T,L](notif:var Notifier[T,L], count:int) = 
+proc nexec_latest[T](notif:var Notifier[T], count:int) = 
   # Get the latest N messages, skipping older ones
   var stream = notif.state.stream
   var tried = stream.tryRecv()
@@ -56,7 +56,7 @@ proc nexec_latest[T,L](notif:var Notifier[T,L], count:int) =
     tried = stream.tryRecv()
     n -= 1
 
-proc nexec_oldest[T,L](notif:var Notifier[T,L], count:int) = 
+proc nexec_oldest[T](notif:var Notifier[T], count:int) = 
   # Get the oldest N messages from the stream
   var stream = notif.state.stream
   var tried = stream.tryRecv()
@@ -70,7 +70,7 @@ proc nexec_oldest[T,L](notif:var Notifier[T,L], count:int) =
     tried = stream.tryRecv()
     n -= 1
 
-proc filtering[T,L](n:var Notifier[T,L], e:ExecMode) =
+proc filtering[T](n:var Notifier[T], e:ExecMode) =
   # Apply the execution mode filtering strategy
   if e.kind == exAll:
     nexec_all(n)
@@ -79,7 +79,7 @@ proc filtering[T,L](n:var Notifier[T,L], e:ExecMode) =
   elif e.kind == exOldest:
     nexec_oldest(n, e.count)
 
-proc emit_sync[T,L](n:var Notifier[T,L], em:EmissionState) =
+proc emit_sync[T](n:var Notifier[T], em:EmissionState) =
   var count = 0
   var maxlen = n.buffer.len
   for emcallback in n.buffer:
@@ -96,7 +96,7 @@ proc emit_sync[T,L](n:var Notifier[T,L], em:EmissionState) =
       setvalue(n, n.state.mode)
       call_listener(listener, data, n.state.delay)
 
-proc emit_parallel_single[T,L](n:var Notifier[T,L], em:EmissionState) =
+proc emit_parallel_single[T](n:var Notifier[T], em:EmissionState) =
   var count = 0
   var maxlen = n.buffer.len
   for emcallback in n.buffer:
@@ -115,7 +115,7 @@ proc emit_parallel_single[T,L](n:var Notifier[T,L], em:EmissionState) =
     # Wait for all parallel tasks to complete if required
     if em.wait: sync()
 
-proc emit_parallel_multi[T,L](n:Notifier[T,L], em:EmissionState) =
+proc emit_parallel_multi[T](n:Notifier[T], em:EmissionState) =
   var count = 0
   var maxlen = n.buffer.len
   
@@ -134,7 +134,7 @@ proc emit_parallel_multi[T,L](n:Notifier[T,L], em:EmissionState) =
       call_listener(listener, data, n.state.delay)
     if em.wait: sync()
 
-proc emission[T,L](n:var Notifier[T,L], em:EmissionState, ts:TaskMode) =
+proc emission[T](n:var Notifier[T], em:EmissionState, ts:TaskMode) =
   # Select emission strategy based on configuration
   if em.kind == emSync:
     emit_sync(n, em)
@@ -166,7 +166,7 @@ proc insertSorted[L](s: var seq[Listener[L]], l:Listener[L]) =
 
 proc sortListener[L](a,b:Listener[L]):int = cmp(a.priority, b.priority)
 
-proc execute_pipeline[T,L](n:var Notifier[T,L]) =
+proc execute_pipeline[T](n:var Notifier[T]) =
   var state = n.state
 
   while peek(state.stream) > 0:

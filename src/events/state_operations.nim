@@ -2,7 +2,7 @@
 # ######################################################### STATE OPERATIONS #################################################################### #
 # ############################################################################################################################################### #
 
-proc delay*[T,L](n: var Notifier[T,L], dur:int, first:bool=false) =
+proc delay*[T](n: var Notifier[T], dur:int, first:bool=false) =
   ## Adds a delay to the notifier between each listener call.
   ## 
   ## Parameters:
@@ -18,14 +18,14 @@ proc delay*[T,L](n: var Notifier[T,L], dur:int, first:bool=false) =
   let d = Delay(first, dur)
   n.state.delay = d
 
-proc setPriority*[T,L](n: var Notifier[T,L], v:bool=false) =
+proc setPriority*[T](n: var Notifier[T], v:bool=false) =
   if n.state.emission.kind == emSync:
     n.state.emission.priorities = v
 
-proc setConsume*[T,L](n: var Notifier[T,L], v:bool=false) =
+proc setConsume*[T](n: var Notifier[T], v:bool=false) =
   n.state.emission.consumes = v
 
-proc hasDelay*[T,L](n:Notifier[T,L]):bool = 
+proc hasDelay*[T](n:Notifier[T]):bool = 
   ## Returns true if the notifier has a delay between listener calls.
   ## 
   ## Example:
@@ -36,7 +36,7 @@ proc hasDelay*[T,L](n:Notifier[T,L]):bool =
   ## ```
   return n.state.delay.kind == dDelay
 
-proc hasDelayFirst*[T,L](n:Notifier[T,L]):bool = 
+proc hasDelayFirst*[T](n:Notifier[T]):bool = 
   ## Returns true if the notifier has a delay AND also delays before the first listener call.
   ## 
   ## Example:
@@ -47,7 +47,7 @@ proc hasDelayFirst*[T,L](n:Notifier[T,L]):bool =
   ## ```
   return n.state.delay.kind == dDelay and n.state.delay.first
 
-proc delayFirst*[T,L](n: var Notifier[T,L], first:bool=false) =
+proc delayFirst*[T](n: var Notifier[T], first:bool=false) =
   ## Sets whether the notifier should apply a delay before the first listener call.
   ## The notifier must already have a delay set.
   ## 
@@ -62,7 +62,7 @@ proc delayFirst*[T,L](n: var Notifier[T,L], first:bool=false) =
 
   d.first = first
 
-proc noDelay*[T,L](n: var Notifier[T,L]) =
+proc noDelay*[T](n: var Notifier[T]) =
   ## Removes any delay set between listener calls.
   ## 
   ## Example:
@@ -72,7 +72,7 @@ proc noDelay*[T,L](n: var Notifier[T,L]) =
   ## ```
   n.state.delay = NoDelay()
 
-proc syncNotif*[T,L](n: var Notifier[T,L], consumes:bool=false, priorities:bool=false) =
+proc syncNotif*[T](n: var Notifier[T], consumes:bool=false, priorities:bool=false) =
   ## Sets the notifier to a synchronous dispatch mode.
   ## In this mode:
   ## - Listeners run sequentially.
@@ -90,11 +90,11 @@ proc syncNotif*[T,L](n: var Notifier[T,L], consumes:bool=false, priorities:bool=
   ## ```
   n.state.emission = SyncState(consumes:consumes, priorities:priorities)
 
-proc isSyncNotif*[T,L](n:Notifier[T,L]):bool = 
+proc isSyncNotif*[T](n:Notifier[T]):bool = 
   ## Returns true if the notifier dispatches events synchronously.
   return n.state.emission.kind == emSync
 
-proc parallelNotif*[T,L](n: var Notifier[T,L], wait:bool=false) =
+proc parallelNotif*[T](n: var Notifier[T], wait:bool=false) =
   ## Sets the notifier to parallel dispatch mode.
   ## In this mode:
   ## - Each listener is executed in parallel.
@@ -108,11 +108,11 @@ proc parallelNotif*[T,L](n: var Notifier[T,L], wait:bool=false) =
   ## ```
   n.state.emission = ParallelState(wait:wait, mode:SingleTask())
 
-proc isParallelNotif*[T,L](n:Notifier[T,L]):bool = 
+proc isParallelNotif*[T](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier dispatches listeners in parallel.
   return n.state.emission.kind == emParallel
 
-proc singleTask*[T,L](n: var Notifier[T,L]) =
+proc singleTask*[T](n: var Notifier[T]) =
   ## Sets the notifier to single-task mode.
   ## The notifier must already be in **parallel mode**.
   ## 
@@ -129,13 +129,13 @@ proc singleTask*[T,L](n: var Notifier[T,L]) =
   doAssert n.state.emissionkind == emParallel
   n.state.emissionmode = SingleTask()
 
-proc isSingleTask*[T,L](n:Notifier[T,L]):bool = 
+proc isSingleTask*[T](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier runs listeners as a single task.
   ## Note: synchronous mode is always considered "single task".
   if n.state.emission.kind == emSync: return true
   n.state.emission.mode.kind == tsSingle
 
-proc multipleTask*[T,L](n: var Notifier[T,L]) =
+proc multipleTask*[T](n: var Notifier[T]) =
   ## Sets the notifier to multi-task mode.
   ## The notifier must already be in **parallel mode**.
   ## 
@@ -152,12 +152,12 @@ proc multipleTask*[T,L](n: var Notifier[T,L]) =
   doAssert n.state.emission.kind == emParallel
   n.state.emission.mode = MultipleTask()
 
-proc isMultiTask*[T,L](n:Notifier[T,L]):bool = 
+proc isMultiTask*[T](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier dispatches each listener in its own parallel task.
   if n.state.emission.kind == emSync: return false
   n.state.emission.mode.kind == tsMulti
 
-proc enableValue*[T,L](n: var Notifier[T,L], ignore_eqv=false) =
+proc enableValue*[T](n: var Notifier[T], ignore_eqv=false) =
   ## Enables value storage for the notifier.
   ## This means:
   ## - The latest emitted value is kept.
@@ -174,11 +174,11 @@ proc enableValue*[T,L](n: var Notifier[T,L], ignore_eqv=false) =
   ## ```
   n.state.mode = ValState[T](ignore_eqv)
 
-proc hasValue*[T,L](n: Notifier[T,L]):bool =
+proc hasValue*[T](n: Notifier[T]):bool =
   ## Returns `true` if the notifier can store the latest value.
   n.state.mode.kind == nValue
 
-proc disableValue*[T,L](n: var Notifier[T,L]) =
+proc disableValue*[T](n: var Notifier[T]) =
   ## Disables value storage for the notifier.
   ## After this:
   ## - The notifier no longer stores the latest value.
@@ -191,7 +191,7 @@ proc disableValue*[T,L](n: var Notifier[T,L]) =
   ## ```
   n.state.mode = EmitState[T]()
 
-proc ignoreEqValue*[T,L](n: var Notifier[T,L], ignore_eqv=true) =
+proc ignoreEqValue*[T](n: var Notifier[T], ignore_eqv=true) =
   ## Sets whether the notifier should ignore or emit equal values.
   ## Only works when value mode is enabled.
   ## 
@@ -203,12 +203,12 @@ proc ignoreEqValue*[T,L](n: var Notifier[T,L], ignore_eqv=true) =
   doAssert n.state.mode.kind == nValue
   n.state.mode.ignore_eqvalue = ignore_eqv
 
-proc doesIgnoreEqValue*[T,L](n: Notifier[T,L]):bool =
+proc doesIgnoreEqValue*[T](n: Notifier[T]):bool =
   ## Returns whether the notifier ignores identical values.
   if n.state.mode.kind != nValue: return false
   return n.state.mode.ignore_eqvalue
 
-proc execAll*[T,L](n: var Notifier[T,L]) =
+proc execAll*[T](n: var Notifier[T]) =
   ## Sets the notifier to execute all listeners for each emission.
   ## 
   ## Example:
@@ -218,11 +218,11 @@ proc execAll*[T,L](n: var Notifier[T,L]) =
   ## ```
   n.state.exec = ExecAll()
 
-proc isExecAll*[T,L](n: Notifier[T,L]):bool =
+proc isExecAll*[T](n: Notifier[T]):bool =
   ## Returns `true` if the notifier executes all changes.
   n.state.exec.kind == exAll
 
-proc execLatest*[T,L](n: var Notifier[T,L], count:int=1) =
+proc execLatest*[T](n: var Notifier[T], count:int=1) =
   ## Configures the notifier so that only the latest count changes are executed.
   ## 
   ## Example:
@@ -232,11 +232,11 @@ proc execLatest*[T,L](n: var Notifier[T,L], count:int=1) =
   ## ```
   n.state.exec = ExecLatest(count:count)
 
-proc isExecLatest*[T,L](n: Notifier[T,L]):bool =
+proc isExecLatest*[T](n: Notifier[T]):bool =
   ## Returns true if the notifier executes only the latest changes.
   n.state.exec.kind == exLatest
 
-proc execOldest*[T,L](n: var Notifier[T,L], count:int=1) =
+proc execOldest*[T](n: var Notifier[T], count:int=1) =
   ## Configures the notifier so that only the oldest count changes are executed.
   ## 
   ## Example:
@@ -247,11 +247,11 @@ proc execOldest*[T,L](n: var Notifier[T,L], count:int=1) =
   ## ```
   n.state.exec = ExecOldest(count:count)
 
-proc isExecOldest*[T,L](n: Notifier[T,L]):bool =
+proc isExecOldest*[T](n: Notifier[T]):bool =
   ## Returns true if the notifier executes only the oldest changes.
   n.state.exec.kind == exOldest
 
-proc getExecCount*[T,L](n: Notifier[T,L]):int =
+proc getExecCount*[T](n: Notifier[T]):int =
   ## Returns the execution count associated with the current execution mode.
   ## Meaning:
   ## - `-1` if ExecAll is active.

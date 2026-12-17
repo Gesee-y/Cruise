@@ -2,7 +2,7 @@
 # #################################################################### VALUE OPERATIONS ########################################################### #
 # ################################################################################################################################################# #
 
-template map*[T,L](n1:Notifier[T,L], fn, R):untyped =
+template map*[T](n1:Notifier[T], fn, R):untyped =
   ## Transform emitted values using a mapping function.  
   ## Creates a new notifier that applies a transformation function to each value emitted
   ## by the source notifier and emits the transformed result.
@@ -42,7 +42,7 @@ template map*[T,L](n1:Notifier[T,L], fn, R):untyped =
     n1.connect(f)
     (mapper, f)
 
-template filter*[T,L](src: Notifier[T,L], fn:untyped):untyped =
+template filter*[T](src: Notifier[T], fn:untyped):untyped =
   ## Filter emitted values based on a predicate function.
   ## Creates a new notifier that only emits values from the source notifier
   ## when they satisfy the given predicate condition.
@@ -72,7 +72,7 @@ template filter*[T,L](src: Notifier[T,L], fn:untyped):untyped =
   ## numbers.emit((value: 5))  # Nothing printed
   ## ```
   block:
-    var filt = newNotifier[T,L]()
+    var filt = newNotifier[T]()
     enable_value(filt)
 
     anoFunc(f, T, quote do:
@@ -83,7 +83,7 @@ template filter*[T,L](src: Notifier[T,L], fn:untyped):untyped =
     src.connect(f)
     (filt, f)
 
-template fold*[T,L,A](src: Notifier[T,L], init: A, fn): untyped =
+template fold*[T,L,A](src: Notifier[T], init: A, fn): untyped =
   ## Accumulate values from a notifier using a folding function.  
   ## Creates a new notifier that maintains an accumulated state, updating it
   ## with each emission from the source notifier using the provided function.
