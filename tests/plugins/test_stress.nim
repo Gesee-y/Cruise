@@ -1,4 +1,5 @@
-import unittest, tables, math, times, random
+import ../support
+import std/[tables, math, times, random, syncio]
 include "../../src/plugins/plugins.nim"
 
 type
@@ -13,7 +14,6 @@ method update(n:StressNode) =
     inc n.updated
     n.setStatus(PLUGIN_ERR)
 
-method getObject(n:StressNode):int = n.id
 method asKey(n:StressNode): string = "Stress" & $n.i
 
 var c = 0
@@ -31,26 +31,26 @@ proc newStressNode(failChance=0.1): StressNode =
 suite "Stress tests for Plugin system":
 
   test "Randomized large plugin graph with circular refs":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     const N = 50
+    var nodes = newSeq[NodeHandle](N)
 
     # Créer les nodes
-    for _ in 0..<N:
-      discard addSystem(p, newStressNode(0.2))
+    for i in 0..<N:
+      nodes[i] = addSystem(p, newStressNode(0.2))
 
     for i in 0..<N:
       let target = rand(0..<N)
-      discard addDependency(p, i, target) 
+      discard addDependency(p, nodes[i], nodes[target])
 
     smap(update, p)
 
-    for n in p.idtonode:
-      check StressNode(n).updated >= 0
+    for i in 0..<p.idtonode.len:
+      if p.idtonode[i].isSome:
+        check StressNode(p.idtonode[i].get).updated >= 0
 
   test "Random failures do not crash pmap":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     const N = 30
     for _ in 0..<N:
       discard addSystem(p, newStressNode(0.5))
@@ -58,8 +58,8 @@ suite "Stress tests for Plugin system":
     pmap(update, p)
 
     var failedCount = 0
-    for n in p.idtonode:
-      if hasFailed(n):
+    for i in 0..<p.idtonode.len:
+      if p.idtonode[i].isSome and hasFailed(p.idtonode[i].get):
         inc failedCount
 
     echo "Stress test finished, failed nodes:", failedCount
@@ -92,20 +92,20 @@ proc newExtremeNode(failChance=0.2): ExtremeNode =
 suite "Extreme stress test - 200+ nodes, cycles, random failures":
 
   test "Massive plugin graph execution":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     const N = 250
+    var nodes = newSeq[NodeHandle](N)
 
-    for _ in 0..<N:
-      discard addSystem(p, newExtremeNode())
+    for i in 0..<N:
+      nodes[i] = addSystem(p, newExtremeNode())
 
     for i in 0..<N:
       let target = rand(0..<N)
-      discard addDependency(p, i, target)
+      discard addDependency(p, nodes[i], nodes[target])
 
       for _ in 0..<3:
         let t2 = rand(0..<N)
-        discard addDependency(p, i, t2)
+        discard addDependency(p, nodes[i], nodes[t2])
 
     computeParallelLevel(p)
     check p.parallel_cache.len > 0
@@ -114,8 +114,10 @@ suite "Extreme stress test - 200+ nodes, cycles, random failures":
 
     var failedCount = 0
     var executedCount = 0
-    for n in p.idtonode:
-      let en = ExtremeNode(n)
+    for i in 0..<p.idtonode.len:
+      if not p.idtonode[i].isSome:
+        continue
+      let en = ExtremeNode(p.idtonode[i].get)
       inc executedCount
       inc en.updated
       if hasFailed(en):

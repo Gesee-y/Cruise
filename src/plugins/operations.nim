@@ -9,6 +9,29 @@ func hasFailed*(s: PluginNode): bool = s.getStatus == PLUGIN_ERR
 func getLastError*(s: PluginNode): PluginException = s.lasterr
 proc setLastErr*(s: PluginNode, e: PluginException) = s.lasterr = e
 
+func slot*(id: NodeId): int = int(uint32(id))
+func nodeHandle*(node: PluginNode): NodeHandle =
+  NodeHandle(id: node.id, generation: node.generation, pluginId: node.pluginId)
+
+proc nodeHandle*(plugin: Plugin, nodeIndex: int): NodeHandle =
+  assert nodeIndex >= 0 and nodeIndex < plugin.idtonode.len,
+    "Node index is outside this plugin"
+  assert plugin.idtonode[nodeIndex].isSome,
+    "Cannot create a handle for an empty plugin slot"
+  plugin.idtonode[nodeIndex].get.nodeHandle
+
+func isValid*(plugin: Plugin, handle: NodeHandle): bool =
+  if handle.pluginId != plugin.id:
+    return false
+  let index = handle.id.slot
+  index >= 0 and index < plugin.idtonode.len and
+    plugin.idtonode[index].isSome and
+    plugin.idtonode[index].get.generation == handle.generation
+
+proc getNode*(plugin: Plugin, handle: NodeHandle): PluginNode =
+  assert plugin.isValid(handle), "Stale node handle or handle belongs to another plugin"
+  plugin.idtonode[handle.id.slot].get
+
 proc hasFailedDeps*(s: PluginNode): bool =
   for _, dependency in s.deps.pairs:
     if dependency.hasFailed:
@@ -32,7 +55,8 @@ proc hasAllDepsInitialized*(s: PluginNode): bool =
 
 proc isResourcesAvailable*(n: PluginNode): bool =
   let p = n.plugin
-  for resourceId in p.res_manager.sysToRes[n.id]:
+  let nodeIndex = n.id.slot
+  for resourceId in p.res_manager.sysToRes[nodeIndex]:
     if p.res_manager.resources[resourceId].isWriteRequested.load > 0:
       return false
   true
@@ -42,38 +66,45 @@ proc getDependency*[T](n: PluginNode): T =
   assert n.deps.hasKey(key), "Dependency " & key & " not found in node"
   T(n.deps[key])
 
-proc getNodeid*(p: Plugin, key: string): int =
-  for i, node in p.idtonode:
-    if node != nil and $node.getObject.typeof == key:
-      return i
-  -1
+proc getNodeid*(p: Plugin, key: string): Option[NodeHandle] =
+  for i in 0..<p.idtonode.len:
+    if p.idtonode[i].isSome and $p.idtonode[i].get.getObject.typeof == key:
+      return some(p.idtonode[i].get.nodeHandle)
+  none[NodeHandle]()
 
-proc addSystem*(p: var Plugin, obj: PluginNode): int =
+proc addSystem*(p: var Plugin, obj: PluginNode): NodeHandle =
   var id = -1
-  for i, node in p.idtonode:
-    if node != nil and node.asKey == obj.asKey:
+  for i in 0..<p.idtonode.len:
+    if p.idtonode[i].isSome and p.idtonode[i].get.asKey == obj.asKey:
       id = i
       break
 
   if id < 0:
-    id = add_vertex(p.graph)
+    id = int(add_vertex(p.graph))
     if id >= p.idtonode.len:
       p.idtonode.setLen(id + 1)
-    p.idtonode[id] = obj
-    obj.id = id
+      p.generations.setLen(id + 1)
+      p.generations[id] = 1
+    assert p.generations[id] > 0, "Node generation must be non-zero"
+    obj.id = NodeId(uint32(id))
+    obj.generation = p.generations[id]
+    obj.pluginId = p.id
     p.dirty = true
     obj.plugin = p
+    p.idtonode[id] = some(obj)
 
   if id > p.res_manager.maxRequestId:
     p.res_manager.maxRequestId = id
-  id
+  p.idtonode[id].get.nodeHandle
 
-proc remSystem*(p: var Plugin, id: int) =
-  if id >= p.idtonode.len or p.idtonode[id] == nil:
-    return
+proc remSystem*(p: var Plugin, handle: NodeHandle) =
+  assert p.isValid(handle), "Cannot remove a stale node handle"
+  let id = handle.id.slot
 
-  rem_vertex(p.graph, id)
-  p.idtonode[id] = nil
+  rem_vertex(p.graph, Natural(id))
+  p.idtonode[id] = none[PluginNode]()
+  assert p.generations[id] < high(uint32), "Node generation space exhausted"
+  inc p.generations[id]
   p.dirty = true
 
   for resource in p.res_manager.resources.mitems:
@@ -81,39 +112,49 @@ proc remSystem*(p: var Plugin, id: int) =
       resource.writeRequests.contains(id)
     resource.readRequests.excl id
 
-proc addDependency*(p: var Plugin, start, target: int): bool =
-  if add_edge(p.graph, start, target):
-    let parent = p.idtonode[start]
-    let child = p.idtonode[target]
+proc addDependency*(p: var Plugin, start, target: NodeHandle): bool =
+  assert p.isValid(start) and p.isValid(target),
+    "Dependencies require live node handles from this plugin"
+  let startId = start.id.slot
+  let targetId = target.id.slot
+  if add_edge(p.graph, Natural(startId), Natural(targetId)):
+    let parent = p.idtonode[startId].get
+    let child = p.idtonode[targetId].get
     child.deps[parent.asKey] = parent
     p.dirty = true
     return true
   false
 
-proc remDependency*(p: var Plugin, start, target: int) =
-  if rem_edge(p.graph, start, target):
-    p.idtonode[target].deps.del(p.idtonode[start].asKey)
+proc remDependency*(p: var Plugin, start, target: NodeHandle) =
+  assert p.isValid(start) and p.isValid(target),
+    "Dependencies require live node handles from this plugin"
+  let startId = start.id.slot
+  let targetId = target.id.slot
+  if rem_edge(p.graph, Natural(startId), Natural(targetId)):
+    p.idtonode[targetId].get.deps.del(p.idtonode[startId].get.asKey)
     p.dirty = true
 
 proc addResource*[T](p: var Plugin, obj: T): int =
   p.res_manager.addResource(obj)
 
-proc requestRead*[T](p: var Plugin, nodeId: int) =
-  addReadRequest[T](p.res_manager, nodeId)
+proc requestRead*[T](p: var Plugin, node: NodeHandle) =
+  assert p.isValid(node), "Read access requires a live node handle from this plugin"
+  addReadRequest[T](p.res_manager, node.id.slot)
 
-proc requestWrite*[T](p: var Plugin, nodeId: int) =
-  addWriteRequest[T](p.res_manager, nodeId)
+proc requestWrite*[T](p: var Plugin, node: NodeHandle) =
+  assert p.isValid(node), "Write access requires a live node handle from this plugin"
+  addWriteRequest[T](p.res_manager, node.id.slot)
 
 proc requestRead*[T](p: var Plugin, node: PluginNode) =
-  requestRead[T](p, node.id)
+  requestRead[T](p, node.nodeHandle)
 
 proc requestWrite*[T](p: var Plugin, node: PluginNode) =
-  requestWrite[T](p, node.id)
+  requestWrite[T](p, node.nodeHandle)
 
 proc getReadResource*[T](node: PluginNode): lent T =
   let id = node.plugin.res_manager.getId(T)
   let resource = node.plugin.res_manager.resources[id]
-  assert resource.readRequests.contains(node.id), "Can't access resources as read."
+  assert resource.readRequests.contains(node.id.slot), "Can't access resources as read."
   result = node.plugin.res_manager.getResource[:T]()
 
 proc getWriteResource*[T](node: PluginNode): var T =
@@ -122,39 +163,43 @@ proc getWriteResource*[T](node: PluginNode): var T =
     "Trying to access a resource outside the system's scheduled execution."
   let id = plugin.res_manager.getId(T)
   let resource = plugin.res_manager.resources[id]
-  assert resource.writeRequests.contains(node.id), "Can't access resources as write."
+  assert resource.writeRequests.contains(node.id.slot), "Can't access resources as write."
   result = plugin.res_manager.getResource[:T]()
 
 proc releaseResource*(n: PluginNode, id: int) =
-  n.plugin.res_manager.resources[id].resetRequest(n.id)
+  n.plugin.res_manager.resources[id].resetRequest(n.id.slot)
 
 proc releaseResources*(n: PluginNode) =
   let p = n.plugin
-  if n.id in p.res_manager.sysToRes:
-    for resourceId in p.res_manager.sysToRes[n.id]:
-      p.res_manager.resources[resourceId].resetRequest(n.id)
+  let nodeIndex = n.id.slot
+  if nodeIndex in p.res_manager.sysToRes:
+    for resourceId in p.res_manager.sysToRes[nodeIndex]:
+      p.res_manager.resources[resourceId].resetRequest(nodeIndex)
 
 proc mergePlugin*(p1: var Plugin, p2: var Plugin) =
   var
     objectToId: Table[string, int]
     idMap: Table[int, int]
 
-  for i, node in p1.idtonode:
-    if node != nil:
-      objectToId[node.asKey] = i
+  for i in 0..<p1.idtonode.len:
+    if p1.idtonode[i].isSome:
+      objectToId[p1.idtonode[i].get.asKey] = i
 
-  for i, node in p2.idtonode:
-    if node == nil:
+  for i in 0..<p2.idtonode.len:
+    if not p2.idtonode[i].isSome:
       continue
+    let node = p2.idtonode[i].get
     if objectToId.hasKey(node.asKey):
       idMap[i] = objectToId[node.asKey]
     else:
-      idMap[i] = p1.addSystem(node)
+      idMap[i] = p1.addSystem(node).id.slot
 
   for i, edges in p2.graph.outedges:
     if i < p2.graph.indegrees.len and p2.graph.indegrees[i] >= 0:
       for edge in edges:
-        discard p1.addDependency(idMap[i], idMap[edge.idx])
+        let start = p1.idtonode[idMap[i]].get.nodeHandle
+        let target = p1.idtonode[idMap[edge.idx]].get.nodeHandle
+        discard p1.addDependency(start, target)
 
   p1.res_manager.mergeResourceManager(p2.res_manager, idMap)
   p1.dirty = true
@@ -189,9 +234,10 @@ proc computeParallelLevel*(p: var Plugin) =
     result[level] = [newSeq[int](), newSeq[int]()]
 
   for vertex in sorted:
-    if vertex < p.idtonode.len and p.idtonode[vertex] != nil:
-      let mainThreadIndex = ord(p.idtonode[vertex].localthread)
-      result[levels[vertex]][mainThreadIndex].add(vertex)
+    let nodeIndex = int(vertex)
+    if nodeIndex < p.idtonode.len and p.idtonode[nodeIndex].isSome:
+      let mainThreadIndex = ord(p.idtonode[nodeIndex].get.localthread)
+      result[levels[nodeIndex]][mainThreadIndex].add(nodeIndex)
 
   p.parallel_cache = result
   p.dirty = false
@@ -199,26 +245,33 @@ proc computeParallelLevel*(p: var Plugin) =
 proc newSchedule*(routine: SystemRoutine): Schedule =
   Schedule(routine: routine)
 
-proc addSegment*(schedule: var Schedule, nodes: openArray[int],
+proc addSegment*(schedule: var Schedule, nodes: openArray[NodeHandle],
                  parallel = false) =
   if nodes.len > 0:
     schedule.segments.add ScheduleSegment(nodes: @nodes, parallel: parallel)
 
-proc addNode*(schedule: var Schedule, nodeId: int, parallel = false) =
-  assert nodeId >= 0, "A schedule node ID must be non-negative"
+proc addNode*(schedule: var Schedule, node: NodeHandle, parallel = false) =
+  assert uint32(node.id) > 0 or node.generation > 0,
+    "A schedule node handle must be initialized"
   if schedule.segments.len > 0 and
       schedule.segments[^1].parallel == parallel:
-    schedule.segments[^1].nodes.add(nodeId)
+    schedule.segments[^1].nodes.add(node)
   else:
-    schedule.segments.add ScheduleSegment(nodes: @[nodeId], parallel: parallel)
+    schedule.segments.add ScheduleSegment(nodes: @[node], parallel: parallel)
 
 proc buildSchedule*(p: var Plugin, routine: SystemRoutine): Schedule =
   if p.dirty:
     p.computeParallelLevel()
   result = newSchedule(routine)
   for level in p.parallel_cache:
-    result.addSegment(level[0], parallel = true)
-    result.addSegment(level[1], parallel = false)
+    var parallelNodes = newSeq[NodeHandle](0)
+    for nodeIndex in level[0]:
+      parallelNodes.add(p.nodeHandle(nodeIndex))
+    result.addSegment(parallelNodes, parallel = true)
+    var localNodes = newSeq[NodeHandle](0)
+    for nodeIndex in level[1]:
+      localNodes.add(p.nodeHandle(nodeIndex))
+    result.addSegment(localNodes, parallel = false)
 
 proc schedule*(p: var Plugin, routine: SystemRoutine): Schedule =
   p.buildSchedule(routine)
@@ -243,11 +296,9 @@ proc runScheduledNode(node: PluginNode, routine: SystemRoutine) =
 
 proc runSynchronous(plugin: var Plugin, schedule: Schedule) =
   for segment in schedule.segments:
-    for nodeId in segment.nodes:
-      if nodeId >= 0 and nodeId < plugin.idtonode.len:
-        let node = plugin.idtonode[nodeId]
-        if node != nil:
-          runScheduledNode(node, schedule.routine)
+    for handle in segment.nodes:
+      let node = plugin.getNode(handle)
+      runScheduledNode(node, schedule.routine)
 
 proc runParallel(plugin: var Plugin, schedule: Schedule) =
   for segment in schedule.segments:
@@ -256,15 +307,14 @@ proc runParallel(plugin: var Plugin, schedule: Schedule) =
       let ids = segment.nodes
       let routine = schedule.routine
       for i in 0 ||< ids.len:
-        let nodeId = ids[i]
-        if nodeId >= 0 and nodeId < nodes.len and nodes[nodeId] != nil:
-          runScheduledNode(nodes[nodeId], routine)
+        let handle = ids[i]
+        assert plugin.isValid(handle), "Parallel schedule contains a stale node handle"
+        let nodeIndex = handle.id.slot
+        runScheduledNode(nodes[nodeIndex].get, routine)
     else:
-      for nodeId in segment.nodes:
-        if nodeId >= 0 and nodeId < plugin.idtonode.len:
-          let node = plugin.idtonode[nodeId]
-          if node != nil:
-            runScheduledNode(node, schedule.routine)
+      for handle in segment.nodes:
+        let node = plugin.getNode(handle)
+        runScheduledNode(node, schedule.routine)
 
 proc synchronousScheduler*(): Scheduler =
   Scheduler(run: runSynchronous)

@@ -51,30 +51,27 @@ proc newOtherTestNode(localthread=false): OtherTestNode =
 suite "Plugin system core":
 
   test "Add system assigns id and marks plugin dirty":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let n = TestNode()
     let id = addSystem(p, n)
 
-    check id == 0
-    check n.id == 0
+    check id.id.slot == 0
+    check n.id.slot == 0
     check p.dirty == true
     check p.idtonode.len == 1
 
   test "Remove system is safe and idempotent":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let n = TestNode()
     let id = addSystem(p, n)
 
     remSystem(p, id)
     remSystem(p, id) # should not explode
 
-    check p.idtonode[id] == nil
+    check p.idtonode[id.id.slot].isNone
 
   test "Add dependency registers graph edge and deps table":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let a = TestNode()
     let b = OtherTestNode()
 
@@ -90,8 +87,7 @@ suite "Plugin system core":
     check b.deps.hasKey(a.asKey)
 
   test "Dependency removal clears deps table":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let a = TestNode()
     let b = T1()
 
@@ -116,8 +112,7 @@ suite "Plugin system core":
     check hasAllDepsInitialized(b) == true
 
   test "Error during update marks node as failed":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let n = TestNode()
     n.failOnUpdate = true
 
@@ -128,8 +123,7 @@ suite "Plugin system core":
     #check not (n.getLastError )
 
   test "smap respects topological order":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let a = TestNode()
     let b = OtherTestNode()
 
@@ -141,11 +135,10 @@ suite "Plugin system core":
 
     check a.awaken == 1
     check b.awaken == 1
-    check a.id < b.id or true  # topo enforced, not index-based
+    check ida.id.slot < idb.id.slot
 
   test "computeParallelLevel groups nodes by dependency depth":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let a = TestNode()
     let b = T1()
     let c = T2(localthread:true)
@@ -160,11 +153,10 @@ suite "Plugin system core":
     computeParallelLevel(p)
 
     check p.parallel_cache.len > 0
-    check not (p.idtonode[ic] is NullPluginNode)
+    check p.isValid(ic)
 
   test "pmap executes all nodes once":
-    var p: Plugin
-    new(p)
+    var p = newPlugin()
     let a = TestNode()
     let b = T1(localthread:true)
 
@@ -177,9 +169,8 @@ suite "Plugin system core":
     check b.updated == 1
 
   test "mergePlugin merges nodes and dependencies correctly":
-    var p1, p2: Plugin
-    new(p1)
-    new(p2)
+    var p1 = newPlugin()
+    var p2 = newPlugin()
 
     let a = TestNode()
     let b = T1()
@@ -211,8 +202,7 @@ method asKey(p: SysB): string = "SysB"
 method asKey(p: SysC): string = "SysC"
 
 proc freshPlugin(): Plugin =
-  result = Plugin()
-  result.graph = newGraph(0)
+  result = newPlugin()
 
 suite "mergePlugin":
   test "merge p2 resources and remap ids":
@@ -222,7 +212,7 @@ suite "mergePlugin":
     let a1 = addSystem(p1, SysA())          # id 0 dans p1
     let b2 = addSystem(p2, SysB())          # id 0 dans p2
     let resId = p2.res_manager.addResource(ResA(val: 5))
-    p2.res_manager.addReadRequest(sys = b2, id = resId)
+    p2.requestRead[ResA](b2)
 
     mergePlugin(p1, p2)
 
@@ -255,11 +245,11 @@ suite "computeParallelLevel":
     var levelB = -1
     for i, level in p.parallel_cache:
       for id in level[0]:
-        if id == a: levelA = i
-        if id == b: levelB = i
+        if NodeId(uint32(id)) == a.id: levelA = i
+        if NodeId(uint32(id)) == b.id: levelB = i
       for id in level[1]:
-        if id == a: levelA = i
-        if id == b: levelB = i
+        if NodeId(uint32(id)) == a.id: levelA = i
+        if NodeId(uint32(id)) == b.id: levelB = i
     check levelA >= 0
     check levelB >= 0
     check levelA < levelB
@@ -287,12 +277,12 @@ suite "computeParallelLevel":
     var p = freshPlugin()
     let a = addSystem(p, SysA())
     let b = addSystem(p, SysB())
-    p.idtonode[b].localthread = true
+    p.getNode(b).localthread = true
 
     computeParallelLevel(p)
 
     var inMain = false
     for level in p.parallel_cache:
       for id in level[1]:
-        if id == b: inMain = true
+        if NodeId(uint32(id)) == b.id: inMain = true
     check inMain

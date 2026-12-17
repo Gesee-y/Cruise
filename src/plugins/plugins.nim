@@ -24,6 +24,27 @@ include "data.nim"
 include "message.nim"
 
 type
+  NodeId* = distinct uint32
+  PluginId* = distinct uint32
+
+  NodeHandle* = object
+    ## Stable node reference. The slot, generation, and owner are checked
+    ## together before an operation can address a system.
+    id*: NodeId
+    generation*: uint32
+    pluginId*: PluginId
+
+func `==`*(a, b: NodeId): bool = uint32(a) == uint32(b)
+func `==`*(a, b: PluginId): bool = uint32(a) == uint32(b)
+
+var nextPluginId = 1
+
+proc newPluginId(): PluginId =
+  let value = atomicFetchAdd(nextPluginId, 1)
+  assert value > 0 and value <= int(high(uint32)), "Plugin ID space exhausted"
+  PluginId(uint32(value))
+
+type
   PluginStatus* = enum
     ## Define plugins status each representing a given state of a system, allowing his dependencies to know what is happening
     PLUGIN_OK # The plugin is working fine
@@ -37,7 +58,9 @@ type
     ## Represents a system in our DAG, indexed by his ID
     ## `enabled` allows you make it run or not
     ## `localthread` forces the system to execute in the current thread.
-    id*:int
+    id*:NodeId
+    generation*:uint32
+    pluginId*:PluginId
     enabled*,localthread*:bool
     status:PluginStatus
     lasterr:PluginException
@@ -51,7 +74,9 @@ type
 
   Plugin* = ref object
     ## Main object representing a set of system
-    idtonode*:seq[PluginNode]
+    id*:PluginId
+    idtonode*:seq[Option[PluginNode]]
+    generations:seq[uint32]
     res_manager*: PResourceManager
     bus: CEventBus
     graph:DiGraph
@@ -63,7 +88,7 @@ type
   ScheduleSegment* = object
     ## Systems in one dependency layer. Parallel segments are safe to fork;
     ## sequential segments contain systems that require the calling thread.
-    nodes*: seq[int]
+    nodes*: seq[NodeHandle]
     parallel*: bool
 
   Schedule* = object
@@ -80,6 +105,7 @@ type
 
 proc newPlugin*(): Plugin =
   new(result)
+  result.id = newPluginId()
 
 func isDirty*(p: Plugin): bool = p.dirty
 func getParallelCache*(p: Plugin): var seq[array[2, seq[int]]] = p.parallel_cache
