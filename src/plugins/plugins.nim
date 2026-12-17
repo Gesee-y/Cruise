@@ -6,6 +6,9 @@ import std/[tables, typetraits, macros, options, assertions, monotimes, atomics,
 import ../graph/graph
 import ../events/events
 import ../utilities/rwlock
+
+{.feature: "staticContracts".}
+
 include "bitset.nim"
 include "data.nim"
 include "message.nim"
@@ -90,12 +93,12 @@ proc buildSynchronousScheduler(p: var Plugin): SynchronousScheduler =
   p.rebuildScheduler(scheduler)
   scheduler
 
-template isDirty*(p: Plugin): bool = p.dirty
-template getParallelCache*(p: Plugin): seq[array[2, seq[int]]] = p.parallel_cache
-template getGraph*(p: Plugin): DiGraph = p.graph
+func isDirty*(p: Plugin): bool = p.dirty
+func getParallelCache*(p: Plugin): var seq[array[2, seq[int]]] = p.parallel_cache
+func getGraph*(p: Plugin): var DiGraph = p.graph
 
-template getStatus*(s:typed):untyped = s.status
-template setStatus*(s:typed, st:PluginStatus) =
+func getStatus*(s:Plugin): PluginStatus = s.status
+func setStatus*(s:Plugin, st:PluginStatus) =
   s.status = st
 
 method awake*(p:PluginNode) {.base.} = p.setStatus(PLUGIN_OK)
@@ -114,10 +117,6 @@ method getExecAmount*(p: PluginNode): int {.base.} =
   else: p.execAmount
 method setExecAmount*(p: var PluginNode, n:int=1) {.base.} =
   p.execAmount = n
-
-macro makeAsKey*(name) =
-  return quote do:
-    method asKey(p:`name`):string = $`name`
 
 macro gameLogic*(name, logic:untyped) =
   return quote do:
