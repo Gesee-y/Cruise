@@ -1,4 +1,4 @@
-import std/[assertions, locks, tables]
+import std/[assertions, locks, tables, rawthreads]
 
 # ############################################################################## #
 #                           REENTRANT RW LOCK                                    #
