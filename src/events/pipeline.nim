@@ -85,7 +85,7 @@ proc emit_sync[T: HasDefault and Equatable](n: Notifier[T], em: EmissionState) =
     if em.kind == emParallel and em.mode.kind == tsMulti:
       let listeners = emission.listeners
       let data = emission.data
-      for listenerIndex in 0 ||< listeners.len:
+      for listenerIndex in `||<`(0, listeners.len, chunkSize = 1):
         listeners[listenerIndex].callback(data)
     else:
       for listener in emission.listeners:

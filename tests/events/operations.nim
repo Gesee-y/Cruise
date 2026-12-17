@@ -104,3 +104,16 @@ suite "Notifier core operations":
 
     check firstCalls == 2
     check lateCalls == 1
+
+  test "multipleTask runs all listeners before its command sync point":
+    var n = newNotifier[tuple[x: int]]()
+    var calls = 0'i64
+    n.parallelNotif()
+    n.multipleTask()
+    for i in 0..<16:
+      n.connect(proc(value: tuple[x: int]) {.closure.} =
+        discard atomicFetchAdd(calls, 1'i64))
+
+    let emitted = n.emit((x: 1))
+    n.sync(emitted)
+    check calls == 16'i64

@@ -1,7 +1,7 @@
 suite "Reactive operators":
   test "map transforms a tuple payload":
     var src = newNotifier[tuple[x: int, y: int]]()
-    var (mapped, _) = map(src,
+    var (mapped, _, _) = map(src,
       proc(value: tuple[x: int, y: int]): int {.closure.} = value.x + value.y)
 
     var result = 0
@@ -13,7 +13,7 @@ suite "Reactive operators":
 
   test "filter only forwards matching tuples":
     var src = newNotifier[tuple[x: int, y: int]]()
-    var (filtered, _) = filter(src,
+    var (filtered, _, _) = filter(src,
       proc(value: tuple[x: int, y: int]): bool {.closure.} = value.x > value.y)
 
     var count = 0
@@ -25,7 +25,7 @@ suite "Reactive operators":
 
   test "fold accumulates tuple values":
     var src = newNotifier[tuple[x: int, y: int]]()
-    var (folded, _) = fold(src, 0,
+    var (folded, _, _) = fold(src, 0,
       proc(args: tuple[acc: int, value: tuple[x: int, y: int]]): int {.closure.} =
         args.acc + args.value.x)
 
@@ -41,7 +41,7 @@ suite "Reactive operators":
     var b = newNotifier[tuple[x: int]]()
     a.enableValue()
     b.enableValue()
-    var (merged, _, _) = merge(a, b)
+    var (merged, _, _, _, _) = merge(a, b)
 
     var results: seq[int] = @[]
     merged.connect(proc(value: tuple[a: tuple[x: int], b: tuple[x: int]]) {.closure.} =
@@ -56,7 +56,7 @@ suite "Reactive operators":
     var b = newNotifier[tuple[y: int]]()
     a.enableValue()
     b.enableValue()
-    var (zipped, _, _) = zip(a, b,
+    var (zipped, _, _, _, _) = zip(a, b,
       proc(args: tuple[a: tuple[x: int], b: tuple[y: int]]): int {.closure.} =
         args.a.x * args.b.y)
 

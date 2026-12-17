@@ -1,5 +1,6 @@
 import ../support
 import std/[assertions]
+import std/atomics
 import ../../src/events/events
 
 include "internals.nim"
