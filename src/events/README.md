@@ -52,6 +52,15 @@ my_notifier.emit((param: 1, another_param: 2.0))
 
 Callbacks receive one tuple value, including when the tuple has a single field. The reactive operators follow the same rule: `map`, `filter`, `fold`, and `zip` callbacks each take a tuple argument.
 
+Mutating notifier operations return a `CommandId`. `sync(id)` waits until that specific command has completed, along with all earlier commands in the queue:
+
+```nim
+let id = my_notifier.connect(foo)
+my_notifier.sync(id)
+```
+
+This is useful when another thread queues an operation while the notifier is running callbacks. The operation is applied at the next safe point, and its ID can be used to wait before continuing.
+
 ## How It Works
 
 `Notifier`s are built around a pipeline divided into phases:

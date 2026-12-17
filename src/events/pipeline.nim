@@ -1,4 +1,4 @@
-proc addcallback[T: HasDefault](n: var Notifier[T], data: T) =
+proc addcallback[T: HasDefault](n: Notifier[T], data: T) =
   n.state.pending.add(EmissionCallback[T](data: data, listeners: n.listeners))
 
 proc delay_first(d: DelayMode) =
@@ -26,14 +26,14 @@ proc call_listener[T: HasDefault](listener: Listener[T], data: T, d: DelayMode) 
   listener.callback(data)
   delay(d)
 
-proc nexec_all[T: HasDefault](n: var Notifier[T]) =
+proc nexec_all[T: HasDefault](n: Notifier[T]) =
   var i = 0
   while i < n.state.pending.len:
     n.buffer.add(n.state.pending[i])
     inc i
   n.state.pending.setLen(0)
 
-proc nexec_latest[T: HasDefault](n: var Notifier[T], count: int) =
+proc nexec_latest[T: HasDefault](n: Notifier[T], count: int) =
   let pendingLen = n.state.pending.len
   if count <= 0 or pendingLen == 0:
     n.state.pending.setLen(0)
@@ -44,7 +44,7 @@ proc nexec_latest[T: HasDefault](n: var Notifier[T], count: int) =
     n.buffer.add(n.state.pending[i])
   n.state.pending.setLen(0)
 
-proc nexec_oldest[T: HasDefault](n: var Notifier[T], count: int) =
+proc nexec_oldest[T: HasDefault](n: Notifier[T], count: int) =
   let pendingLen = n.state.pending.len
   if count <= 0 or pendingLen == 0:
     n.state.pending.setLen(0)
@@ -61,7 +61,7 @@ proc nexec_oldest[T: HasDefault](n: var Notifier[T], count: int) =
       remaining.add(n.state.pending[i])
     n.state.pending = remaining
 
-proc filtering[T: HasDefault](n: var Notifier[T], mode: ExecMode) =
+proc filtering[T: HasDefault](n: Notifier[T], mode: ExecMode) =
   case mode.kind
   of exAll:
     nexec_all(n)
@@ -70,7 +70,7 @@ proc filtering[T: HasDefault](n: var Notifier[T], mode: ExecMode) =
   of exOldest:
     nexec_oldest(n, mode.count)
 
-proc emit_sync[T: HasDefault and Equatable](n: var Notifier[T], em: EmissionState) =
+proc emit_sync[T: HasDefault and Equatable](n: Notifier[T], em: EmissionState) =
   var count = 0
   let maxlen = n.buffer.len
   var i = 0
@@ -82,14 +82,22 @@ proc emit_sync[T: HasDefault and Equatable](n: var Notifier[T], em: EmissionStat
     inc count
     delay_first(n.state.delay)
     setvalue(n, emission.data)
-    for listener in emission.listeners:
-      call_listener(listener, emission.data, n.state.delay)
+    if em.kind == emParallel and em.mode.kind == tsMulti:
+      let listeners = emission.listeners
+      let data = emission.data
+      for listenerIndex in 0 ||< listeners.len:
+        listeners[listenerIndex].callback(data)
+    else:
+      for listener in emission.listeners:
+        call_listener(listener, emission.data, n.state.delay)
     inc i
 
-proc emission[T: HasDefault and Equatable](n: var Notifier[T], em: EmissionState, ts: TaskMode) =
-  # Parallel modes currently share the same ordered dispatcher. Keeping their
-  # state settings is useful to callers while the event payload stays a tuple.
-  emit_sync(n, em)
+proc emission[T: HasDefault and Equatable](n: Notifier[T], em: EmissionState, ts: TaskMode) =
+  # parfor is a structured fork/join, so callbacks finish before this command
+  # completes even when the legacy `wait` flag is false.
+  var current = em
+  current.mode = ts
+  emit_sync(n, current)
 
 proc insertSorted[T: HasDefault](listeners: var seq[Listener[T]], listener: Listener[T]) =
   listeners.add(listener)
@@ -99,7 +107,7 @@ proc insertSorted[T: HasDefault](listeners: var seq[Listener[T]], listener: List
     dec index
   listeners[index] = listener
 
-proc execute_pipeline[T: HasDefault and Equatable](n: var Notifier[T]) =
+proc execute_pipeline[T: HasDefault and Equatable](n: Notifier[T]) =
   while n.state.pending.len > 0:
     n.buffer.setLen(0)
     let execMode = n.state.exec

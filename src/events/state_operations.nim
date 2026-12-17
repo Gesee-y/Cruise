@@ -2,7 +2,7 @@
 # ######################################################### STATE OPERATIONS #################################################################### #
 # ############################################################################################################################################### #
 
-proc delay*[T: HasDefault](n: var Notifier[T], dur:int, first:bool=false) =
+proc delay*[T: HasDefault](n: var Notifier[T], dur:int, first:bool=false): CommandId {.discardable.} =
   ## Adds a delay to the notifier between each listener call.
   ## 
   ## Parameters:
@@ -16,14 +16,15 @@ proc delay*[T: HasDefault](n: var Notifier[T], dur:int, first:bool=false) =
   ## n.delay(50, true)   # also delays the very first call
   ## ```
   let d = Delay(first, dur)
-  n.state.delay = d
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} = notifier.state.delay = d)
 
-proc setPriority*[T: HasDefault](n: var Notifier[T], v:bool=false) =
-  if n.state.emission.kind == emSync:
-    n.state.emission.priorities = v
+proc setPriority*[T: HasDefault](n: var Notifier[T], v:bool=false): CommandId {.discardable.} =
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    if notifier.state.emission.kind == emSync:
+      notifier.state.emission.priorities = v)
 
-proc setConsume*[T: HasDefault](n: var Notifier[T], v:bool=false) =
-  n.state.emission.consumes = v
+proc setConsume*[T: HasDefault](n: var Notifier[T], v:bool=false): CommandId {.discardable.} =
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} = notifier.state.emission.consumes = v)
 
 proc hasDelay*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns true if the notifier has a delay between listener calls.
@@ -47,8 +48,8 @@ proc hasDelayFirst*[T: HasDefault](n:Notifier[T]):bool =
   ## ```
   return n.state.delay.kind == dDelay and n.state.delay.first
 
-proc delayFirst*[T: HasDefault](n: var Notifier[T], first:bool=false)
-    {.requires: n.state.delay.kind == dDelay.} =
+proc delayFirst*[T: HasDefault](n: var Notifier[T], first:bool=false): CommandId
+    {.discardable, requires: n.state.delay.kind == dDelay.} =
   ## Sets whether the notifier should apply a delay before the first listener call.
   ## The notifier must already have a delay set.
   ## 
@@ -58,11 +59,13 @@ proc delayFirst*[T: HasDefault](n: var Notifier[T], first:bool=false)
   ## n.delay(100)
   ## n.delayFirst(true)
   ## ```
-  var d = n.state.delay
-  d.first = first
-  n.state.delay = d
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    if notifier.state.delay.kind == dDelay:
+      var d = notifier.state.delay
+      d.first = first
+      notifier.state.delay = d)
 
-proc noDelay*[T: HasDefault](n: var Notifier[T]) =
+proc noDelay*[T: HasDefault](n: var Notifier[T]): CommandId {.discardable.} =
   ## Removes any delay set between listener calls.
   ## 
   ## Example:
@@ -70,9 +73,9 @@ proc noDelay*[T: HasDefault](n: var Notifier[T]) =
   ## n.noDelay()
   ## assert not n.hasDelay()
   ## ```
-  n.state.delay = NoDelay()
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} = notifier.state.delay = NoDelay())
 
-proc syncNotif*[T: HasDefault](n: var Notifier[T], consumes:bool=false, priorities:bool=false) =
+proc syncNotif*[T: HasDefault](n: var Notifier[T], consumes:bool=false, priorities:bool=false): CommandId {.discardable.} =
   ## Sets the notifier to a synchronous dispatch mode.
   ## In this mode:
   ## - Listeners run sequentially.
@@ -88,13 +91,14 @@ proc syncNotif*[T: HasDefault](n: var Notifier[T], consumes:bool=false, prioriti
   ## n.syncNotif(consumes=true)
   ## assert n.isSyncNotif()
   ## ```
-  n.state.emission = SyncState(priorities, consumes)
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    notifier.state.emission = SyncState(priorities, consumes))
 
 proc isSyncNotif*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns true if the notifier dispatches events synchronously.
   return n.state.emission.kind == emSync
 
-proc parallelNotif*[T: HasDefault](n: var Notifier[T], wait:bool=false) =
+proc parallelNotif*[T: HasDefault](n: var Notifier[T], wait:bool=false): CommandId {.discardable.} =
   ## Sets the notifier to parallel dispatch mode.
   ## In this mode:
   ## - Each listener is executed in parallel.
@@ -106,14 +110,15 @@ proc parallelNotif*[T: HasDefault](n: var Notifier[T], wait:bool=false) =
   ## n.parallelNotif(wait=true)
   ## assert n.isParallelNotif()
   ## ```
-  n.state.emission = ParallelState(wait, SingleTask())
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    notifier.state.emission = ParallelState(wait, SingleTask()))
 
 proc isParallelNotif*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier dispatches listeners in parallel.
   return n.state.emission.kind == emParallel
 
-proc singleTask*[T: HasDefault](n: var Notifier[T])
-    {.requires: n.state.emission.kind == emParallel.} =
+proc singleTask*[T: HasDefault](n: var Notifier[T]): CommandId
+    {.discardable, requires: n.state.emission.kind == emParallel.} =
   ## Sets the notifier to single-task mode.
   ## The notifier must already be in **parallel mode**.
   ## 
@@ -127,7 +132,9 @@ proc singleTask*[T: HasDefault](n: var Notifier[T])
   ## n.singleTask()
   ## assert n.isSingleTask()
   ## ```
-  n.state.emission.mode = SingleTask()
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    if notifier.state.emission.kind == emParallel:
+      notifier.state.emission.mode = SingleTask())
 
 proc isSingleTask*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier runs listeners as a single task.
@@ -135,8 +142,8 @@ proc isSingleTask*[T: HasDefault](n:Notifier[T]):bool =
   if n.state.emission.kind == emSync: return true
   n.state.emission.mode.kind == tsSingle
 
-proc multipleTask*[T: HasDefault](n: var Notifier[T])
-    {.requires: n.state.emission.kind == emParallel.} =
+proc multipleTask*[T: HasDefault](n: var Notifier[T]): CommandId
+    {.discardable, requires: n.state.emission.kind == emParallel.} =
   ## Sets the notifier to multi-task mode.
   ## The notifier must already be in **parallel mode**.
   ## 
@@ -150,14 +157,16 @@ proc multipleTask*[T: HasDefault](n: var Notifier[T])
   ## n.multipleTask()
   ## assert n.isMultiTask()
   ## ```
-  n.state.emission.mode = MultipleTask()
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    if notifier.state.emission.kind == emParallel:
+      notifier.state.emission.mode = MultipleTask())
 
 proc isMultiTask*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier dispatches each listener in its own parallel task.
   if n.state.emission.kind == emSync: return false
   n.state.emission.mode.kind == tsMulti
 
-proc enableValue*[T: HasDefault](n: var Notifier[T], ignore_eqv=false) =
+proc enableValue*[T: HasDefault](n: var Notifier[T], ignore_eqv=false): CommandId {.discardable.} =
   ## Enables value storage for the notifier.
   ## This means:
   ## - The latest emitted value is kept.
@@ -172,13 +181,14 @@ proc enableValue*[T: HasDefault](n: var Notifier[T], ignore_eqv=false) =
   ## n.emit(10)
   ## assert n[0] == 10
   ## ```
-  n.state.mode = ValState[T](ignore_eqv)
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    notifier.state.mode = ValState[T](ignore_eqv))
 
 proc hasValue*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns `true` if the notifier can store the latest value.
   n.state.mode.kind == nValue
 
-proc disableValue*[T: HasDefault](n: var Notifier[T]) =
+proc disableValue*[T: HasDefault](n: var Notifier[T]): CommandId {.discardable.} =
   ## Disables value storage for the notifier.
   ## After this:
   ## - The notifier no longer stores the latest value.
@@ -189,10 +199,11 @@ proc disableValue*[T: HasDefault](n: var Notifier[T]) =
   ## n.disableValue()
   ## assert not n.hasValue()
   ## ```
-  n.state.mode = EmitState[T]()
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    notifier.state.mode = EmitState[T]())
 
-proc ignoreEqValue*[T: HasDefault and Equatable](n: var Notifier[T], ignore_eqv=true)
-    {.requires: n.state.mode.kind == nValue.} =
+proc ignoreEqValue*[T: HasDefault and Equatable](n: var Notifier[T], ignore_eqv=true): CommandId
+    {.discardable, requires: n.state.mode.kind == nValue.} =
   ## Sets whether the notifier should ignore or emit equal values.
   ## Only works when value mode is enabled.
   ## 
@@ -201,14 +212,16 @@ proc ignoreEqValue*[T: HasDefault and Equatable](n: var Notifier[T], ignore_eqv=
   ## n.enableValue()
   ## n.ignoreEqValue(true)
   ## ```
-  n.state.mode.ignore_eqvalue = ignore_eqv
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    if notifier.state.mode.kind == nValue:
+      notifier.state.mode.ignore_eqvalue = ignore_eqv)
 
 proc doesIgnoreEqValue*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns whether the notifier ignores identical values.
   if n.state.mode.kind != nValue: return false
   return n.state.mode.ignore_eqvalue
 
-proc execAll*[T: HasDefault](n: var Notifier[T]) =
+proc execAll*[T: HasDefault](n: var Notifier[T]): CommandId {.discardable.} =
   ## Sets the notifier to execute all listeners for each emission.
   ## 
   ## Example:
@@ -216,13 +229,13 @@ proc execAll*[T: HasDefault](n: var Notifier[T]) =
   ## n.execAll()
   ## assert n.isExecAll()
   ## ```
-  n.state.exec = ExecAll()
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} = notifier.state.exec = ExecAll())
 
 proc isExecAll*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns `true` if the notifier executes all changes.
   n.state.exec.kind == exAll
 
-proc execLatest*[T: HasDefault](n: var Notifier[T], count:int=1) =
+proc execLatest*[T: HasDefault](n: var Notifier[T], count:int=1): CommandId {.discardable.} =
   ## Configures the notifier so that only the latest count changes are executed.
   ## 
   ## Example:
@@ -230,13 +243,14 @@ proc execLatest*[T: HasDefault](n: var Notifier[T], count:int=1) =
   ## n.execLatest(3)
   ## assert n.isExecLatest()
   ## ```
-  n.state.exec = ExecLatest(count)
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    notifier.state.exec = ExecLatest(count))
 
 proc isExecLatest*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns true if the notifier executes only the latest changes.
   n.state.exec.kind == exLatest
 
-proc execOldest*[T: HasDefault](n: var Notifier[T], count:int=1) =
+proc execOldest*[T: HasDefault](n: var Notifier[T], count:int=1): CommandId {.discardable.} =
   ## Configures the notifier so that only the oldest count changes are executed.
   ## 
   ## Example:
@@ -245,7 +259,8 @@ proc execOldest*[T: HasDefault](n: var Notifier[T], count:int=1) =
   ## n.execOldest(2)
   ## assert n.isExecOldest()
   ## ```
-  n.state.exec = ExecOldest(count)
+  n.enqueueCommand(proc(notifier: Notifier[T]) {.closure.} =
+    notifier.state.exec = ExecOldest(count))
 
 proc isExecOldest*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns true if the notifier executes only the oldest changes.

@@ -1,11 +1,13 @@
 # Event system for Cruise
 # This implements a stateful event system. You can change the state of the events to make them behave differently 
 ## Cruise Events is an event system built for game development. Inspired by godot signal, it offers an ergonomic and highly flexible event pipeline.
-import std/[locks, os, sequtils, assertions]
+import std/[locks, os, sequtils, assertions, parfor]
 
 {.feature: "staticContracts".}
 
 type
+  CommandId* = uint64
+
   TaskVar = enum
     ## Determine how a group of callbacks should be called in a multithreaded context.
     ## By default, `tsSingle` is used.
@@ -95,6 +97,12 @@ type
     listeners:seq[Listener[T]]
     data:T
 
+  NotifierCommand[T: HasDefault] = object
+    ## A queued instruction. Commands are detached before they are run so an
+    ## instruction can enqueue more work without mutating the active command.
+    id: CommandId
+    action: proc(n: Notifier[T]) {.closure.}
+
   StateData[T: HasDefault] = ref object
     ## Keep all the necessary information about the state of a Notifier
     emission:EmissionState
@@ -109,6 +117,13 @@ type
     ## It uses a state machine to allow users to modify its behavior at runtime.
     cond:Cond
     lck:Lock
+    commandLock:Lock
+    commandCond:Cond
+    commands:seq[NotifierCommand[T]]
+    commandHead:int
+    commandRunning:bool
+    nextCommandId:CommandId
+    completedCommandId:CommandId
     listeners*:seq[Listener[T]]
     buffer:seq[EmissionCallback[T]]
     state*:StateData[T]
@@ -164,6 +179,11 @@ proc SyncState(priorities=false, consumes:bool=false): EmissionState =
 proc ParallelState(w:bool, mode:TaskMode=SingleTask(), consumes:bool=false): EmissionState =
   return EmissionState(mode: mode, kind: emParallel, wait: w, consumes: consumes)
 
+proc noopCommand[T: HasDefault](n: Notifier[T]) {.closure.} = discard
+
+func default*[T: HasDefault](Command: typedesc[NotifierCommand[T]]): NotifierCommand[T] =
+  NotifierCommand[T](action: noopCommand[T])
+
 proc ValState[T: HasDefault](ignore_eqvalue:bool): NotifierState[T] =
   return NotifierState[T](kind: nValue, value: default(T), ignore_eqvalue: ignore_eqvalue)
 
@@ -183,8 +203,73 @@ proc newNotifier*[T: HasDefault](): Notifier[T] =
 
   lck.initLock()
   cond.initCond()
+  var commandLock = Lock()
+  var commandCond = Cond()
+  commandLock.initLock()
+  commandCond.initCond()
   
-  return Notifier[T](cond:cond, lck:lck, listeners:newSeq[Listener[T]](), buffer:newSeq[EmissionCallback[T]](), state:newStateData[T]())
+  return Notifier[T](cond:cond, lck:lck, commandLock:commandLock, commandCond:commandCond,
+    commands: @[], commandHead: 0, commandRunning: false,
+    nextCommandId: 0, completedCommandId: 0,
+    listeners:newSeq[Listener[T]](), buffer:newSeq[EmissionCallback[T]](), state:newStateData[T]())
+
+proc drainCommands[T: HasDefault](n: Notifier[T]) =
+  while true:
+    n.commandLock.acquire()
+    if n.commandHead >= n.commands.len:
+      n.commands.setLen(0)
+      n.commandHead = 0
+      n.commandRunning = false
+      n.commandLock.release()
+      return
+
+    let command = n.commands[n.commandHead]
+    inc n.commandHead
+    n.commandLock.release()
+
+    var succeeded = false
+    try:
+      command.action(n)
+      succeeded = true
+    finally:
+      n.commandLock.acquire()
+      n.completedCommandId = command.id
+      if not succeeded:
+        n.commandRunning = false
+      n.commandCond.broadcast()
+      n.commandLock.release()
+
+proc enqueueCommand[T: HasDefault](n: Notifier[T], action: proc(n: Notifier[T]) {.closure.}): CommandId =
+  n.commandLock.acquire()
+  inc n.nextCommandId
+  let id = n.nextCommandId
+  let command = NotifierCommand[T](id: id, action: action)
+  n.commands.add(command)
+
+  var shouldDrain = false
+  if not n.commandRunning:
+    n.commandRunning = true
+    shouldDrain = true
+  n.commandLock.release()
+
+  if shouldDrain:
+    drainCommands(n)
+  id
+
+proc sync*[T: HasDefault](n: Notifier[T], id: CommandId) =
+  ## Wait until the command identified by `id` has completed.
+  ## Commands are completed in queue order, so completion of `id` also means
+  ## every earlier command has completed.
+  n.commandLock.acquire()
+  while n.completedCommandId < id:
+    if not n.commandRunning:
+      n.commandRunning = true
+      n.commandLock.release()
+      drainCommands(n)
+      n.commandLock.acquire()
+    else:
+      n.commandCond.wait(n.commandLock)
+  n.commandLock.release()
 
 include "pipeline.nim"
 include "operations.nim"

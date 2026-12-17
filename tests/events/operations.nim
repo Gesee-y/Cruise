@@ -7,8 +7,10 @@ suite "Notifier core operations":
     let callback: Observer[tuple[x: int]] = proc(value: tuple[x: int]) {.closure.} =
       received = value.x
 
-    n.connect(callback)
-    n.emit((x: 42))
+    let connected = n.connect(callback)
+    let emitted = n.emit((x: 42))
+    n.sync(emitted)
+    check emitted > connected
     check received == 42
 
   test "disconnect removes the listener":
@@ -82,3 +84,23 @@ suite "Notifier core operations":
 
     n.emit((x: 7))
     check order == @[1, 2]
+
+  test "commands queued during dispatch run after the current event":
+    var n = newNotifier[tuple[x: int]]()
+    var firstCalls = 0
+    var lateCalls = 0
+    var lateConnection: CommandId = 0
+    let lateListener: Observer[tuple[x: int]] = proc(value: tuple[x: int]) {.closure.} =
+      inc lateCalls
+    let firstListener: Observer[tuple[x: int]] = proc(value: tuple[x: int]) {.closure.} =
+      inc firstCalls
+      if value.x == 1:
+        lateConnection = n.connect(lateListener)
+        n.emit((x: 2))
+
+    n.connect(firstListener)
+    n.emit((x: 1))
+    n.sync(lateConnection)
+
+    check firstCalls == 2
+    check lateCalls == 1
