@@ -191,8 +191,8 @@ proc disableValue*[T: HasDefault](n: var Notifier[T]) =
   ## ```
   n.state.mode = EmitState[T]()
 
-proc ignoreEqValue*[T: HasDefault](n: var Notifier[T], ignore_eqv=true)
-    {.requires: n.state.mode.kind == nValue and (not ignore_eqv or n.state.mode.hasEquals).} =
+proc ignoreEqValue*[T: HasDefault and Equatable](n: var Notifier[T], ignore_eqv=true)
+    {.requires: n.state.mode.kind == nValue.} =
   ## Sets whether the notifier should ignore or emit equal values.
   ## Only works when value mode is enabled.
   ## 
@@ -201,15 +201,6 @@ proc ignoreEqValue*[T: HasDefault](n: var Notifier[T], ignore_eqv=true)
   ## n.enableValue()
   ## n.ignoreEqValue(true)
   ## ```
-  n.state.mode.ignore_eqvalue = ignore_eqv
-
-proc ignoreEqValue*[T: HasDefault](n: var Notifier[T],
-    equals: proc(a, b: T): bool {.closure.}, ignore_eqv=true)
-    {.requires: n.state.mode.kind == nValue.} =
-  ## Configures value equality for payloads whose fields support `==`.
-  ## Passing the comparator keeps this usable for tuple payloads with any field types.
-  n.state.mode.equals = equals
-  n.state.mode.hasEquals = true
   n.state.mode.ignore_eqvalue = ignore_eqv
 
 proc doesIgnoreEqValue*[T: HasDefault](n: Notifier[T]):bool =

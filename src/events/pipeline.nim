@@ -9,13 +9,13 @@ proc delay(d: DelayMode) =
   if d.kind == dDelay:
     sleep(d.duration)
 
-proc validate[T: HasDefault](n: Notifier[T], count, maxlen: int): bool =
+proc validate[T: HasDefault and Equatable](n: Notifier[T], count, maxlen: int): bool =
   let mode = n.state.mode
   if mode.kind == nEmit or count == 0 or maxlen <= 1 or not mode.ignore_eqvalue:
     return true
 
-  if mode.hasEquals:
-    return not mode.equals(n.buffer[count - 1].data, n.buffer[count].data)
+  if mode.ignore_eqvalue:
+    return not (n.buffer[count - 1].data == n.buffer[count].data)
   return true
 
 proc setvalue[T: HasDefault](n: Notifier[T], data: T) =
@@ -70,7 +70,7 @@ proc filtering[T: HasDefault](n: var Notifier[T], mode: ExecMode) =
   of exOldest:
     nexec_oldest(n, mode.count)
 
-proc emit_sync[T: HasDefault](n: var Notifier[T], em: EmissionState) =
+proc emit_sync[T: HasDefault and Equatable](n: var Notifier[T], em: EmissionState) =
   var count = 0
   let maxlen = n.buffer.len
   var i = 0
@@ -86,11 +86,9 @@ proc emit_sync[T: HasDefault](n: var Notifier[T], em: EmissionState) =
       call_listener(listener, emission.data, n.state.delay)
     inc i
 
-proc emission[T: HasDefault](n: var Notifier[T], em: EmissionState, ts: TaskMode) =
+proc emission[T: HasDefault and Equatable](n: var Notifier[T], em: EmissionState, ts: TaskMode) =
   # Parallel modes currently share the same ordered dispatcher. Keeping their
   # state settings is useful to callers while the event payload stays a tuple.
-  discard ts
-  discard em
   emit_sync(n, em)
 
 proc insertSorted[T: HasDefault](listeners: var seq[Listener[T]], listener: Listener[T]) =
@@ -101,7 +99,7 @@ proc insertSorted[T: HasDefault](listeners: var seq[Listener[T]], listener: List
     dec index
   listeners[index] = listener
 
-proc execute_pipeline[T: HasDefault](n: var Notifier[T]) =
+proc execute_pipeline[T: HasDefault and Equatable](n: var Notifier[T]) =
   while n.state.pending.len > 0:
     n.buffer.setLen(0)
     let execMode = n.state.exec

@@ -3,6 +3,8 @@
 ## Cruise Events is an event system built for game development. Inspired by godot signal, it offers an ergonomic and highly flexible event pipeline.
 import std/[locks, os, sequtils, assertions]
 
+{.feature: "staticContracts".}
+
 type
   TaskVar = enum
     ## Determine how a group of callbacks should be called in a multithreaded context.
@@ -55,8 +57,6 @@ type
     kind: NotifVar
     value:T
     ignore_eqvalue:bool
-    equals: proc(a, b: T): bool {.closure.}
-    hasEquals:bool
 
   TaskMode = object
     ## TaskMode define how the emission should be done for the asynchronous state.
@@ -164,16 +164,11 @@ proc SyncState(priorities=false, consumes:bool=false): EmissionState =
 proc ParallelState(w:bool, mode:TaskMode=SingleTask(), consumes:bool=false): EmissionState =
   return EmissionState(mode: mode, kind: emParallel, wait: w, consumes: consumes)
 
-proc defaultDifferent[T](a, b: T): bool {.closure.} =
-  false
-
 proc ValState[T: HasDefault](ignore_eqvalue:bool): NotifierState[T] =
-  return NotifierState[T](kind: nValue, value: default(T), ignore_eqvalue: ignore_eqvalue,
-    equals: defaultDifferent[T], hasEquals: false)
+  return NotifierState[T](kind: nValue, value: default(T), ignore_eqvalue: ignore_eqvalue)
 
 proc EmitState[T: HasDefault](): NotifierState[T] =
-  return NotifierState[T](kind: nEmit, value: default(T), ignore_eqvalue: false,
-    equals: defaultDifferent[T], hasEquals: false)
+  return NotifierState[T](kind: nEmit, value: default(T), ignore_eqvalue: false)
 
 proc newStateData[T: HasDefault](): StateData[T] = 
   return StateData[T](emission: SyncState(), 

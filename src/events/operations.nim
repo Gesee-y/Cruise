@@ -147,7 +147,7 @@ proc wait*[T: HasDefault](n:Notifier[T]) =
   ## ```
   n.cond.wait(n.lck)
 
-proc emit*[T: HasDefault](n:var Notifier[T], args:T) =
+proc emit*[T: HasDefault and Equatable](n:var Notifier[T], args:T) =
   ## Emit data through the notifier to all connected callbacks.
   ## This triggers all connected callbacks with the provided data. The execution is thread-safe
   ## and uses a lock to ensure consistency.
@@ -182,22 +182,24 @@ proc emitDefer*[T: HasDefault](n:var Notifier[T], args:T) =
   addcallback(n, args)
   n.cond.signal()
 
-proc flush*[T: HasDefault](n:var Notifier[T]) =
+proc flush*[T: HasDefault and Equatable](n:var Notifier[T]) =
   ## Execute the pipeline if there are any remaining events. Useful if you have deferred some events.
   n.lck.acquire()
   execute_pipeline(n)
   n.lck.release()
 
-proc `[]`*[T: HasDefault](n:Notifier[T], i:int=0):T =
+proc `[]`*[T: HasDefault](n:Notifier[T], i:int=0):T
+    {.requires: n.state.mode.kind == nValue.} =
   ## For a notifier in the Value mode, allows you to get the latest emitted value
   let mode = n.state.mode
   return mode.value
 
-proc `[]=`*[T: HasDefault](n:var Notifier[T],i:int, args:T) =
+proc `[]=`*[T: HasDefault and Equatable](n:var Notifier[T],i:int, args:T)
+    {.requires: n.state.mode.kind == nValue.} =
   ## Let you set the value of a notifier in value mode, and emit that value.
   let mode = n.state.mode
   if mode.ignore_eqvalue:
-    if mode.hasEquals and mode.equals(mode.value, args):
+    if mode.value == args:
       return
 
   emit(n, args)

@@ -10,7 +10,7 @@ proc map*[T: HasDefault, R: HasDefault](src: Notifier[T], fn: proc(value: T): R 
   src.connect(callback)
   (mapped, callback)
 
-proc filter*[T: HasDefault](src: Notifier[T], fn: proc(value: T): bool {.closure.}): tuple[filtered: Notifier[T], callback: Observer[T]] =
+proc filter*[T: HasDefault and Equatable](src: Notifier[T], fn: proc(value: T): bool {.closure.}): tuple[filtered: Notifier[T], callback: Observer[T]] =
   var filtered = newNotifier[T]()
   filtered.enableValue()
   let callback: Observer[T] = proc(value: T) {.closure.} =

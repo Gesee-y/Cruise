@@ -1,6 +1,6 @@
 import ../support
 import std/[assertions]
-include "../../src/events/events.nim"
+import ../../src/events/events
 
 include "internals.nim"
 include "operations.nim"

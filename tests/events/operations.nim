@@ -1,3 +1,5 @@
+func `==`(a, b: tuple[x: int]): bool = a.x == b.x
+
 suite "Notifier core operations":
   test "connect and emit pass the tuple to listeners":
     var received = 0
@@ -35,7 +37,7 @@ suite "Notifier core operations":
     var count = 0
     var n = newNotifier[tuple[x: int]]()
     n.enableValue()
-    n.ignoreEqValue(proc(a, b: tuple[x: int]): bool {.closure.} = a.x == b.x)
+    n.ignoreEqValue(true)
     n.connect(proc(value: tuple[x: int]) {.closure.} = inc count)
 
     n[0] = (x: 5)
