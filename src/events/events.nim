@@ -91,41 +91,41 @@ type
   StateMismatch* = object of CatchableError
     ##Exception thrown when a function is called on Notifier with the wrong state.
 
+  Observer[T] = proc(val: T) {.closure.}
+
   Listener*[T] = ref object
     ## Concrete Listeners impl.
     ## Where `T` is the callback type
     ## `Consume` is the whether the callback should be remoed after its execution
     ## `priority` define if it will be executed before the other.
-    callback:T
+    callback: Observer[T]
     consume:bool
     priority:int
     stop:bool
 
-  EmissionCallback[T,L] = object
+  EmissionCallback[T] = object
     ## Concrete instance of an emission of a notifier. Useful for filtering.
     ## Listener instance for this emission is copied (necessary for it to be a snapshot of the current state of the notifier)
-    listeners:seq[Listener[L]]
+    listeners:seq[Listener[T]]
     data:T
 
-  StateData[T,L] = ref object
+  StateData[T] = ref object
     ## Keep all the necessary information about the state of a Notifier
     emission:EmissionState
     mode:NotifierState[T]
     exec:ExecMode
     delay:DelayMode
-    stream:Channel[EmissionCallback[T,L]]
+    stream:Channel[EmissionCallback[T]]
     check:bool
 
-  Notifier*[T,L] = ref object
+  Notifier*[T] = ref object
     ## Concrete Notifier object, used for the observer pattern.
     ## It uses a state machine to allow users to modify its behavior at runtime.
     cond:Cond
     lck:Lock
-    listeners*:seq[Listener[L]]
-    buffer:seq[EmissionCallback[T,L]]
-    state*:StateData[T,L]
-
-  Observer[T] = proc(val: T) {.closure.}
+    listeners*:seq[Listener[T]]
+    buffer:seq[EmissionCallback[T]]
+    state*:StateData[T]
 
   CRSubject*[T] = ref object
     ## Lightweight implementation of the Notifiers
@@ -139,7 +139,7 @@ proc newCRSubject*[T](value: T): CRSubject[T] =
   ## Create a new lightweight subject with value type `T` (the type the new notifier will accept, better enter a value)
   CRSubject[T](value: value, observers: @[])
 
-proc callback*[L](l:Listener[L]): L = 
+proc callback*[T](l:Listener[T]): Observer[T] = 
   ## Return the callback of a lister
   l.callback
 
@@ -192,15 +192,15 @@ proc ValState[T](ignore_eqvalue:bool): NotifierState[T] =
 proc EmitState[T](): NotifierState[T] =
   return NotifierState[T](kind: nEmit)
 
-proc newStateData[T,L](): StateData[T,L] = 
-  var chan = Channel[EmissionCallback[T,L]]()
+proc newStateData[T](): StateData[T] = 
+  var chan = Channel[EmissionCallback[T]]()
   chan.open(CHANNEL_SIZE)
   
-  return StateData[T,L](emission: SyncState(), 
+  return StateData[T](emission: SyncState(), 
     mode: EmitState[T](), 
     exec: ExecAll(), delay: NoDelay(), stream: chan, check:false)
 
-proc newNotifier*[T,L](): Notifier[T,L] =
+proc newNotifier*[T](): Notifier[T] =
   ## Build a new notifier
   ## `T` is a tuple of the data the notifier accept.
   ## `L` is the type of the proc that are used as callbacks 
@@ -210,153 +210,7 @@ proc newNotifier*[T,L](): Notifier[T,L] =
   lck.initLock()
   cond.initCond()
   
-  return Notifier[T,L](cond:cond, lck:lck, listeners:newSeq[Listener[L]](), buffer:newSeq[EmissionCallback[T,L]](), state:newStateData[T,L]())
-
-################################################################ HELPERS ################################################################
-
-macro notifier*(args:untyped) =
-  ## Create a typed notifier with named parameters.
-  ##   
-  ## This macro generates a notifier with a specific signature based on the provided parameters.
-  ## It automatically infers the tuple type for data and the procedure type for callbacks.
-  ##   
-  ## Parameters:
-  ##   - `args`: Untyped arguments where first element is the notifier name, followed by name:type pairs
-  ##  
-  ## Returns:
-  ##   A notifier declaration initialized with the appropriate types
-  ##  
-  ## Example:
-  ## ```nim
-  ## # Create a notifier for mouse events with x, y coordinates
-  ## notifier mouseClick(x: int, y: int)
-  ## # Creates: var mouseClick = newNotifier[(x: int, y: int), proc(x: int, y: int)]()
-  ##    
-  ## # Create a notifier for simple string messages
-  ## notifier messageReceived(msg: string)
-  ## # Creates: var messageReceived = newNotifier[(msg: string), proc(msg: string)]()
-  ##    
-  ## # Use the notifier
-  ## mouseClick.open()
-  ## proc onMouseClick(x: int, y: int) =
-  ##  echo "Clicked at: ", x, ", ", y
-  ##    
-  ## mouseClick.connect(onMouseClick)
-  ## mouseClick.emit((10, 20))  # Prints "Clicked at: 10, 20"
-  ## ```
-
-  let nname = args[0]
-  nname.expectKind(nnkIdent)
-
-  # Build the type signature from the provided arguments
-  var names = newNimNode(nnkBracket)
-  var types = newNimNode(nnkPar)
-  var namedtypes = newNimNode(nnkTupleTy)
-  var procty = newNimNode(nnkProcTy)
-  
-  var params = newNimNode(nnkFormalParams)
-  params.add(newNimNode(nnkEmpty))
-  procty.add(params)
-  procty.add(newNimNode(nnkEmpty))
-
-  if args.len > 1:
-    # Process each parameter and build the tuple and proc types
-    for i in 1..<args.len:
-      let col = args[i]
-      let ident = newNimNode(nnkIdentDefs)
-      let id = col[0]
-      let t = col[1]
-      names.add(id)
-      types.add(t)
-      ident.add(id)
-      ident.add(t)
-      ident.add(newNimNode(nnkEmpty))
-      params.add(ident)
-      namedtypes.add(ident)
-  
-  return quote do:
-    var `nname` = newNotifier[`namedtypes`, `procty`]()
-
-# Call a function with tuple elements as separate arguments.  
-# This macro unpacks a tuple and passes each element as an individual argument to the function.
-# Allows calling fn(tup[0], tup[1], ..., tup[n]) with cleaner syntax.
-macro destructuredCall(fn:untyped, tup: tuple) =
-  let n = len(getType(tup))-1
-  var callex = newNimNode(nnkCall)
-  callex.add(fn)
-  
-  # Unpack each tuple element as a separate argument
-  for i in 0..<n:
-    callex.add((quote do: `tup`[`i`]))
-
-  return quote do:
-   `callex`
-
-# Call a function with tuple elements and capture the return value.
-# Similar to destructuredCall but stores the result in a variable.
-macro destructuredCallRet(name:untyped, fn:untyped, tup:typed) =
-  let n = len(getType(tup))-1
-  var callex = newNimNode(nnkCall)
-  callex.add(fn)
-  
-  for i in 0..<n:
-    callex.add((quote do: `tup`[`i`]))
-
-  return quote do:
-   let `name` = `callex`
-
-# Generate an anonymous function with parameters inferred from a typed object.
-# Creates a lambda that accepts individual parameters and bundles them into a tuple
-# for processing in the function body.
-macro anoFunc(name:untyped, obj:typed, body:untyped) =
-  var data = obj.getType()[1]
-
-  var f = newNimNode(nnkLambda)
-  f.add(newNimNode(nnkEmpty))
-  f.add(newNimNode(nnkEmpty))
-  f.add(newNimNode(nnkEmpty))
-
-  var params = newNimNode(nnkFormalParams)
-  params.add(newNimNode(nnkEmpty))
-
-  # Bundle all parameters into a tuple for easier handling
-  var vs = newNimNode(nnkLetSection)
-  var arg_bundle = newNimNode(nnkIdentDefs)
-  vs.add(arg_bundle)
-  arg_bundle.add(ident("allarg"))
-  arg_bundle.add(newNimNode(nnkEmpty))
-
-  var tup = newNimNode(nnkTupleConstr)
-  # Use alphabetic names for parameters (up to 25 parameters supported)
-  let ids = @["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "w", "y","z"]
-
-  for i in 1..<data.len:
-    var ident = newNimNode(nnkIdentDefs)
-    let id = ident(ids[i-1])
-    ident.add(id)
-    tup.add(id)
-    ident.add(data[i])
-    ident.add(newNimNode(nnkEmpty))
-
-    params.add(ident)
-
-  arg_bundle.add(tup)
-
-  f.add(params)
-  f.add(newNimNode(nnkEmpty))
-  f.add(newNimNode(nnkEmpty))
-  
-  var stmt = newNimNode(nnkStmtList)
-  stmt.add(vs)
-
-  for i in 0..<body[1].len:
-    stmt.add(body[1][i])
-
-  f.add(stmt)
-
-  return quote do:
-    var `name` = `f`
-
+  return Notifier[T](cond:cond, lck:lck, listeners:newSeq[Listener[L]](), buffer:newSeq[EmissionCallback[T]](), state:newStateData[T]())
 
 include "pipeline.nim"
 include "operations.nim"
