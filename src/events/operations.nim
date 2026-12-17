@@ -2,7 +2,7 @@
 # ################################################################ HANDLING OPERATIONS ########################################################## #
 # ############################################################################################################################################### #
 
-proc connect*[T,L](n:Notifier[T,L], callback:L, consume:bool=false, priority:int=0) =
+proc connect*[T](n:Notifier[T], callback: Observer[T], consume:bool=false, priority:int=0) =
   ## Connect a callback to the notifier.
   ## When the notifier emits data, all connected callbacks will be invoked with that data.
   ##
@@ -22,7 +22,7 @@ proc connect*[T,L](n:Notifier[T,L], callback:L, consume:bool=false, priority:int
   ## notif.connect(myCallback)
   ## notif.emit(42)  # Will call myCallback(42)
   ## ```
-  let l = Listener[L](callback:callback, consume:consume, priority:priority, stop:false)
+  let l = Listener[T](callback:callback, consume:consume, priority:priority, stop:false)
 
   # This is to avoid modifying the listeners if we are currently executing the notifier
   withLock(n.lck):
@@ -35,7 +35,7 @@ proc connect*[T,L](n:Notifier[T,L], callback:L, consume:bool=false, priority:int
 
     n.listeners.add(l)
 
-proc disconnect*[T,L](n:Notifier[T,L], callback:L) =
+proc disconnect*[T](n:Notifier[T], callback: Observer[T]) =
   ## Disconnect a callback from the notifier.
   ## After disconnection, the callback will no longer be invoked when the notifier emits data.
   ##
@@ -70,7 +70,7 @@ proc disconnect*[T,L](n:Notifier[T,L], callback:L) =
 
         return
 
-proc open*[T,L](n:Notifier[T,L]) =
+proc open*[T](n:Notifier[T]) =
   ## Initialize and open the notifier for operation.
   ## This initializes internal locks, conditions, and streams necessary for the notifier to function.
   ## Must be called before using the notifier.
@@ -89,7 +89,7 @@ proc open*[T,L](n:Notifier[T,L]) =
   n.cond.initCond()
   n.state.stream.open()
 
-proc close*[T,L](n:Notifier[T,L]) =
+proc close*[T](n:Notifier[T]) =
   ## Close the notifier and release its resources.
   ## This deinitializes locks, conditions, and streams. Should be called when done using the notifier.
   ##
@@ -110,7 +110,7 @@ proc close*[T,L](n:Notifier[T,L]) =
   n.cond.deinitCond()
   n.state.stream.close()
 
-proc reset*[T,L](n:Notifier[T,L]) =
+proc reset*[T](n:Notifier[T]) =
   ## Reset the notifier to its initial state.
   ## This reopens the notifier and clears all connected listeners.
   ##
@@ -127,7 +127,7 @@ proc reset*[T,L](n:Notifier[T,L]) =
   n.open()
   n.listeners.setLen(0)
 
-proc wait*[T,L](n:Notifier[T,L]) =
+proc wait*[T](n:Notifier[T]) =
   ## Wait for the notifier to signal a condition.
   ## Blocks the current thread until the notifier's condition variable is signaled.
   ##
@@ -147,7 +147,7 @@ proc wait*[T,L](n:Notifier[T,L]) =
   ## ```
   n.cond.wait(n.lck)
 
-proc emit*[T,L](n:var Notifier[T,L], args:T) =
+proc emit*[T](n:var Notifier[T], args:T) =
   ## Emit data through the notifier to all connected callbacks.
   ## This triggers all connected callbacks with the provided data. The execution is thread-safe
   ## and uses a lock to ensure consistency.
@@ -175,30 +175,30 @@ proc emit*[T,L](n:var Notifier[T,L], args:T) =
       execute_pipeline(n)
       n.lck.release()
 
-proc emitDefer*[T,L](n:var Notifier[T,L], args:T) =
+proc emitDefer*[T](n:var Notifier[T], args:T) =
   ## Deferred version of emit.
   ## This will just register the emission as to be executed but won't do it right away.
   ## Only the next call to emit will execute the emission
   addcallback(n, args)
   n.cond.signal()
 
-proc flush*[T,L](n:var Notifier[T,L]) =
+proc flush*[T](n:var Notifier[T]) =
   ## Execute the pipeline if there are any remaining events. Useful if you have deferred some events.
   n.lck.acquire()
   execute_pipeline(n)
   n.lck.release()
 
-proc `[]`*[T,L](n:Notifier[T,L], i:int=0):T =
+proc `[]`*[T](n:Notifier[T], i:int=0):T =
   ## For a notifier in the Value mode, allows you to get the latest emitted value
   let mode = n.state.mode
-  doAssert mode.kind == nValue
+  doAssert mode.kind == nValue, "Notifier should be in value mode"
 
   return mode.value
 
-proc `[]=`*[T,L](n:var Notifier[T,L],i:int, args:T) =
+proc `[]=`*[T](n:var Notifier[T],i:int, args:T) =
   ## Let you set the value of a notifier in value mode, and emit that value.
   let mode = n.state.mode
-  doAssert mode.kind == nValue
+  doAssert mode.kind == nValue, "Notifier should be in value mode"
 
   if mode.ignore_eqvalue and mode.value == args:
     return
