@@ -1,29 +1,12 @@
 import ../../src/events/events 
-import times, os, strutils, math
+import ../../src/profile/benchmarks
 
 const SAMPLE = 1000000
 
-template benchmark(benchmarkName: string, sample:int, code: untyped) =
-  block:
-    var elapsed = 0.0
-    var allocated = 0.0
-    code
-
-    for i in 1..sample:
-      let m0 = getOccupiedMem()
-      let t0 = cpuTime()
-      code
-      elapsed += cpuTime() - t0
-      allocated += (getOccupiedMem() - m0).float
-    
-    elapsed /= sample.float
-    allocated /= sample.float
-    echo "CPU Time [", benchmarkName, "] ", elapsed*pow(10.0,9.0).float, "ns with ", allocated/1024, "Kb"
-
 var added = 0
-proc cb(x:int, t:int) = discard
+proc cb(arg: tuple[a:int, b:int]) = discard
 
-notifier notif(a:int, b:int)
+var notif = newNotifier[tuple[a:int, b:int]]()
 
 notif.connect(cb)
 notif.connect(cb)
@@ -32,28 +15,32 @@ notif.connect(cb)
 notif.connect(cb)
 
 proc run_bench_emission(n:int) =
-  notifier notif2(a:int, b:int)
+  var notif2 = newNotifier[tuple[a:int, b:int]]()
   
-  benchmark "emission without listeners",n:
+  var b = benchmark("emission without listeners",n):
     notif2.emit((1,2))
+  showSummary(b)
 
   for i in 1..1:
     notif2.connect(cb)
 
-  benchmark "emission with 1 listeners",n:
+  b = benchmark("emission with 1 listeners",n):
     notif2.emit((1,2))
+  showSummary(b)
 
   for i in 1..9:
     notif2.connect(cb)
 
-  benchmark "emission with 10 listeners",n:
+  b = benchmark("emission with 10 listeners",n):
     notif2.emit((1,2))
+  showSummary(b)
 
   for i in 1..90:
     notif2.connect(cb)
 
-  benchmark "emission with 100 listeners",n:
+  b = benchmark("emission with 100 listeners",n):
     notif2.emit((1,2))
+  showSummary(b)
 
 #benchmark "emission deferred", SAMPLE:
 #  notif.emitDefer((1,2))
@@ -63,33 +50,39 @@ proc run_bench_emission(n:int) =
 
 run_bench_emission(SAMPLE)
 
-notifier notif2(a:int, b:int)
-benchmark "map", SAMPLE:
-  discard map(notif2, proc(a,b: int): int = a + b, int)
+var notif2 = newNotifier[tuple[a:int, b:int]]()
+var b = benchmark("map", SAMPLE):
+  discard map(notif2, proc(arg: tuple[a,b: int]): int = arg.a + arg.b)
+showSummary(b)
 
-notifier notif3(a:int, b:int)
-benchmark "filter", SAMPLE:
-  discard filter(notif3, proc(a,b: int): bool = a > b)
+var notif3 = newNotifier[tuple[a:int, b:int]]()
+b = benchmark("filter", SAMPLE):
+  discard filter(notif3, proc(arg: tuple[a,b: int]): bool = arg.a > arg.b)
+showSummary(b)
 
-notifier notif4(a:int, b:int)
-notifier notif5(a:int, b:int)
-enable_value(notif4)
-enable_value(notif5)
-benchmark "merge", SAMPLE:
+var notif4 = newNotifier[tuple[a:int, b:int]]()
+var notif5 = newNotifier[tuple[a:int, b:int]]()
+enableValue(notif4)
+enableValue(notif5)
+
+b = benchmark("merge", SAMPLE):
   discard merge(notif4,notif5)
+showSummary(b)
 
-notifier notif6(a:int, b:int)
-notifier notif7(a:int, b:int)
-enable_value(notif6)
-enable_value(notif7)
-benchmark "zip", SAMPLE:
-  discard zip(notif6,notif7, proc(a,b: tuple[a:int, b:int]): int = a.a + b.b, int)
+var notif6 = newNotifier[tuple[a:int, b:int]]()
+var notif7 = newNotifier[tuple[a:int, b:int]]()
+enableValue(notif6)
+enableValue(notif7)
+b = benchmark("zip", SAMPLE):
+  discard zip(notif6,notif7, proc(arg: tuple[a, b: tuple[a:int, b:int]]): int = arg.a.a + arg.b.b)
+showSummary(b)
 
-benchmark "Emit mode", SAMPLE:
+b = benchmark("Emit mode", SAMPLE):
   # mode par défaut
   notif.emit((1, 2))
+showSummary(b)
 
-benchmark "Value mode", SAMPLE:
-  enable_value(notif)
+b = benchmark("Value mode", SAMPLE):
+  enableValue(notif)
   notif[0] = (1, 2)
-
+showSummary(b)
