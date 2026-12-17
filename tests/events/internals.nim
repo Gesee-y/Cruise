@@ -1,32 +1,10 @@
-############################################################ TESTING THE EVENT SYSTEM INTERNALS ###################################################
+test "notifier accepts tuple payloads and tuple callbacks":
+  var notifier = newNotifier[tuple[x: int, y: int]]()
+  var received = (x: 0, y: 0)
+  let listener: Observer[tuple[x: int, y: int]] = proc(value: tuple[x: int, y: int]) {.closure.} =
+    received = value
 
-# import unittest
+  notifier.connect(listener)
+  notifier.emit((x: 3, y: 5))
 
-import unittest
-#import ../../src/events/events 
-import times
-import os
-
-var added = 0
-
-proc adds(a:int, b:int, c=(a,b)) =
-  added = a + b
-
-# ===========================
-# TEST 1 : Macro notifier
-# ===========================
-test "macro notifier generate a Notifier":
-  notifier myEvent(a:int, b:int)
-
-  check myEvent != nil
-  check myEvent.listeners.len == 0
-  check myEvent.state != nil
-
-# ===========================
-# TEST 2 : destructuredCall
-# ===========================
-
-test "destructuredCall of a funtion":
-  let t = (3, 5)
-  destructuredCall(adds, t)
-  check added == 8
+  check received == (x: 3, y: 5)

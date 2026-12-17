@@ -1,96 +1,69 @@
-
-
-
-suite "Reactive Operators Test Suite":
-
-  # -----------------------------
-  # MAP
-  # -----------------------------
-  test "map: transforms emitted values":
-    notifier src(x:int, y:int)
-    var (mapper, _) = map(src, proc(x:int,y:int):int = x + y, int) 
+suite "Reactive operators":
+  test "map transforms a tuple payload":
+    var src = newNotifier[tuple[x: int, y: int]]()
+    var (mapped, _) = map(src,
+      proc(value: tuple[x: int, y: int]): int {.closure.} = value.x + value.y)
 
     var result = 0
-    mapper.connect(proc(r:int) = result = r)
-
-    src.emit((2,3))
+    mapped.connect(proc(value: tuple[ret: int]) {.closure.} = result = value.ret)
+    src.emit((x: 2, y: 3))
     check result == 5
-
-    src.emit((10,1))
+    src.emit((x: 10, y: 1))
     check result == 11
 
-
-  # -----------------------------
-  # FILTER
-  # -----------------------------
-  test "filter: only passes values that match condition":
-    notifier src(x:int, y:int)
-    var (filt, _) = filter(src, proc(x:int,y:int):bool = x > y)
+  test "filter only forwards matching tuples":
+    var src = newNotifier[tuple[x: int, y: int]]()
+    var (filtered, _) = filter(src,
+      proc(value: tuple[x: int, y: int]): bool {.closure.} = value.x > value.y)
 
     var count = 0
-    filt.connect(proc(v:int,t:int) = count.inc)
-
-    src.emit((5,3))   # pass
-    src.emit((1,9))   # blocked
-    src.emit((8,2))   # pass
-
+    filtered.connect(proc(value: tuple[x: int, y: int]) {.closure.} = inc count)
+    src.emit((x: 5, y: 3))
+    src.emit((x: 1, y: 9))
+    src.emit((x: 8, y: 2))
     check count == 2
 
-
-  # -----------------------------
-  # FOLD
-  # -----------------------------
-  test "fold: accumulates values over time":
-    notifier src(x:int, y:int)
-    var (fol, _) = fold(src, 0, proc(acc:tuple[acc:int], x:(int,int)):int = acc[0] + x[0])
+  test "fold accumulates tuple values":
+    var src = newNotifier[tuple[x: int, y: int]]()
+    var (folded, _) = fold(src, 0,
+      proc(args: tuple[acc: int, value: tuple[x: int, y: int]]): int {.closure.} =
+        args.acc + args.value.x)
 
     var finalAcc = 0
-    fol.connect(proc(v:int) = finalAcc = v)
-
-    src.emit((1,2))   # 1
-    src.emit((2,3))   # 3
-    src.emit((5,4))   # 8
-
+    folded.connect(proc(value: tuple[acc: int]) {.closure.} = finalAcc = value.acc)
+    src.emit((x: 1, y: 2))
+    src.emit((x: 2, y: 3))
+    src.emit((x: 5, y: 4))
     check finalAcc == 8
 
+  test "merge forwards the latest tuple values":
+    var a = newNotifier[tuple[x: int]]()
+    var b = newNotifier[tuple[x: int]]()
+    a.enableValue()
+    b.enableValue()
+    var (merged, _, _) = merge(a, b)
 
-  # -----------------------------
-  # MERGE
-  # -----------------------------
-  test "merge: forwards events from both sources":
-    notifier a(x:int)
-    notifier b(x:int)
-    enable_value(a)
-    enable_value(b)
-    var (mer, _, _) = merge(a, b)
+    var results: seq[int] = @[]
+    merged.connect(proc(value: tuple[a: tuple[x: int], b: tuple[x: int]]) {.closure.} =
+      results.add(value.a.x + value.b.x))
+    a.emit((x: 10))
+    b.emit((x: 5))
+    a.emit((x: 2))
+    check results == @[10, 15, 7]
 
-    var seqRes: seq[int] = @[]
-    mer.connect(proc(a:tuple[x:int], b:tuple[x:int]) = seqRes.add(a[0]+b[0]))
+  test "zip applies its function to the latest tuple values":
+    var a = newNotifier[tuple[x: int]]()
+    var b = newNotifier[tuple[y: int]]()
+    a.enableValue()
+    b.enableValue()
+    var (zipped, _, _) = zip(a, b,
+      proc(args: tuple[a: tuple[x: int], b: tuple[y: int]]): int {.closure.} =
+        args.a.x * args.b.y)
 
-    a.emit((x:10))
-    b.emit((x:5))
-    a.emit((x:2))
-
-    check seqRes == @[10, 15, 7]
-
-
-  # -----------------------------
-  # ZIP
-  # -----------------------------
-  test "zip: emits combined values":
-    notifier a(x:int)
-    notifier b(x:int)
-    enable_value(a)
-    enable_value(b)
-    var (mer, _, _) = zip(a, b, proc(x:tuple[x:int],y:tuple[x:int]):int = x[0] * y[0], int)
-
-    var res: seq[int] = @[]
-    mer.connect(proc(v:int) = res.add(v))
-
-    a.emit((x:2))       # emits 0*2=0
-    b.emit((x:4))       # emits 2*4=8
-
-    a.emit((x:3))       # emits 3*4 = 12
-    b.emit((x:10))      # emits 3*10 = 30
-
-    check res == @[0, 8, 12, 30]
+    var results: seq[int] = @[]
+    zipped.connect(proc(value: tuple[ret: int]) {.closure.} = results.add(value.ret))
+    a.emit((x: 2))
+    b.emit((y: 4))
+    a.emit((x: 3))
+    b.emit((y: 10))
+    check results == @[0, 8, 12, 30]

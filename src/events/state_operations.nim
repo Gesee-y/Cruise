@@ -2,7 +2,7 @@
 # ######################################################### STATE OPERATIONS #################################################################### #
 # ############################################################################################################################################### #
 
-proc delay*[T](n: var Notifier[T], dur:int, first:bool=false) =
+proc delay*[T: HasDefault](n: var Notifier[T], dur:int, first:bool=false) =
   ## Adds a delay to the notifier between each listener call.
   ## 
   ## Parameters:
@@ -18,14 +18,14 @@ proc delay*[T](n: var Notifier[T], dur:int, first:bool=false) =
   let d = Delay(first, dur)
   n.state.delay = d
 
-proc setPriority*[T](n: var Notifier[T], v:bool=false) =
+proc setPriority*[T: HasDefault](n: var Notifier[T], v:bool=false) =
   if n.state.emission.kind == emSync:
     n.state.emission.priorities = v
 
-proc setConsume*[T](n: var Notifier[T], v:bool=false) =
+proc setConsume*[T: HasDefault](n: var Notifier[T], v:bool=false) =
   n.state.emission.consumes = v
 
-proc hasDelay*[T](n:Notifier[T]):bool = 
+proc hasDelay*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns true if the notifier has a delay between listener calls.
   ## 
   ## Example:
@@ -36,7 +36,7 @@ proc hasDelay*[T](n:Notifier[T]):bool =
   ## ```
   return n.state.delay.kind == dDelay
 
-proc hasDelayFirst*[T](n:Notifier[T]):bool = 
+proc hasDelayFirst*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns true if the notifier has a delay AND also delays before the first listener call.
   ## 
   ## Example:
@@ -47,7 +47,8 @@ proc hasDelayFirst*[T](n:Notifier[T]):bool =
   ## ```
   return n.state.delay.kind == dDelay and n.state.delay.first
 
-proc delayFirst*[T](n: var Notifier[T], first:bool=false) =
+proc delayFirst*[T: HasDefault](n: var Notifier[T], first:bool=false)
+    {.requires: n.state.delay.kind == dDelay.} =
   ## Sets whether the notifier should apply a delay before the first listener call.
   ## The notifier must already have a delay set.
   ## 
@@ -58,11 +59,10 @@ proc delayFirst*[T](n: var Notifier[T], first:bool=false) =
   ## n.delayFirst(true)
   ## ```
   var d = n.state.delay
-  doAssert d.kind == dDelay
-
   d.first = first
+  n.state.delay = d
 
-proc noDelay*[T](n: var Notifier[T]) =
+proc noDelay*[T: HasDefault](n: var Notifier[T]) =
   ## Removes any delay set between listener calls.
   ## 
   ## Example:
@@ -72,7 +72,7 @@ proc noDelay*[T](n: var Notifier[T]) =
   ## ```
   n.state.delay = NoDelay()
 
-proc syncNotif*[T](n: var Notifier[T], consumes:bool=false, priorities:bool=false) =
+proc syncNotif*[T: HasDefault](n: var Notifier[T], consumes:bool=false, priorities:bool=false) =
   ## Sets the notifier to a synchronous dispatch mode.
   ## In this mode:
   ## - Listeners run sequentially.
@@ -88,13 +88,13 @@ proc syncNotif*[T](n: var Notifier[T], consumes:bool=false, priorities:bool=fals
   ## n.syncNotif(consumes=true)
   ## assert n.isSyncNotif()
   ## ```
-  n.state.emission = SyncState(consumes:consumes, priorities:priorities)
+  n.state.emission = SyncState(priorities, consumes)
 
-proc isSyncNotif*[T](n:Notifier[T]):bool = 
+proc isSyncNotif*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns true if the notifier dispatches events synchronously.
   return n.state.emission.kind == emSync
 
-proc parallelNotif*[T](n: var Notifier[T], wait:bool=false) =
+proc parallelNotif*[T: HasDefault](n: var Notifier[T], wait:bool=false) =
   ## Sets the notifier to parallel dispatch mode.
   ## In this mode:
   ## - Each listener is executed in parallel.
@@ -106,13 +106,14 @@ proc parallelNotif*[T](n: var Notifier[T], wait:bool=false) =
   ## n.parallelNotif(wait=true)
   ## assert n.isParallelNotif()
   ## ```
-  n.state.emission = ParallelState(wait:wait, mode:SingleTask())
+  n.state.emission = ParallelState(wait, SingleTask())
 
-proc isParallelNotif*[T](n:Notifier[T]):bool = 
+proc isParallelNotif*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier dispatches listeners in parallel.
   return n.state.emission.kind == emParallel
 
-proc singleTask*[T](n: var Notifier[T]) =
+proc singleTask*[T: HasDefault](n: var Notifier[T])
+    {.requires: n.state.emission.kind == emParallel.} =
   ## Sets the notifier to single-task mode.
   ## The notifier must already be in **parallel mode**.
   ## 
@@ -126,16 +127,16 @@ proc singleTask*[T](n: var Notifier[T]) =
   ## n.singleTask()
   ## assert n.isSingleTask()
   ## ```
-  doAssert n.state.emissionkind == emParallel
-  n.state.emissionmode = SingleTask()
+  n.state.emission.mode = SingleTask()
 
-proc isSingleTask*[T](n:Notifier[T]):bool = 
+proc isSingleTask*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier runs listeners as a single task.
   ## Note: synchronous mode is always considered "single task".
   if n.state.emission.kind == emSync: return true
   n.state.emission.mode.kind == tsSingle
 
-proc multipleTask*[T](n: var Notifier[T]) =
+proc multipleTask*[T: HasDefault](n: var Notifier[T])
+    {.requires: n.state.emission.kind == emParallel.} =
   ## Sets the notifier to multi-task mode.
   ## The notifier must already be in **parallel mode**.
   ## 
@@ -149,15 +150,14 @@ proc multipleTask*[T](n: var Notifier[T]) =
   ## n.multipleTask()
   ## assert n.isMultiTask()
   ## ```
-  doAssert n.state.emission.kind == emParallel
   n.state.emission.mode = MultipleTask()
 
-proc isMultiTask*[T](n:Notifier[T]):bool = 
+proc isMultiTask*[T: HasDefault](n:Notifier[T]):bool = 
   ## Returns `true` if the notifier dispatches each listener in its own parallel task.
   if n.state.emission.kind == emSync: return false
   n.state.emission.mode.kind == tsMulti
 
-proc enableValue*[T](n: var Notifier[T], ignore_eqv=false) =
+proc enableValue*[T: HasDefault](n: var Notifier[T], ignore_eqv=false) =
   ## Enables value storage for the notifier.
   ## This means:
   ## - The latest emitted value is kept.
@@ -174,11 +174,11 @@ proc enableValue*[T](n: var Notifier[T], ignore_eqv=false) =
   ## ```
   n.state.mode = ValState[T](ignore_eqv)
 
-proc hasValue*[T](n: Notifier[T]):bool =
+proc hasValue*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns `true` if the notifier can store the latest value.
   n.state.mode.kind == nValue
 
-proc disableValue*[T](n: var Notifier[T]) =
+proc disableValue*[T: HasDefault](n: var Notifier[T]) =
   ## Disables value storage for the notifier.
   ## After this:
   ## - The notifier no longer stores the latest value.
@@ -191,7 +191,8 @@ proc disableValue*[T](n: var Notifier[T]) =
   ## ```
   n.state.mode = EmitState[T]()
 
-proc ignoreEqValue*[T](n: var Notifier[T], ignore_eqv=true) =
+proc ignoreEqValue*[T: HasDefault](n: var Notifier[T], ignore_eqv=true)
+    {.requires: n.state.mode.kind == nValue and (not ignore_eqv or n.state.mode.hasEquals).} =
   ## Sets whether the notifier should ignore or emit equal values.
   ## Only works when value mode is enabled.
   ## 
@@ -200,15 +201,23 @@ proc ignoreEqValue*[T](n: var Notifier[T], ignore_eqv=true) =
   ## n.enableValue()
   ## n.ignoreEqValue(true)
   ## ```
-  doAssert n.state.mode.kind == nValue
   n.state.mode.ignore_eqvalue = ignore_eqv
 
-proc doesIgnoreEqValue*[T](n: Notifier[T]):bool =
+proc ignoreEqValue*[T: HasDefault](n: var Notifier[T],
+    equals: proc(a, b: T): bool {.closure.}, ignore_eqv=true)
+    {.requires: n.state.mode.kind == nValue.} =
+  ## Configures value equality for payloads whose fields support `==`.
+  ## Passing the comparator keeps this usable for tuple payloads with any field types.
+  n.state.mode.equals = equals
+  n.state.mode.hasEquals = true
+  n.state.mode.ignore_eqvalue = ignore_eqv
+
+proc doesIgnoreEqValue*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns whether the notifier ignores identical values.
   if n.state.mode.kind != nValue: return false
   return n.state.mode.ignore_eqvalue
 
-proc execAll*[T](n: var Notifier[T]) =
+proc execAll*[T: HasDefault](n: var Notifier[T]) =
   ## Sets the notifier to execute all listeners for each emission.
   ## 
   ## Example:
@@ -218,11 +227,11 @@ proc execAll*[T](n: var Notifier[T]) =
   ## ```
   n.state.exec = ExecAll()
 
-proc isExecAll*[T](n: Notifier[T]):bool =
+proc isExecAll*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns `true` if the notifier executes all changes.
   n.state.exec.kind == exAll
 
-proc execLatest*[T](n: var Notifier[T], count:int=1) =
+proc execLatest*[T: HasDefault](n: var Notifier[T], count:int=1) =
   ## Configures the notifier so that only the latest count changes are executed.
   ## 
   ## Example:
@@ -230,13 +239,13 @@ proc execLatest*[T](n: var Notifier[T], count:int=1) =
   ## n.execLatest(3)
   ## assert n.isExecLatest()
   ## ```
-  n.state.exec = ExecLatest(count:count)
+  n.state.exec = ExecLatest(count)
 
-proc isExecLatest*[T](n: Notifier[T]):bool =
+proc isExecLatest*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns true if the notifier executes only the latest changes.
   n.state.exec.kind == exLatest
 
-proc execOldest*[T](n: var Notifier[T], count:int=1) =
+proc execOldest*[T: HasDefault](n: var Notifier[T], count:int=1) =
   ## Configures the notifier so that only the oldest count changes are executed.
   ## 
   ## Example:
@@ -245,13 +254,13 @@ proc execOldest*[T](n: var Notifier[T], count:int=1) =
   ## n.execOldest(2)
   ## assert n.isExecOldest()
   ## ```
-  n.state.exec = ExecOldest(count:count)
+  n.state.exec = ExecOldest(count)
 
-proc isExecOldest*[T](n: Notifier[T]):bool =
+proc isExecOldest*[T: HasDefault](n: Notifier[T]):bool =
   ## Returns true if the notifier executes only the oldest changes.
   n.state.exec.kind == exOldest
 
-proc getExecCount*[T](n: Notifier[T]):int =
+proc getExecCount*[T: HasDefault](n: Notifier[T]):int =
   ## Returns the execution count associated with the current execution mode.
   ## Meaning:
   ## - `-1` if ExecAll is active.

@@ -47,8 +47,10 @@ proc foo(args: tuple[param:int, another_param:float]) =
   echo args.another_param
 
 my_notifier.connect(foo)
-my_notifier.emit((1, 2.0))
+my_notifier.emit((param: 1, another_param: 2.0))
 ```
+
+Callbacks receive one tuple value, including when the tuple has a single field. The reactive operators follow the same rule: `map`, `filter`, `fold`, and `zip` callbacks each take a tuple argument.
 
 ## How It Works
 
@@ -69,9 +71,18 @@ A **state** is any combination of pipeline components. For example, `Value + Exe
 `Notifier`s also provide reactive functions familiar to users of Rx-style libraries, including:
 
 * Delays: `notif.delay(duration, first)`. duration is in millinsecond and first is wheter there should be a delay before the first listener call
-* Map: `notif.map(fn, Return_type)`. Map the fonction fn to each change of `notif`.
-* Fold: `notif.fold(fn, Return_type)`. Accumulate value via the function `fn`.
-* Filtering: `notif.filter(fn)`. Filter only some change following the function `fn`
+* Map: `map(notif, fn)` transforms each tuple payload.
+* Fold: `fold(notif, initial, fn)` accumulates values through a callback receiving `(acc, value)` as a tuple.
+* Filtering: `filter(notif, fn)` forwards payload tuples accepted by `fn`.
+* Merge and zip combine value-mode notifiers; their callbacks receive one tuple containing the latest value from each input.
+
+When value mode should suppress equal assignments, provide an equality callback with `ignoreEqValue`. This works for tuple payloads without restricting their field types:
+
+```nim
+notifier.enableValue()
+notifier.ignoreEqValue(
+  proc(a, b: tuple[param: int]): bool {.closure.} = a.param == b.param)
+```
 
 ## Other features
 

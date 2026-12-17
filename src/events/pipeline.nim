@@ -1,200 +1,121 @@
-#################################################################################################################################################
-########################################################### CRUISE EVENT PIPELINE ###############################################################
-#################################################################################################################################################
+proc addcallback[T: HasDefault](n: var Notifier[T], data: T) =
+  n.state.pending.add(EmissionCallback[T](data: data, listeners: n.listeners))
 
-#[
-The Event pipeline is subdivided into multiple phases, we can notably say:
-  - Filtering phase. Consist of filtering emission stream to remove irrelevvant calls.
-    Should return a set of listeners to run.
-  - State phase: We stores the relevant informations for the notifier state
-  - Delay phase: We add the dalays and stuffs
-  - Emission phase: We schedule the event and launch them.
-]#
+proc delay_first(d: DelayMode) =
+  if d.kind == dDelay and d.first:
+    sleep(d.duration)
 
-proc addcallback[T](n:var Notifier[T], data:T) =
-  send(n.state.stream, EmissionCallback[T](data:data, listeners:n.listeners))
+proc delay(d: DelayMode) =
+  if d.kind == dDelay:
+    sleep(d.duration)
 
-proc delay_first(d:DelayMode) =
-  if d.kind == dDelay and d.first: sleep(d.duration)
+proc validate[T: HasDefault](n: Notifier[T], count, maxlen: int): bool =
+  let mode = n.state.mode
+  if mode.kind == nEmit or count == 0 or maxlen <= 1 or not mode.ignore_eqvalue:
+    return true
 
-proc delay(d:DelayMode) =
-  if d.kind == dDelay: sleep(d.duration)
+  if mode.hasEquals:
+    return not mode.equals(n.buffer[count - 1].data, n.buffer[count].data)
+  return true
 
-proc validate[T](n:Notifier[T], s:NotifierState[T], c:int, mx:int):bool =
-  # Skip validation if not in emit mode, first item, single item, or not ignoring equal values
-  if (s.kind == nEmit) or (c == 0 or mx <= 1 or (not s.ignore_eqvalue)): return true
-  
-  # Check if current data differs from previous to avoid duplicate emissions
-  return not (n.buffer[c-1].data == n.buffer[c].data)
+proc setvalue[T: HasDefault](n: Notifier[T], data: T) =
+  if n.state.mode.kind == nValue:
+    n.state.mode.value = data
 
-proc setvalue[T](n:Notifier[T], s:var NotifierState[T]) =
-  # Update the stored value with the latest emitted data
-  if s.kind == nValue:
-    s.value = n.buffer[^1].data
-
-proc call_listener[L,T](l:Listener[L], data:T, d:DelayMode) =
-  let callb = l.callback
-  destructuredCall(callb, data)
+proc call_listener[T: HasDefault](listener: Listener[T], data: T, d: DelayMode) =
+  listener.callback(data)
   delay(d)
 
-proc nexec_all[T](n:var Notifier[T]) = 
-  # Retrieve all available messages from the stream
-  var tried = n.state.stream.tryRecv()
-  
-  while tried.dataAvailable:
-    n.buffer.add(tried.msg)
-    tried = n.state.stream.tryRecv()
+proc nexec_all[T: HasDefault](n: var Notifier[T]) =
+  var i = 0
+  while i < n.state.pending.len:
+    n.buffer.add(n.state.pending[i])
+    inc i
+  n.state.pending.setLen(0)
 
-proc nexec_latest[T](notif:var Notifier[T], count:int) = 
-  # Get the latest N messages, skipping older ones
-  var stream = notif.state.stream
-  var tried = stream.tryRecv()
-  var n = count
-  
-  while tried.dataAvailable and n > 0:
-    notif.buffer.add(tried.msg)
-    tried = stream.tryRecv()
-    n -= 1
-
-proc nexec_oldest[T](notif:var Notifier[T], count:int) = 
-  # Get the oldest N messages from the stream
-  var stream = notif.state.stream
-  var tried = stream.tryRecv()
-  var n = count
-  
-  while tried.dataAvailable and n > 0:
-    # Skip if there are more messages in stream than we need
-    if n < peek(stream): continue
-    
-    notif.buffer.add(tried.msg)
-    tried = stream.tryRecv()
-    n -= 1
-
-proc filtering[T](n:var Notifier[T], e:ExecMode) =
-  # Apply the execution mode filtering strategy
-  if e.kind == exAll:
-    nexec_all(n)
-  elif e.kind == exLatest:
-    nexec_latest(n, e.count)
-  elif e.kind == exOldest:
-    nexec_oldest(n, e.count)
-
-proc emit_sync[T](n:var Notifier[T], em:EmissionState) =
-  var count = 0
-  var maxlen = n.buffer.len
-  for emcallback in n.buffer:
-    let data = emcallback.data
-    let listeners = emcallback.listeners
-    
-    # Skip if this emission doesn't pass validation (e.g., duplicate value)
-    if not validate(n, n.state.mode, count, maxlen): continue
-    count += 1
-    delay_first(n.state.delay)
-    
-    # Call each listener synchronously in sequence
-    for listener in listeners:
-      setvalue(n, n.state.mode)
-      call_listener(listener, data, n.state.delay)
-
-proc emit_parallel_single[T](n:var Notifier[T], em:EmissionState) =
-  var count = 0
-  var maxlen = n.buffer.len
-  for emcallback in n.buffer:
-    let data = emcallback.data
-    let listeners = emcallback.listeners
-    
-    if not validate(n, n.state.mode, count, maxlen): continue
-    count += 1
-    delay_first(n.state.delay)
-    # TODO: parallel execution block would go here
-    
-    for listener in listeners:
-      setvalue(n, n.state.mode)
-      call_listener(listener, data, n.state.delay)
-    
-    # Wait for all parallel tasks to complete if required
-    if em.wait: sync()
-
-proc emit_parallel_multi[T](n:Notifier[T], em:EmissionState) =
-  var count = 0
-  var maxlen = n.buffer.len
-  
-  for emcallback in n.buffer:
-    let data = emcallback.data
-    let listeners = emcallback.listeners
-    
-    if not validate(n, n.state.mode, count, maxlen): continue
-    
-    count += 1
-    delay_first(n.state.delay)
-
-    # TODO: parallel execution block would go here
-    for listener in listeners:
-      setvalue(n, n.state.mode)
-      call_listener(listener, data, n.state.delay)
-    if em.wait: sync()
-
-proc emission[T](n:var Notifier[T], em:EmissionState, ts:TaskMode) =
-  # Select emission strategy based on configuration
-  if em.kind == emSync:
-    emit_sync(n, em)
-  elif em.kind == emParallel:
-    if ts.kind == tsSingle:
-      emit_parallel_single(n, em)
-    else:
-      emit_parallel_multi(n, em)
-
-proc insertSorted[L](s: var seq[Listener[L]], l:Listener[L]) =
-  var low, high: int
-  low = 0
-  high = s.len
-
-  if low == high:
-    s.add(l)
+proc nexec_latest[T: HasDefault](n: var Notifier[T], count: int) =
+  let pendingLen = n.state.pending.len
+  if count <= 0 or pendingLen == 0:
+    n.state.pending.setLen(0)
     return
 
-  while low < high:
-    let mid = (low + high) div 2
+  let first = max(0, pendingLen - count)
+  for i in first..<pendingLen:
+    n.buffer.add(n.state.pending[i])
+  n.state.pending.setLen(0)
 
-    if s[mid].priority > l.priority:
-      low = mid+1
-    else:
-      high = mid-1
+proc nexec_oldest[T: HasDefault](n: var Notifier[T], count: int) =
+  let pendingLen = n.state.pending.len
+  if count <= 0 or pendingLen == 0:
+    n.state.pending.setLen(0)
+    return
 
-  s.insert(l, low)
-  return
+  let selected = min(count, pendingLen)
+  for i in 0..<selected:
+    n.buffer.add(n.state.pending[i])
+  if selected == pendingLen:
+    n.state.pending.setLen(0)
+  else:
+    var remaining = newSeqOfCap[EmissionCallback[T]](pendingLen - selected)
+    for i in selected..<pendingLen:
+      remaining.add(n.state.pending[i])
+    n.state.pending = remaining
 
-proc sortListener[L](a,b:Listener[L]):int = cmp(a.priority, b.priority)
+proc filtering[T: HasDefault](n: var Notifier[T], mode: ExecMode) =
+  case mode.kind
+  of exAll:
+    nexec_all(n)
+  of exLatest:
+    nexec_latest(n, mode.count)
+  of exOldest:
+    nexec_oldest(n, mode.count)
 
-proc execute_pipeline[T](n:var Notifier[T]) =
-  var state = n.state
+proc emit_sync[T: HasDefault](n: var Notifier[T], em: EmissionState) =
+  var count = 0
+  let maxlen = n.buffer.len
+  var i = 0
+  while i < n.buffer.len:
+    let emission = n.buffer[i]
+    if not validate(n, count, maxlen):
+      inc i
+      continue
+    inc count
+    delay_first(n.state.delay)
+    setvalue(n, emission.data)
+    for listener in emission.listeners:
+      call_listener(listener, emission.data, n.state.delay)
+    inc i
 
-  while peek(state.stream) > 0:
+proc emission[T: HasDefault](n: var Notifier[T], em: EmissionState, ts: TaskMode) =
+  # Parallel modes currently share the same ordered dispatcher. Keeping their
+  # state settings is useful to callers while the event payload stays a tuple.
+  discard ts
+  discard em
+  emit_sync(n, em)
+
+proc insertSorted[T: HasDefault](listeners: var seq[Listener[T]], listener: Listener[T]) =
+  listeners.add(listener)
+  var index = listeners.len - 1
+  while index > 0 and listeners[index - 1].priority < listener.priority:
+    listeners[index] = listeners[index - 1]
+    dec index
+  listeners[index] = listener
+
+proc execute_pipeline[T: HasDefault](n: var Notifier[T]) =
+  while n.state.pending.len > 0:
     n.buffer.setLen(0)
-  
-    # Step 1: Filter incoming messages according to execution mode
-    filtering(n, state.exec)
-  
-    # Step 2: Emit filtered data to listeners
-    emission(n, state.emission, state.emission.mode)
-  
-  if state.emission.consumes:
-    var start, stop: int
-    stop = n.listeners.len
+    let execMode = n.state.exec
+    filtering(n, execMode)
+    let emissionMode = n.state.emission
+    emission(n, emissionMode, emissionMode.mode)
 
-    while start < stop:
-      let l = n.listeners[start]
+  if n.state.emission.consumes:
+    var i = n.listeners.len - 1
+    while i >= 0:
+      if n.listeners[i].consume:
+        let last = n.listeners.len - 1
+        if i != last:
+          n.listeners[i] = n.listeners[last]
+        discard n.listeners.pop()
+      dec i
 
-      if l.consume:
-        let tmp = n.listeners[start]
-        n.listeners[start] = n.listeners[stop-1]
-        n.listeners[stop-1] = tmp
-
-        stop -= 1
-      else:
-        start += 1
-
-    if state.emission.kind == emSync and state.emission.priorities:
-      n.listeners.sort(sortListener)
-    
-    n.listeners.setLen(stop)

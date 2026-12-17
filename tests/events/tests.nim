@@ -1,4 +1,5 @@
-import unittest
+import ../support
+import std/[assertions]
 include "../../src/events/events.nim"
 
 include "internals.nim"

@@ -1,141 +1,82 @@
-
-
 suite "Notifier core operations":
-  
-  test "connect + emit works and call the callbacks":
+  test "connect and emit pass the tuple to listeners":
     var received = 0
+    var n = newNotifier[tuple[x: int]]()
+    let callback: Observer[tuple[x: int]] = proc(value: tuple[x: int]) {.closure.} =
+      received = value.x
 
-    proc cb(v: int) =
-      received = v
-
-    notifier n(x:int)
-    n.open()
-
-    n.connect(cb)
-    n.emit((x:42))
-
+    n.connect(callback)
+    n.emit((x: 42))
     check received == 42
 
-
-  test "disconnect delete callback":
+  test "disconnect removes the listener":
     var received = 0
+    var n = newNotifier[tuple[x: int]]()
+    let callback: Observer[tuple[x: int]] = proc(value: tuple[x: int]) {.closure.} =
+      received = value.x
 
-    proc cb(v: int) =
-      received = v
-
-    notifier n(x:int)
-    n.open()
-
-    n.connect(cb)
-    n.disconnect(cb)
-
-    n.emit((x:99))
-
+    n.connect(callback)
+    n.disconnect(callback)
+    n.emit((x: 99))
     check received == 0
 
-
-  test "[] = trigger emit":
+  test "value assignment emits and stores the tuple":
     var received = 0
+    var n = newNotifier[tuple[x: int]]()
+    n.enableValue()
+    n.connect(proc(value: tuple[x: int]) {.closure.} = received = value.x)
 
-    proc cb(v: int) =
-      received = v
-
-    notifier n(x:int)
-    n.open()
-    enable_value(n)
-
-    n.connect(cb)
-    n[0] = (x:10)
+    n[0] = (x: 10)
 
     check received == 10
-    check n[0][0] == 10
+    check n[0].x == 10
 
-
-  test "[] ignore identical updates when ignore_eqvalue = true":
+  test "value mode can ignore identical tuples":
     var count = 0
+    var n = newNotifier[tuple[x: int]]()
+    n.enableValue()
+    n.ignoreEqValue(proc(a, b: tuple[x: int]): bool {.closure.} = a.x == b.x)
+    n.connect(proc(value: tuple[x: int]) {.closure.} = inc count)
 
-    proc cb(v: int) =
-      inc count
-
-    notifier n(x:int)
-    n.open()
-    enable_value(n)
-
-    # setup
-    ignoreEqValue(n)
-    n.connect(cb)
-
-    n[0] = (x:5)
-    n[0] = (x:5)
-    n[0] = (x:5)
+    n[0] = (x: 5)
+    n[0] = (x: 5)
+    n[0] = (x: 5)
 
     check count == 1
 
-
-  test "reset notifier":
+  test "reset removes listeners and pending values":
     var received = 0
-    proc cb(v: int) = received = v
-
-    notifier n(x:int)
-    n.open()
-    enable_value(n)
-    n.connect(cb)
-
-    n.emit((x:3))
+    var n = newNotifier[tuple[x: int]]()
+    n.connect(proc(value: tuple[x: int]) {.closure.} = received = value.x)
+    n.emit((x: 3))
     check received == 3
     check n.listeners.len == 1
 
     n.reset()
-
     check n.listeners.len == 0
-    
-    n.emit((x:7))
+    n.emit((x: 7))
     check received == 3
 
-
-  test "open / close initialize and destroy resources":
-    notifier n(x:int)
-
-    # Should not crash
+  test "open and close are safe":
+    var n = newNotifier[tuple[x: int]]()
     n.open()
     n.close()
 
+  test "deferred emissions run on flush":
+    var received = 0
+    var n = newNotifier[tuple[x: int]]()
+    n.connect(proc(value: tuple[x: int]) {.closure.} = received = value.x)
+    n.emitDefer((x: 1))
+    check received == 0
+    n.flush()
+    check received == 1
 
-  test "wait signal":
-    var unlocked = true
-
-    notifier n(x:int)
-    n.open()
-
-    let start = now()
-
-    let f = proc () =
-      sleep(100)
-      unlocked = true
-      n.emit((x:1))
-
-    #spawn f()
-
-    #n.wait()
-
-    check unlocked == true
-
-    # check (now() - start) < 300
-
-
-  test "connect with multiple callbacks respect order (priority)":
+  test "priority order is descending":
     var order: seq[int] = @[]
-
-    proc cb1(v:int) = order.add(1)
-    proc cb2(v:int) = order.add(2)
-
-    notifier n(x:int)
+    var n = newNotifier[tuple[x: int]]()
     n.setPriority(true)
-    n.open()
+    n.connect(proc(value: tuple[x: int]) {.closure.} = order.add(2), priority = 0)
+    n.connect(proc(value: tuple[x: int]) {.closure.} = order.add(1), priority = 10)
 
-    n.connect(cb2, priority = 0)
-    n.connect(cb1, priority = 10)
-
-    n.emit((x:7))
-
-    check order == @[1,2]
+    n.emit((x: 7))
+    check order == @[1, 2]
