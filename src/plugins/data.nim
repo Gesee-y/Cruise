@@ -22,8 +22,7 @@ type
     inited: bool
 
 proc newPluginResource[T](obj: T): PluginResource =
-  result = PluginResource()
-  result.data = cast[pointer](obj)
+  result = PluginResource(data: cast[pointer](obj))
 
 template contains(s: seq[bool], sys:int): bool =
   s[sys]
