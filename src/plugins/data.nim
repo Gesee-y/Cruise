@@ -7,8 +7,8 @@ type
     data: pointer
     readRequests: BitSet   # sys ids who read this resource
     writeRequests: BitSet  # sys ids who write this resource
-    isWriteRequested: Atomic[int]
-    isReadRequested: Atomic[int]
+    isWriteRequested: AtomicInt
+    isReadRequested: AtomicInt
     dirty: bool
     cachedGraph: DiGraph
 
@@ -27,7 +27,7 @@ proc newPluginResource[T](obj: T): PluginResource =
 template contains(s: seq[bool], sys:int): bool =
   s[sys]
 
-template contains(s: var seq[Atomic[bool]], sys:int): bool =
+template contains(s: var seq[AtomicBool], sys:int): bool =
   s[sys].load()
 
 proc anySet(s: seq[bool]): bool =
@@ -37,7 +37,7 @@ proc anySet(s: seq[bool]): bool =
 
   return false
 
-proc anySet(s: var seq[Atomic[bool]]): bool =
+proc anySet(s: var seq[AtomicBool]): bool =
   for b in s.mitems():
     if b.load():
       return true
@@ -107,7 +107,7 @@ proc addWriteRequest*(manager: var PResourceManager, sys, id: int) =
   manager.dirty = true
   manager.resources[id].writeRequests.incl sys
 
-proc addWriteRequest[T](manager: var PResourceManager, sys: int) =
+proc addWriteRequest*[T](manager: var PResourceManager, sys: int) =
   manager.addWriteRequest(sys, manager.toId[$T][0])
 
 # ------------------------------------------------------------

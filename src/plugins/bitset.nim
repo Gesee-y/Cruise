@@ -87,7 +87,7 @@ func min*(s: BitSet): int =
   for wi in 0 ..< s.data.len:
     let w = s.data[wi]
     if w != 0u64:
-      return wi * WordBits + countTrailingZeroBits(w)
+      return wi * WordBits + trailingZeroBits(w)
   -1
 
 func max*(s: BitSet): int =
@@ -95,7 +95,7 @@ func max*(s: BitSet): int =
   for wi in countdown(s.data.len - 1, 0):
     let w = s.data[wi]
     if w != 0u64:
-      return wi * WordBits + (63 - countLeadingZeroBits(w))
+      return wi * WordBits + (63 - leadingZeroBits(w))
   -1
 
 func nextSetBit*(s: BitSet; start: int): int =
@@ -106,7 +106,7 @@ func nextSetBit*(s: BitSet; start: int): int =
   var w = s.data[wi] shr (clamped and 63)
   while true:
     if w != 0u64:
-      return wi * WordBits + countTrailingZeroBits(w)
+      return wi * WordBits + trailingZeroBits(w)
     inc wi
     if wi >= s.data.len: return -1
     w = s.data[wi]
@@ -120,7 +120,7 @@ func prevSetBit*(s: BitSet; start: int): int =
   var w = s.data[wi] and ((2u64 shl offset) - 1u64)
   while true:
     if w != 0u64:
-      return wi * WordBits + (63 - countLeadingZeroBits(w))
+      return wi * WordBits + (63 - leadingZeroBits(w))
     dec wi
     if wi < 0: return -1
     w = s.data[wi]
@@ -130,7 +130,7 @@ iterator items*(s: BitSet): int =
   for wi in 0 ..< s.data.len:
     var w = s.data[wi]
     while w != 0u64:
-      yield wi * WordBits + countTrailingZeroBits(w)
+      yield wi * WordBits + trailingZeroBits(w)
       w = w and (w - 1u64)   # clear the lowest set bit
 
 func wordsLen(s: BitSet): int {.inline.} = s.data.len

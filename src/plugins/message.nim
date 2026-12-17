@@ -19,62 +19,48 @@ type
     lock: Lock
     messages: Table[string, CMessage]
 
-var MESSAGE_TYPE_REGISTRY {.compileTime.} = initTable[int, NimNode]()
-
-proc registerMessageType(t: NimNode) =
-  MESSAGE_TYPE_REGISTRY[t.getTypeInst.repr.hash.int] = t
-
-template newMessage[T](): CMessage =
+proc newMessage[T](): CMessage =
   let data: CMData[T]
   new(data)
   GC_ref(data)
-  data.lock.initLock()
+  data.lock.init()
   result.data = cast[pointer](data)
   result.clear =
     proc(p: pointer) =
       var d = cast[CMData[T]](p)
       d.lock.withWriteLock:
-        d.data.setLen(0)
-        d.timestamps.setLen(0)
+        d.data = @[]
+        d.timestamps = @[]
   result.free =
     proc(p: pointer) =
       var d = cast[CMData[T]](p)
       GC_unref(d)
 
-macro newCEventBus*(): CEventBus =
-  let msgAdd = newNimNode(nnkStmtList)
-  let bus = ident"bus"
+proc newCEventBus*(): CEventBus =
+  result.messages = initTable[string, CMessage]()
 
-  for t in MESSAGE_TYPE_REGISTRY.values:
-    msgAdd.add quote do:
-      `bus`.messages[$`t`] = newMessage[`t`]()
-
-  return quote do:
-    var `bus` = CEventBus()
-    `msgAdd`
-
-macro addMessage*[T](bus: var CEventBus, obj: T) =
-  registerMessageType(obj)
-
-  return quote do:
-    var msg = `bus`.messages[$`T`]
-    var d = cast[CMData[`T`]](msg.data)
-    d.lock.withWriteLock:
-      d.data.add(`obj`)
-      d.timestamps.add(getMonoTime().ticks)
+proc addMessage*[T](bus: var CEventBus, obj: T) =
+  let key = $T
+  if key notin bus.messages:
+    bus.messages[key] = newMessage[T]()
+  let msg = bus.messages[key]
+  let data = cast[CMData[T]](msg.data)
+  data.lock.withWriteLock:
+    data.data.add(obj)
+    data.timestamps.add(getMonoTime().ticks)
 
 proc getMessage*[T](bus: var CEventBus, obj: T): Option[CMData[T]] =
   if $T notin bus.messages:
-    return none(CMData[T])
+    return none[CMData[T]]()
 
   var msg = bus.messages[$T]
   var d = cast[CMData[`T`]](msg.data)
   d.lock.withReadLock:
     var d = cast[CMData[T]](msg.data)
     if d.data.len <= 0:
-      return none(CMData[T])
+      return none[CMData[T]]()
 
-    some(d)
+    return some(d)
 
 proc clearMessage*(bus: var CEventBus) =
   for k, msg in bus.messages.mpairs:

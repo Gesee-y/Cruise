@@ -6,8 +6,8 @@ func isDeprecated*(s: PluginNode): bool = s.getStatus == PLUGIN_DEPRECATED
 func isWaiting*(s: PluginNode): bool = s.getStatus == PLUGIN_WAITING
 func hasFailed*(s: PluginNode): bool = s.getStatus == PLUGIN_ERR
 
-func getLastError*(s: PluginNode): CatchableError = s.lasterr
-proc setLastErr*(s: PluginNode, e: CatchableError) = s.lasterr = e
+func getLastError*(s: PluginNode): PluginException = s.lasterr
+proc setLastErr*(s: PluginNode, e: PluginException) = s.lasterr = e
 
 proc hasFailedDeps*(s: PluginNode): bool =
   for _, dependency in s.deps.pairs:
@@ -39,8 +39,7 @@ proc isResourcesAvailable*(n: PluginNode): bool =
 
 proc getDependency*[T](n: PluginNode): T =
   let key = $T
-  if not n.deps.hasKey(key):
-    raise newException(OSError, "Dependency " & key & " not found in node")
+  assert n.deps.hasKey(key), "Dependency " & key & " not found in node"
   T(n.deps[key])
 
 proc getNodeid*(p: Plugin, key: string): int =
@@ -99,21 +98,31 @@ proc remDependency*(p: var Plugin, start, target: int) =
 proc addResource*[T](p: var Plugin, obj: T): int =
   p.res_manager.addResource(obj)
 
+proc requestRead*[T](p: var Plugin, nodeId: int) =
+  addReadRequest[T](p.res_manager, nodeId)
+
+proc requestWrite*[T](p: var Plugin, nodeId: int) =
+  addWriteRequest[T](p.res_manager, nodeId)
+
+proc requestRead*[T](p: var Plugin, node: PluginNode) =
+  requestRead[T](p, node.id)
+
+proc requestWrite*[T](p: var Plugin, node: PluginNode) =
+  requestWrite[T](p, node.id)
+
 proc getReadResource*[T](node: PluginNode): lent T =
   let id = node.plugin.res_manager.getId(T)
   let resource = node.plugin.res_manager.resources[id]
-  if not resource.readRequests.contains(node.id):
-    raise newException(ValueError, "Can't access resources as read.")
+  assert resource.readRequests.contains(node.id), "Can't access resources as read."
   result = node.plugin.res_manager.getResource[:T]()
 
 proc getWriteResource*[T](node: PluginNode): var T =
   let plugin = node.plugin
-  doAssert getThreadId() == node.threadId,
+  assert getThreadId() == node.threadId,
     "Trying to access a resource outside the system's scheduled execution."
   let id = plugin.res_manager.getId(T)
   let resource = plugin.res_manager.resources[id]
-  if not resource.writeRequests.contains(node.id):
-    raise newException(ValueError, "Can't access resources as write.")
+  assert resource.writeRequests.contains(node.id), "Can't access resources as write."
   result = plugin.res_manager.getResource[:T]()
 
 proc releaseResource*(n: PluginNode, id: int) =
@@ -196,7 +205,7 @@ proc addSegment*(schedule: var Schedule, nodes: openArray[int],
     schedule.segments.add ScheduleSegment(nodes: @nodes, parallel: parallel)
 
 proc addNode*(schedule: var Schedule, nodeId: int, parallel = false) =
-  doAssert nodeId >= 0, "A schedule node ID must be non-negative"
+  assert nodeId >= 0, "A schedule node ID must be non-negative"
   if schedule.segments.len > 0 and
       schedule.segments[^1].parallel == parallel:
     schedule.segments[^1].nodes.add(nodeId)
@@ -228,9 +237,6 @@ proc runScheduledNode(node: PluginNode, routine: SystemRoutine) =
       node.lastTick = getMonoTime().ticks
       node.increaseExecCount(amount)
       node.setExecAmount()
-  except CatchableError as error:
-    node.setLastErr(error[])
-    node.setStatus(PLUGIN_ERR)
   finally:
     node.threadId = -1
     node.releaseResources()
@@ -249,16 +255,10 @@ proc runParallel(plugin: var Plugin, schedule: Schedule) =
       let nodes = plugin.idtonode
       let ids = segment.nodes
       let routine = schedule.routine
-      when defined(nimony):
-        for i in 0 ||< ids.len:
-          let nodeId = ids[i]
-          if nodeId >= 0 and nodeId < nodes.len and nodes[nodeId] != nil:
-            runScheduledNode(nodes[nodeId], routine)
-      else:
-        for i in 0..<ids.len:
-          let nodeId = ids[i]
-          if nodeId >= 0 and nodeId < nodes.len and nodes[nodeId] != nil:
-            runScheduledNode(nodes[nodeId], routine)
+      for i in 0 ||< ids.len:
+        let nodeId = ids[i]
+        if nodeId >= 0 and nodeId < nodes.len and nodes[nodeId] != nil:
+          runScheduledNode(nodes[nodeId], routine)
     else:
       for nodeId in segment.nodes:
         if nodeId >= 0 and nodeId < plugin.idtonode.len:
@@ -274,9 +274,9 @@ proc parallelScheduler*(): Scheduler =
 
 proc run*(scheduler: Scheduler, plugin: var Plugin, schedule: Schedule) =
   if scheduler.run == nil:
-    raise newException(ValueError, "Scheduler has no execution function")
+    assert false, "Scheduler has no execution function"
   if schedule.routine == nil:
-    raise newException(ValueError, "Schedule has no system routine")
+    assert false, "Schedule has no system routine"
   scheduler.run(plugin, schedule)
 
 proc execute*(plugin: var Plugin, scheduler: Scheduler, schedule: Schedule) =
@@ -296,6 +296,6 @@ proc awakeNode(node: PluginNode) = node.awake()
 proc updateNode(node: PluginNode) = node.update()
 proc shutdownNode(node: PluginNode) = node.shutdown()
 
-proc awake*(plugin: var Plugin) = plugin.pmap(awakeNode)
-proc update*(plugin: var Plugin) = plugin.pmap(updateNode)
-proc shutdown*(plugin: var Plugin) = plugin.pmap(shutdownNode)
+proc awake*(plugin: var Plugin) = pmap(awakeNode, plugin)
+proc update*(plugin: var Plugin) = pmap(updateNode, plugin)
+proc shutdown*(plugin: var Plugin) = pmap(shutdownNode, plugin)

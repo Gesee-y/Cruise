@@ -1,32 +1,32 @@
 import ../support
-import std/[tables, assertions]
+import std/[tables, assertions, syncio]
 include "../../src/plugins/plugins.nim"
 
-template genSystem(name) =
-  genSystemTy name:
-    awaken:int
-    updated:int
-    shutdowns:int
-    failOnUpdate:bool
+type
+  TestSystemBase = ref object of PluginNode
+    awaken: int
+    updated: int
+    shutdowns: int
+    failOnUpdate: bool
 
-  method awake(n:name) =
-    inc n.awaken
-    n.setStatus(PLUGIN_OK)
+  TestNode = ref object of TestSystemBase
+  OtherTestNode = ref object of TestSystemBase
+  T1 = ref object of TestSystemBase
+  T2 = ref object of TestSystemBase
+  T3 = ref object of TestSystemBase
 
-  method update(n:name) =
-    inc n.updated
-    if n.failOnUpdate:
-      raise newException(ValueError, "update failed")
+method awake(n: TestSystemBase) =
+  inc n.awaken
+  n.setStatus(PLUGIN_OK)
 
-  method shutdown(n:name) =
-    inc n.shutdowns
-    n.setStatus(PLUGIN_OFF)
+method update(n: TestSystemBase) =
+  inc n.updated
+  if n.failOnUpdate:
+    n.setStatus(PLUGIN_ERR)
 
-genSystem(TestNode)
-genSystem(OtherTestNode)
-genSystem(T1)
-genSystem(T2)
-genSystem(T3)
+method shutdown(n: TestSystemBase) =
+  inc n.shutdowns
+  n.setStatus(PLUGIN_OFF)
 
 proc newTestNode(localthread=false): TestNode =
   TestNode(

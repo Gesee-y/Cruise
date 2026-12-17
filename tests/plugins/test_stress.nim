@@ -11,7 +11,7 @@ randomize()
 method update(n:StressNode) =
   if rand(1.0) < n.failChance:
     inc n.updated
-    raise newException(ValueError, "random fail")
+    n.setStatus(PLUGIN_ERR)
 
 method getObject(n:StressNode):int = n.id
 method asKey(n:StressNode): string = "Stress" & $n.i
@@ -74,7 +74,7 @@ type
 method update(n:ExtremeNode) =
   inc n.updated
   if rand(0.0..1.0) < n.failChance:
-    raise newException(ValueError, "random fail")
+    n.setStatus(PLUGIN_ERR)
 method asKey(n:ExtremeNode): string = "Extreme" & $n.i
 
 c = 0
