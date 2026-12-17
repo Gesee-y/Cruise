@@ -83,7 +83,7 @@ template filter*[T](src: Notifier[T], fn:untyped):untyped =
     src.connect(f)
     (filt, f)
 
-template fold*[T,L,A](src: Notifier[T], init: A, fn): untyped =
+template fold*[T,A](src: Notifier[T], init: A, fn): untyped =
   ## Accumulate values from a notifier using a folding function.  
   ## Creates a new notifier that maintains an accumulated state, updating it
   ## with each emission from the source notifier using the provided function.
@@ -100,7 +100,7 @@ template fold*[T,L,A](src: Notifier[T], init: A, fn): untyped =
   ##   
   ## Example:
   ## ```nim
-  ## notifier numbers(value: int)
+  ## var numbers = newNotifier[tuple[value: int]]()
   ## numbers.open()
   ##     
   ## # Sum all emitted numbers
@@ -116,7 +116,7 @@ template fold*[T,L,A](src: Notifier[T], init: A, fn): untyped =
   ## numbers.emit((value: 2))   # Prints "Current sum: 10"
   ## ```
   block:
-    notifier fol(acc:A)
+    var fol = newNotifier[tuple[acc:A]]()
     enable_value(fol)
     var acc = init
     anoFunc(f, T, quote do:
