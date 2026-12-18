@@ -24,20 +24,20 @@ type
 proc newPluginResource[T](obj: T): PluginResource =
   result = PluginResource(data: cast[pointer](obj))
 
-func hasSys(s: seq[bool], sys:Natural): bool {.requires: sys < s.len.} =
+proc hasSys(s: seq[bool], sys:Natural): bool {.requires: sys < s.len.} =
   s[sys]
 
-func hasSys(s: var seq[bool], sys:Natural): bool {.requires: sys < s.len.} =
+proc hasSys(s: var seq[bool], sys:Natural): bool {.requires: sys < s.len.} =
   s[sys].load()
 
-func anySet(s: seq[bool]): bool =
+proc anySet(s: seq[bool]): bool =
   for b in s:
     if b:
       return true
 
   return false
 
-func anySet(s: var seq[bool]): bool =
+proc anySet(s: var seq[bool]): bool =
   for b in s.mitems():
     if b.load():
       return true
@@ -85,10 +85,11 @@ proc addReadRequest*(manager: var PResourceManager, sys: Natural, id: Natural)
   if sys > manager.maxRequestId:
     manager.maxRequestId = sys
 
-  if sys notin manager.sysToRes:
-    manager.sysToRes[sys] = @[]
+  try:
+    manager.sysToRes[sys].add(id)
+  except:
+    manager.sysToRes[sys] = @[id]
 
-  manager.sysToRes[sys].add(id)
 
   # For some reason this is needed
   {.assume: id < manager.resources.len.}
@@ -98,7 +99,7 @@ proc addReadRequest*(manager: var PResourceManager, sys: Natural, id: Natural)
   manager.resources[id].readRequests.incl sys
 
 proc addReadRequest*[T](manager: var PResourceManager, sys: Natural) =
-  manager.addReadRequest(sys, manager.toId[$T][0])
+  manager.addReadRequest(sys, manager.toId.getOrDefault($T)[0])
 
 proc addWriteRequest*(manager: var PResourceManager, sys, id: Natural)
     {.requires: id < manager.resources.len.} =
@@ -113,7 +114,7 @@ proc addWriteRequest*(manager: var PResourceManager, sys, id: Natural)
   if sys notin manager.sysToRes:
     manager.sysToRes[sys] = @[]
 
-  manager.sysToRes[sys].add(id)
+  manager.sysToRes.getOrDefault(sys).add(id)
   {.assume: id < manager.resources.len.}
   manager.resources[id].dirty = true
   manager.dirty = true
@@ -121,7 +122,7 @@ proc addWriteRequest*(manager: var PResourceManager, sys, id: Natural)
   manager.resources[id].writeRequests.incl sys
 
 proc addWriteRequest*[T](manager: var PResourceManager, sys: Natural) =
-  manager.addWriteRequest(sys, manager.toId[$T][0])
+  manager.addWriteRequest(sys, manager.toId.getOrDefault($T)[0])
 
 # ------------------------------------------------------------
 # Build the access graph for a single resource.
