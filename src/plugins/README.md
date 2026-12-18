@@ -19,12 +19,7 @@ Systems are built around the `EffectivePluginNode` concept, which requires imple
 
 ## Scheduling
 
-`Schedule` stores a system routine and ordered `ScheduleSegment`s. Use
-`addSegment` to add a batch of node IDs, marking it parallel when its nodes may
-run together, or `addNode` to append one node. A `Scheduler` is a small strategy
-object with a `run` function that receives the plugin and schedule. The built
-in `synchronousScheduler()` and `parallelScheduler()` execute the same schedule
-representation:
+`Schedule` stores a system routine and ordered `ScheduleSegment`s. Use `addSegment` to add a batch of node IDs, marking it parallel when its nodes may run together, or `addNode` to append one node. A `Scheduler` is a small strategy object with a `run` function that receives the plugin and schedule. The builtin `synchronousScheduler()`, `parallelScheduler()` and `passiveScheduler()` execute the same schedule representation:
 
 ```nim
 var schedule = newSchedule(updateSystem)
@@ -34,10 +29,9 @@ let scheduler = parallelScheduler()
 scheduler.run(plugin, schedule)
 ```
 
-For graph-derived schedules, `smap(updateSystem, plugin)` and
-`pmap(updateSystem, plugin)` remain convenience procedures. The parallel
-scheduler joins each parallel segment before advancing to the next dependency
-level.
+For graph-derived schedules, `smap(updateSystem, plugin)` and `pmap(updateSystem, plugin)` remain convenience procedures. The parallel scheduler joins each parallel segment before advancing to the next dependency level.
+
+There is the `passiveScheduler` is the most advanced and performant one. Using Continuation Passing Style, node to run are polled from the dependency graph, if suspended, another task can benefit from the CPU time, allowing the frame global execution without stall on a node because of a join. This is **cooperative multitasking** made easier by Nimony while still assuring that node requesting to run on the main thread are satisfied.
 
 ## Capability
 
@@ -62,20 +56,6 @@ dep.count = 0 # Error: Can't access `count`
 
 With this approach, multiple independent plugins can interact safely, without risking corruption of internal state.
 
-## Game logics
-
-Game logics can easily be created as systems in the graph. They are as important as any other system.
-Since no one probably want to write to much boilerplate just for a logic so we provide the `gameLogic` macro:
-
-```nim
-gameLogic MyLogic:
-  var deps = getDependency[SomeDepsType](self)
-
-  ## Some code
-
-var logic:MyLogic
-```
-
 ## Message Passing
 
 Systems can only access their dependencies, but if we let them modify those dependencies to solve our feedback problem, we end up with two issues:
@@ -92,9 +72,7 @@ But aren't we just inheriting all the problems of event-driven architecture?
 * Unstable system ordering
 * Copies and no mechanism to handle shared data
 
-...
-
-Wait — haven't we already solved the first three issues with our DAG? That's the magic. We get the best of EDA without its pain points. But we still have the shared data issue
+Wait wait, haven't we already solved the first three issues with our DAG? That's the magic. We get the best of EDA without its pain points. But we still have the shared data issue
 
 So this looks like this
 
@@ -122,11 +100,6 @@ So now for a given plugin node `MySys` we now have:
 
 ```nim
 myPlugin.addWriteRequest(mySysId, myResourceId)
-
-newSystem myPlugin, mySystem[Res1, var Res2]:
-  field0:T1
-  # ...
-  # mySystem fields
 ```
 
 Once it's done a resource DAG is etablished to make safe resources access.
@@ -135,7 +108,8 @@ An example that may help grasping this is assuming resource are components in an
 we will then have
 
 ```nim
-myPlugin.attachSystem MySys[Transform, var Velocity]
+myPlugin.addReadRequest(mySysId, TransformId)
+myPlugin.addWriteRequest(mySysId, VelocityId)
 ```
 
 Except that you're not limited to components, you can for example use it for safe access to a SceneTree, a global mesh manager or any object requiring thread safe access. 
