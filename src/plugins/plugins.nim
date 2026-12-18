@@ -72,7 +72,7 @@ type
     threadId: int
     plugin: Option[Plugin]
 
-  Plugin* = ref object
+  Plugin* = object
     ## Main object representing a set of system
     id*:PluginId
     idtonode*:seq[Option[PluginNode]]

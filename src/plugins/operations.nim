@@ -9,13 +9,20 @@ func hasFailed*(s: PluginNode): bool = s.getStatus == PLUGIN_ERR
 func getLastError*(s: PluginNode): PluginException = s.lasterr
 proc setLastErr*(s: PluginNode, e: PluginException) = s.lasterr = e
 
-func slot*(id: NodeId): int = int(uint32(id))
+func slot*(id: NodeId): Natural = 
+  let res = int(uint32(id))
+  # Safe to assume, since `id` is valid
+  assert res >= 0, "slot: Unable to get slot for negative id. Maybe it overflowed or was tampered"
+  {.assume: res >= 0.}
+  res
+
 func nodeHandle*(node: PluginNode): NodeHandle =
   NodeHandle(id: node.id, generation: node.generation, pluginId: node.pluginId)
 
-proc nodeHandle*(plugin: Plugin, nodeIndex: int): NodeHandle =
-  assert nodeIndex >= 0 and nodeIndex < plugin.idtonode.len,
+func nodeHandle*(plugin: Plugin, nodeIndex: Natural): NodeHandle =
+  assert nodeIndex < plugin.idtonode.len,
     "Node index is outside this plugin"
+  {.assume: nodeIndex < plugin.idtonode.len.}
   assert plugin.idtonode[nodeIndex].isSome,
     "Cannot create a handle for an empty plugin slot"
   plugin.idtonode[nodeIndex].get.nodeHandle
@@ -30,7 +37,9 @@ func isValid*(plugin: Plugin, handle: NodeHandle): bool =
 
 proc getNode*(plugin: Plugin, handle: NodeHandle): PluginNode =
   assert plugin.isValid(handle), "Stale node handle or handle belongs to another plugin"
-  plugin.idtonode[handle.id.slot].get
+  let nodeIndex = handle.id.slot
+  {.assume: nodeIndex < plugin.idtonode.len.}
+  plugin.idtonode[nodeIndex].get
 
 proc hasFailedDeps*(s: PluginNode): bool =
   for _, dependency in s.deps.pairs:
