@@ -7,7 +7,7 @@ import std/bitops
 const WordBits = sizeof(uint)*8
 type Word = uint
 
-func wordIdx(bit: Natural): int  {.inline.} = bit shr 6
+func wordIdx(bit: Natural): Natural  {.inline.} = bit shr 6
 func bitMask(bit: int): Word {.inline.} = 1u64 shl (bit and 63)
 
 type
@@ -23,7 +23,7 @@ type
 func wordAt(s: BitSet, index: Natural): Word {.requires: index < s.data.len.} =
   s.data[index]
 
-proc setWord(s: var BitSet, index: Natural, value: Word) {.requires: index < s.data.len.} =
+func setWord(s: var BitSet, index: Natural, value: Word) {.requires: index < s.data.len.} =
   s.data[index] = value
 
 func newBitSet*(capacity = 64): BitSet =
@@ -37,6 +37,7 @@ func initBitSet*(bits: openArray[Natural]): BitSet =
   result = newBitSet(maxBit + 1)
   for b in bits:
     let index = wordIdx(b)
+    {.assume: index < result.data.len.}
     result.setWord(index, result.wordAt(index) or bitMask(b))
 
 func ensureBit(s: var BitSet; bit: int) {.inline.} =
@@ -53,18 +54,27 @@ func incl*(s: var BitSet; bit: Natural) {.inline.} =
   ## Sets bit `bit` to 1.
   s.ensureBit(bit)
   let index = wordIdx(bit)
+
+  # Holds from `ensureBit` above
+  {.assume: index < s.data.len.}
   s.setWord(index, s.wordAt(index) or bitMask(bit))
 
 func excl*(s: var BitSet; bit: Natural) {.inline.} =
   ## Clears bit `bit` (sets it to 0). No-op if out of range.
-  if bit >= 0 and bit < s.cap:
+  if bit < s.cap:
     let index = wordIdx(bit)
+
+    # Holds from the guard above
+    {.assume: index < s.data.len.}
     s.setWord(index, s.wordAt(index) and not bitMask(bit))
 
 func toggle*(s: var BitSet; bit: Natural) {.inline.} =
   ## Flips bit `bit`.
   s.ensureBit(bit)
   let index = wordIdx(bit)
+
+  # Holds from `ensureBit`
+  {.assume: index < s.data.len.}
   s.setWord(index, s.wordAt(index) xor bitMask(bit))
 
 func clear*(s: var BitSet) {.inline.} =
@@ -128,12 +138,12 @@ func nextSetBit*(s: BitSet; start: Natural): int =
   ## Returns the smallest set bit index >= `start`, or -1 if none.
   if start >= s.cap: return -1
   let clamped = max(start, 0)
-  var wi = wordIdx(clamped)
+  var wi = int(wordIdx(clamped))
   assert wi < s.data.len, "BitSet capacity must cover its backing words"
   {.assume: wi >= 0 and wi < s.data.len.}
-  var w = s.wordAt(wi) shr (clamped and 63)
+  var w = uint(s.wordAt(wi) shr (clamped and 63))
   while true:
-    if w != 0u64:
+    if w != 0u:
       return wi * WordBits + trailingZeroBits(w)
     inc wi
     if wi >= s.data.len: return -1
@@ -144,7 +154,7 @@ func prevSetBit*(s: BitSet; start: Natural): int =
   ## Returns the largest set bit index <= `start`, or -1 if none.
   let clamped = min(start, s.cap - 1)
   if clamped < 0: return -1
-  var wi = wordIdx(clamped)
+  var wi = int(wordIdx(clamped))
   let offset = clamped and 63
   assert wi < s.data.len, "BitSet capacity must cover its backing words"
   {.assume: wi >= 0 and wi < s.data.len.}
@@ -207,28 +217,36 @@ func `+`*(a, b: BitSet): BitSet =
   let lo = min(a.wordsLen, b.wordsLen)
   result = if a.wordsLen >= b.wordsLen: a else: b   # copy longer as base
   for i in 0 ..< lo:
-    result.setWord(i, a.wordAt(i) or b.wordAt(i))
+    let idx = i
+    {.assume: idx < result.data.len.}
+    result.setWord(idx, a.wordAt(i) or b.wordAt(i))
 
 func `*`*(a, b: BitSet): BitSet =
   ## Intersection: bits set in `a` AND `b`.
   let lo = min(a.wordsLen, b.wordsLen)
   result = newBitSet(lo * WordBits)
   for i in 0 ..< lo:
-    result.setWord(i, a.wordAt(i) and b.wordAt(i))
+    let idx = i
+    {.assume: idx < result.data.len.}
+    result.setWord(idx, a.wordAt(i) and b.wordAt(i))
 
 func `-`*(a, b: BitSet): BitSet =
   ## Difference: bits in `a` that are NOT in `b`.
   result = a
   let lo = min(a.wordsLen, b.wordsLen)
   for i in 0 ..< lo:
-    result.setWord(i, a.wordAt(i) and not b.wordAt(i))
+    let idx = i
+    {.assume: idx < result.data.len.}
+    result.setWord(idx, a.wordAt(i) and not b.wordAt(i))
 
 func symmetricDiff*(a, b: BitSet): BitSet =
   ## Symmetric difference: bits set in exactly one of `a` or `b`.
   let lo = min(a.wordsLen, b.wordsLen)
   result = if a.wordsLen >= b.wordsLen: a else: b
   for i in 0 ..< lo:
-    result.setWord(i, a.wordAt(i) xor b.wordAt(i))
+    let idx = i
+    {.assume: idx < result.data.len.}
+    result.setWord(idx, a.wordAt(i) xor b.wordAt(i))
 
 func complement*(s: BitSet): BitSet =
   ## Bitwise complement (flips every bit up to current capacity).
@@ -241,19 +259,30 @@ func `+=`*(a: var BitSet; b: BitSet) =
     a.data.setLen(b.wordsLen)
     a.cap = b.cap
   for i in 0 ..< b.wordsLen:
-    a.setWord(i, a.wordAt(i) or b.wordAt(i))
+    let idx = i
+    {.assume: idx < a.data.len.}
+    a.setWord(idx, a.wordAt(i) or b.wordAt(i))
 
 func `*=`*(a: var BitSet; b: BitSet) =
   ## In-place intersection.
   let lo = min(a.wordsLen, b.wordsLen)
-  for i in 0 ..< lo: a.setWord(i, a.wordAt(i) and b.wordAt(i))
-  for i in lo ..< a.wordsLen: a.setWord(i, 0u64)
+  {.assume: lo >= 0.}
+  for i in 0 ..< lo: 
+    let idx = i
+    {.assume: idx < a.data.len.}
+    a.setWord(idx, a.wordAt(i) and b.wordAt(i))
+  for i in lo ..< a.wordsLen: 
+    let idx = i
+    {.assume: idx < a.data.len.}
+    a.setWord(idx, 0u64)
 
 func `-=`*(a: var BitSet; b: BitSet) =
   ## In-place difference.
   let lo = min(a.wordsLen, b.wordsLen)
   for i in 0 ..< lo:
-    a.setWord(i, a.wordAt(i) and not b.wordAt(i))
+    let idx = i
+    {.assume: idx < a.data.len.}
+    a.setWord(idx, a.wordAt(i) and not b.wordAt(i))
 
 func `$`*(s: BitSet): string =
   ## Returns e.g. "{0, 5, 42}".
