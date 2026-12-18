@@ -7,8 +7,8 @@ type
     data: pointer
     readRequests: BitSet   # sys ids who read this resource
     writeRequests: BitSet  # sys ids who write this resource
-    isWriteRequested: AtomicInt
-    isReadRequested: AtomicInt
+    isWriteRequested: int
+    isReadRequested: int
     dirty: bool
     cachedGraph: DiGraph
 
@@ -16,8 +16,8 @@ type
     resources*: seq[PluginResource]
     maxRequestId: int
     cachedGraph: DiGraph
-    toId:Table[string, seq[int]]
-    sysToRes: Table[int, seq[int]]
+    toId:Table[string, seq[Natural]]
+    sysToRes: Table[Natural, seq[int]]
     dirty: bool
     inited: bool
 
@@ -27,7 +27,7 @@ proc newPluginResource[T](obj: T): PluginResource =
 func hasSys(s: seq[bool], sys:Natural): bool {.requires: sys < s.len.} =
   s[sys]
 
-func hasSys(s: var seq[AtomicBool], sys:Natural): bool {.requires: sys < s.len.} =
+func hasSys(s: var seq[bool], sys:Natural): bool {.requires: sys < s.len.} =
   s[sys].load()
 
 func anySet(s: seq[bool]): bool =
@@ -37,7 +37,7 @@ func anySet(s: seq[bool]): bool =
 
   return false
 
-func anySet(s: var seq[AtomicBool]): bool =
+func anySet(s: var seq[bool]): bool =
   for b in s.mitems():
     if b.load():
       return true
@@ -50,14 +50,13 @@ proc addResource*[T](manager: var PResourceManager, obj: T): int =
   manager.dirty = true
 
   if not manager.toId.hasKey($T):
-    manager.toId[$T] = newSeq[int]()
+    manager.toId[$T] = newSeq[Natural]()
 
   manager.toId[$T].add(id)
 
   return id
 
-proc getId[T](m:PResourceManager, t:typedesc[T], i: int = 0): int
-    {.requires: $T in m.toId and i >= 0 and i < m.toId[$T].len.} =
+proc getId[T](m:PResourceManager, t:typedesc[T], i: int = 0): int =
   m.toId[$T][i]
 
 proc getResourceFromId*[T](manager: PResourceManager, id: int): T =
@@ -67,12 +66,12 @@ proc getResource*[T](manager: var PResourceManager, i:int=0): T =
   let id = manager.toId[$T][i]
   return cast[T](manager.resources[id].data)
 
-proc resetRequest(res: var PluginResource, sys: int) =
+proc resetRequest(res: var PluginResource, sys: Natural) =
   if sys in res.writeRequests: discard res.isWriteRequested.fetchSub(1)
   if sys in res.readRequests: discard res.isReadRequested.fetchSub(1)
 
-proc addReadRequest*(manager: var PResourceManager, sys, id: int)
-    {.requires: sys >= 0 and id >= 0 and id < manager.resources.len.} =
+proc addReadRequest*(manager: var PResourceManager, sys: Natural, id: Natural)
+    {.requires: id < manager.resources.len.} =
   # A sys cannot read and write the same resource
   assert not manager.resources[id].writeRequests.contains(sys),
     "sys " & $sys & " already has a write request on resource " & $id
@@ -85,16 +84,19 @@ proc addReadRequest*(manager: var PResourceManager, sys, id: int)
     manager.sysToRes[sys] = @[]
 
   manager.sysToRes[sys].add(id)
+
+  # For some reason this is needed
+  {.assume: id < manager.resources.len.}
   manager.resources[id].dirty = true
   manager.dirty = true
+  {.assume: id < manager.resources.len.}
   manager.resources[id].readRequests.incl sys
 
-proc addReadRequest*[T](manager: var PResourceManager, sys: int)
-    {.requires: sys >= 0 and $T in manager.toId and manager.toId[$T].len > 0.} =
+proc addReadRequest*[T](manager: var PResourceManager, sys: Natural) =
   manager.addReadRequest(sys, manager.toId[$T][0])
 
-proc addWriteRequest*(manager: var PResourceManager, sys, id: int)
-    {.requires: sys >= 0 and id >= 0 and id < manager.resources.len.} =
+proc addWriteRequest*(manager: var PResourceManager, sys, id: Natural)
+    {.requires: id < manager.resources.len.} =
   # A sys cannot read and write the same resource
   assert not manager.resources[id].readRequests.contains(sys),
     "sys " & $sys & " already has a read request on resource " & $id
@@ -107,12 +109,13 @@ proc addWriteRequest*(manager: var PResourceManager, sys, id: int)
     manager.sysToRes[sys] = @[]
 
   manager.sysToRes[sys].add(id)
+  {.assume: id < manager.resources.len.}
   manager.resources[id].dirty = true
   manager.dirty = true
+  {.assume: id < manager.resources.len.}
   manager.resources[id].writeRequests.incl sys
 
-proc addWriteRequest*[T](manager: var PResourceManager, sys: int)
-    {.requires: sys >= 0 and $T in manager.toId and manager.toId[$T].len > 0.} =
+proc addWriteRequest*[T](manager: var PResourceManager, sys: Natural) =
   manager.addWriteRequest(sys, manager.toId[$T][0])
 
 # ------------------------------------------------------------
@@ -136,7 +139,7 @@ proc buildAccessGraph(res: var PluginResource) =
   # large enough to hold the largest sys id.
 
   let maxId = max(res.readRequests.max, res.writeRequests.max)
-  let initialNodes = if maxId < 0: 0 else: maxId + 1
+  let initialNodes = max(0, maxId + 1)
   res.cachedGraph = newGraph(initialNodes)
 
   # Writers conflict with everyone else (readers and other writers).
@@ -175,26 +178,33 @@ proc getAccessGraph(res: var PluginResource): DiGraph =
 
   return res.cachedGraph
 
-proc mergeResourceManager*(p1, p2: var PResourceManager, idmap: Table[int, int]) =
+proc mergeResourceManager*(p1, p2: var PResourceManager, idmap: Table[Natural, Natural]) =
   for t, resourceIds in p2.toId:
     if t notin p1.toId:
-      p1.toId[t] = newSeq[int]()
+      p1.toId[t] = newSeq[Natural]()
 
-    for resIdx in resourceIds:
+    for i in 0..<resourceIds.len:
+      let resIdx = resourceIds[i]
+
+      {.assume: resIdx < p2.resources.len.}
       var resource = p2.resources[resIdx]
 
       # Remap read requests
       var newReadRequests = newBitSet()
       for i in resource.readRequests:
-        if i in idmap:
-          newReadRequests.incl(idmap[i])
+        let idx = i
+        {.assume: idx >= 0.}
+        if idx in idmap:
+          newReadRequests.incl(idmap[idx])
       resource.readRequests = newReadRequests
 
       # Remap write requests
       var newWriteRequests = newBitSet()
       for i in resource.writeRequests:
-        if i in idmap:
-          newWriteRequests.incl(idmap[i])
+        let idx = i
+        {.assume: idx >= 0.}
+        if idx in idmap:
+          newWriteRequests.incl(idmap[idx])
       resource.writeRequests = newWriteRequests
 
       resource.dirty = true

@@ -184,8 +184,8 @@ proc releaseResources*(n: PluginNode) =
 
 proc mergePlugin*(p1: var Plugin, p2: var Plugin) =
   var
-    objectToId: Table[string, int]
-    idMap: Table[int, int]
+    objectToId: Table[string, Natural]
+    idMap: Table[Natural, Natural]
 
   for i in 0..<p1.idtonode.len:
     if p1.idtonode[i].isSome:
