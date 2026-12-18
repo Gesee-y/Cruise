@@ -137,3 +137,36 @@ suite "Extreme stress test - 200+ nodes, cycles, random failures":
 
     check executedCount >= 1
     check failedCount >= 0
+
+  test "All schedulers massive plugin graph execution":
+    for scheduler in [synchronousScheduler(), parallelScheduler(), PassiveScheduler()]:
+      var p = newPlugin()
+      const N = 250
+      var nodes = newSeq[NodeHandle](N)
+
+      for i in 0..<N:
+        {.assume: i >= 0 and i < nodes.len.}
+        nodes[i] = addSystem(p, newExtremeNode())
+
+      for i in 0..<N:
+        let target = rand(0..<N)
+        {.assume: i >= 0 and i < nodes.len and target >= 0 and target < nodes.len.}
+        discard addDependency(p, nodes[i], nodes[target])
+
+        for _ in 0..<3:
+          let t2 = rand(0..<N)
+          {.assume: i >= 0 and i < nodes.len and t2 >= 0 and t2 < nodes.len.}
+          discard addDependency(p, nodes[i], nodes[t2])
+
+      p.execute(scheduler, update)
+
+      var executedCount = 0
+      for i in 0..<p.idtonode.len:
+        {.assume: i >= 0 and i < p.idtonode.len.}
+        if not p.idtonode[i].isSome:
+          continue
+        let en = ExtremeNode(p.idtonode[i].get)
+        check en.updated == 1
+        inc executedCount
+
+      check executedCount == N

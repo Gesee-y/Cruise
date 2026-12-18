@@ -420,11 +420,16 @@ proc runParallel(plugin: var Plugin, schedule: Schedule) =
         let node = plugin.getNode(handle)
         runScheduledNode(node, schedule.routine)
 
+include "passive.nim"
+
 proc synchronousScheduler*(): Scheduler =
   Scheduler(run: runSynchronous)
 
 proc parallelScheduler*(): Scheduler =
   Scheduler(run: runParallel)
+
+proc passiveScheduler*(): Scheduler =
+  Scheduler(run: runPassive)
 
 proc run*(scheduler: Scheduler, plugin: var Plugin, schedule: Schedule) =
   if scheduler.run == nil:

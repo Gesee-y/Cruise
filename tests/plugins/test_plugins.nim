@@ -288,3 +288,47 @@ suite "computeParallelLevel":
       for id in level[1]:
         if NodeId(uint32(id)) == b.id: inMain = true
     check inMain
+
+suite "Schedulers (Synchronous, Parallel, Passive)":
+
+  test "all schedulers execute diamond DAG and localthread nodes":
+    for scheduler in [synchronousScheduler(), parallelScheduler(), PassiveScheduler()]:
+      var p = newPlugin()
+      let a = TestNode()
+      let b = OtherTestNode()
+      let c = T1(localthread: true)
+      let d = T2()
+
+      let ia = addSystem(p, a)
+      let ib = addSystem(p, b)
+      let ic = addSystem(p, c)
+      let id = addSystem(p, d)
+
+      discard addDependency(p, ia, ib)
+      discard addDependency(p, ia, ic)
+      discard addDependency(p, ib, id)
+      discard addDependency(p, ic, id)
+
+      p.execute(scheduler, updateNode)
+
+      check a.updated == 1
+      check b.updated == 1
+      check c.updated == 1
+      check d.updated == 1
+
+  test "all schedulers respect resource write-read ordering":
+    for scheduler in [synchronousScheduler(), parallelScheduler(), passiveScheduler()]:
+      var p = newPlugin()
+      let a = TestNode()
+      let b = T1()
+      let ia = addSystem(p, a)
+      let ib = addSystem(p, b)
+      discard p.addResource(ResA(val: 10))
+      p.requestWrite[:ResA](ia)
+      p.requestRead[:ResA](ib)
+
+      p.execute(scheduler, updateNode)
+
+      check a.updated == 1
+      check b.updated == 1
+      check a.lastTick <= b.lastTick

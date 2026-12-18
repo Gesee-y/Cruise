@@ -3,7 +3,7 @@
 ####################################################################################################################################################
 
 import std/[tables, typetraits, options, assertions, monotimes, atomics,
-            locks, parfor, rawthreads]
+            locks, parfor, threadpool, rawthreads]
 import ../graph/graph
 import ../events/events
 import ../utilities/rwlock
