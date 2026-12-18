@@ -355,11 +355,15 @@ proc buildSchedule*(p: var Plugin, routine: SystemRoutine): Schedule =
   for level in p.parallel_cache:
     var parallelNodes = newSeq[NodeHandle](0)
     for nodeIndex in level[0]:
-      parallelNodes.add(p.nodeHandle(nodeIndex))
+      let idx = nodeIndex
+      {.assume: idx >= 0.}
+      parallelNodes.add(p.nodeHandle(idx))
     result.addSegment(parallelNodes, parallel = true)
     var localNodes = newSeq[NodeHandle](0)
     for nodeIndex in level[1]:
-      localNodes.add(p.nodeHandle(nodeIndex))
+      let idx = nodeIndex
+      {.assume: idx >= 0.}
+      localNodes.add(p.nodeHandle(idx))
     result.addSegment(localNodes, parallel = false)
 
 proc schedule*(p: var Plugin, routine: SystemRoutine): Schedule =
@@ -396,9 +400,13 @@ proc runParallel(plugin: var Plugin, schedule: Schedule) =
       let ids = segment.nodes
       let routine = schedule.routine
       for i in 0 ||< ids.len:
-        let handle = ids[i]
+        let idx = i
+        {.assume: idx >= 0 and idx < ids.len.}
+        let handle = ids[idx]
         assert plugin.isValid(handle), "Parallel schedule contains a stale node handle"
         let nodeIndex = handle.id.slot
+
+        {.assume: nodeIndex < nodes.len.}
         runScheduledNode(nodes[nodeIndex].get, routine)
     else:
       for handle in segment.nodes:

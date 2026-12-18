@@ -9,6 +9,7 @@ import ../events/events
 import ../utilities/rwlock
 
 {.feature: "staticContracts".}
+{.feature: "lenientnils".}
 
 type
   AtomicInt = int
