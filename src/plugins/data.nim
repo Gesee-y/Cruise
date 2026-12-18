@@ -176,14 +176,14 @@ proc buildAccessGraph(res: var PluginResource) =
 proc buildGlobalAccessGraph(manager: var PResourceManager) =
   if not manager.dirty and manager.inited: return
   let initialNodes = max(0, manager.maxRequestId + 1)
-  var result = newGraph(initialNodes)
+  var res = newGraph(initialNodes)
   for i in 0..<manager.resources.len:
     buildAccessGraph(manager.resources[i])
-    result.mergeEdgeInto(manager.resources[i].cachedGraph)
+    res.mergeEdgeInto(manager.resources[i].cachedGraph)
 
   manager.inited = true
   manager.dirty = false
-  manager.cachedGraph = result
+  manager.cachedGraph = res
 
 proc getAccessGraph(res: var PluginResource): DiGraph =
   if res.dirty:

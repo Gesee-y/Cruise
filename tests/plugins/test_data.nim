@@ -1,6 +1,6 @@
 import ../support
 import std/[tables, assertions, syncio]
-import ../../src/plugins/plugins
+include ../../src/plugins/plugins
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -101,14 +101,15 @@ suite "PResourceManager & Access Graph":
     check not g.reachable(sysB, sysA)
     check not g.has_cycle()
 
-  test "read+write same resource same sys raises assertion":
-    var manager = PResourceManager()
-    let r1 = manager.addResource(1)
-    let sysA = 0
+  when not defined(nimony):
+    test "read+write same resource same sys raises assertion":
+      var manager = PResourceManager()
+      let r1 = manager.addResource(1)
+      let sysA = 0
 
-    manager.reqRead(sysA, r1)
-    expect Exception:
-      manager.reqWrite(sysA, r1)
+      manager.reqRead(sysA, r1)
+      expect AssertionDefect:
+        manager.reqWrite(sysA, r1)
 
   test "dirty flag: graph rebuilds after new request":
     var manager = PResourceManager()

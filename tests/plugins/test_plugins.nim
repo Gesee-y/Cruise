@@ -1,6 +1,6 @@
 import ../support
 import std/[tables, assertions, syncio]
-import ../../src/plugins/plugins.nim
+include ../../src/plugins/plugins
 
 type
   TestSystemBase = ref object of PluginNode
@@ -38,16 +38,12 @@ proc newTestNode(localthread=false): TestNode =
   TestNode(
     enabled: true,
     localthread: localthread,
-    status: PLUGIN_OFF,
-    deps: initTable[string, PluginNode]()
   )
 
 proc newOtherTestNode(localthread=false): OtherTestNode =
   OtherTestNode(
     enabled: true,
     localthread: localthread,
-    status: PLUGIN_OFF,
-    deps: initTable[string, PluginNode]()
   )
 
 # ------------------------------------------------------------

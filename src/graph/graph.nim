@@ -381,12 +381,12 @@ func mergeInto*(dst: var DiGraph, src: DiGraph): seq[int] =
       discard dst.add_edge(a, b)
 
 func mergeEdgeInto*(dst: var DiGraph, src: DiGraph) =
-  # Assume dst and src have matching vertex, we just need to merge edges
-  assert dst.indegrees.len == src.indegrees.len
-  # Al those stand from the properties of the graph
-  {.assume: dst.indegrees.len == src.indegrees.len.}
+  # Assume dst has at least as many vertices as src, we just need to merge edges
+  assert src.indegrees.len <= dst.indegrees.len
+  # All those stand from the properties of the graph
+  {.assume: src.indegrees.len <= dst.indegrees.len.}
   {.assume: src.outedges.len == src.indegrees.len.}
-  for u in 0..<dst.indegrees.len:
+  for u in 0..<src.indegrees.len:
     if src.indegrees[u] < 0: continue
     for e in src.outedges[u]:
       let v = e.idx
