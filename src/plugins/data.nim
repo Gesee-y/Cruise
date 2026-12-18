@@ -49,10 +49,10 @@ proc addResource*[T](manager: var PResourceManager, obj: T): int =
   manager.resources.add(newPluginResource(obj))
   manager.dirty = true
 
-  if not manager.toId.hasKey($T):
-    manager.toId[$T] = newSeq[Natural]()
-
-  manager.toId[$T].add(id)
+  try:
+    manager.toId[$T].add(id)
+  except:
+    manager.toId[$T] = @[Natural(id)]
 
   return id
 
@@ -99,7 +99,11 @@ proc addReadRequest*(manager: var PResourceManager, sys: Natural, id: Natural)
   manager.resources[id].readRequests.incl sys
 
 proc addReadRequest*[T](manager: var PResourceManager, sys: Natural) =
-  manager.addReadRequest(sys, manager.toId.getOrDefault($T)[0])
+  let ids = manager.toId.getOrDefault($T)
+  assert ids.len > 0, "Resource of type `" & $T & "` is not registered"
+  let id = ids[0]
+  assert id < manager.resources.len, "Invalid resource id"
+  manager.addReadRequest(sys, id)
 
 proc addWriteRequest*(manager: var PResourceManager, sys, id: Natural)
     {.requires: id < manager.resources.len.} =
@@ -111,10 +115,10 @@ proc addWriteRequest*(manager: var PResourceManager, sys, id: Natural)
   if sys > manager.maxRequestId:
     manager.maxRequestId = sys
 
-  if sys notin manager.sysToRes:
-    manager.sysToRes[sys] = @[]
-
-  manager.sysToRes.getOrDefault(sys).add(id)
+  try:
+    manager.sysToRes[sys].add(id)
+  except:
+    manager.sysToRes[sys] = @[id]
   {.assume: id < manager.resources.len.}
   manager.resources[id].dirty = true
   manager.dirty = true
@@ -122,7 +126,11 @@ proc addWriteRequest*(manager: var PResourceManager, sys, id: Natural)
   manager.resources[id].writeRequests.incl sys
 
 proc addWriteRequest*[T](manager: var PResourceManager, sys: Natural) =
-  manager.addWriteRequest(sys, manager.toId.getOrDefault($T)[0])
+  let ids = manager.toId.getOrDefault($T)
+  assert ids.len > 0, "Resource of type `" & $T & "` is not registered"
+  let id = ids[0]
+  assert id < manager.resources.len, "Invalid resource id"
+  manager.addWriteRequest(sys, id)
 
 # ------------------------------------------------------------
 # Build the access graph for a single resource.
@@ -201,7 +209,7 @@ proc mergeResourceManager*(p1, p2: var PResourceManager, idmap: Table[Natural, N
         let idx = i
         {.assume: idx >= 0.}
         if idx in idmap:
-          newReadRequests.incl(idmap[idx])
+          newReadRequests.incl(idmap.getOrDefault(idx))
       resource.readRequests = newReadRequests
 
       # Remap write requests
@@ -210,12 +218,15 @@ proc mergeResourceManager*(p1, p2: var PResourceManager, idmap: Table[Natural, N
         let idx = i
         {.assume: idx >= 0.}
         if idx in idmap:
-          newWriteRequests.incl(idmap[idx])
+          newWriteRequests.incl(idmap.getOrDefault(idx))
       resource.writeRequests = newWriteRequests
 
       resource.dirty = true
 
-      p1.toId[t].add(p1.resources.len)
+      try:
+        p1.toId[t].add(p1.resources.len)
+      except:
+        p1.toId[t] = @[Natural(p1.resources.len)]
       p1.resources.add(resource)
 
     p1.dirty = true

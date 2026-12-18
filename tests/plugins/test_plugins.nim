@@ -1,6 +1,6 @@
 import ../support
 import std/[tables, assertions, syncio]
-include "../../src/plugins/plugins.nim"
+import ../../src/plugins/plugins.nim
 
 type
   TestSystemBase = ref object of PluginNode
@@ -14,6 +14,12 @@ type
   T1 = ref object of TestSystemBase
   T2 = ref object of TestSystemBase
   T3 = ref object of TestSystemBase
+
+method asKey(n: TestNode): string = "TestNode"
+method asKey(n: OtherTestNode): string = "OtherTestNode"
+method asKey(n: T1): string = "T1"
+method asKey(n: T2): string = "T2"
+method asKey(n: T3): string = "T3"
 
 method awake(n: TestSystemBase) =
   inc n.awaken
@@ -68,7 +74,10 @@ suite "Plugin system core":
     remSystem(p, id)
     remSystem(p, id) # should not explode
 
-    check p.idtonode[id.id.slot].isNone
+    let slot = int(id.id.slot)
+    check slot >= 0 and slot < p.idtonode.len
+    {.assume: slot >= 0 and slot < p.idtonode.len.}
+    check p.idtonode[slot].isNone
 
   test "Add dependency registers graph edge and deps table":
     var p = newPlugin()

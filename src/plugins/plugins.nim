@@ -71,7 +71,7 @@ type
     execCount: int
     lastTick*: int
     threadId: int
-    plugin: Option[Plugin]
+    plugin: Option[ptr Plugin]
 
   Plugin* = object
     ## Main object representing a set of system
@@ -121,7 +121,7 @@ func getParallelCache*(p: Plugin): var seq[array[2, seq[int]]] = p.parallel_cach
 func getGraph*(p: Plugin): var DiGraph = p.graph
 
 func getStatus*(s:PluginNode): PluginStatus = s.status
-func setStatus*(s:PluginNode, st:PluginStatus) =
+proc setStatus*(s:PluginNode, st:PluginStatus) =
   s.status = st
 
 method awake*(p:PluginNode) {.base.} = p.setStatus(PLUGIN_OK)
@@ -133,12 +133,12 @@ method getObject(p:PluginNode):RootRef {.base.} = nil
 method getCapability(p:PluginNode):RootRef {.base.} = nil
 func asKey*[T](t: typedesc[T]): string = $T
 method asKey*(p:PluginNode):string {.base.} = asKey(p.typeof)
-method increaseExecCount*(p: var PluginNode, n: int) {.base.} = p.execCount += n
+method increaseExecCount*(p: PluginNode, n: int) {.base.} = p.execCount += n
 method getExecCount(p: PluginNode): int {.base.} = p.execCount
 method getExecAmount*(p: PluginNode): int {.base.} =
   if p.execAmount == 0: 1
   else: p.execAmount
-method setExecAmount*(p: var PluginNode, n:int=1) {.base.} =
+method setExecAmount*(p: PluginNode, n:int=1) {.base.} =
   p.execAmount = n
 
 proc newNullPluginNode*():NullPluginNode =

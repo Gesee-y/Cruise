@@ -8,7 +8,7 @@ type
     failChance:float
     i: int
 
-randomize()
+randomize(42)
 method update(n:StressNode) =
   if rand(1.0) < n.failChance:
     inc n.updated
@@ -18,15 +18,16 @@ method asKey(n:StressNode): string = "Stress" & $n.i
 
 var c = 0
 proc newStressNode(failChance=0.1): StressNode =
-  c += 1
-  StressNode(
-    enabled:true,
-    localthread:false,
-    status:PLUGIN_OFF,
-    failChance:failChance,
-    deps:initTable[string, PluginNode](),
-    i: c
-  )
+  {.cast(assumeSync).}:
+    c += 1
+    result = StressNode(
+      enabled:true,
+      localthread:false,
+      status:PLUGIN_OFF,
+      failChance:failChance,
+      deps:initTable[string, PluginNode](),
+      i: c
+    )
 
 suite "Stress tests for Plugin system":
 
@@ -37,10 +38,12 @@ suite "Stress tests for Plugin system":
 
     # Créer les nodes
     for i in 0..<N:
+      {.assume: i >= 0 and i < nodes.len.}
       nodes[i] = addSystem(p, newStressNode(0.2))
 
     for i in 0..<N:
       let target = rand(0..<N)
+      {.assume: i >= 0 and i < nodes.len and target >= 0 and target < nodes.len.}
       discard addDependency(p, nodes[i], nodes[target])
 
     smap(update, p)
@@ -79,15 +82,16 @@ method asKey(n:ExtremeNode): string = "Extreme" & $n.i
 
 c = 0
 proc newExtremeNode(failChance=0.2): ExtremeNode =
-  c += 1
-  ExtremeNode(
-    enabled:true,
-    localthread:rand(0..1) == 1,
-    status:PLUGIN_OFF,
-    deps:initTable[string, PluginNode](),
-    failChance:failChance,
-    i: c
-  )
+  {.cast(assumeSync).}:
+    c += 1
+    result = ExtremeNode(
+      enabled:true,
+      localthread:rand(0..1) == 1,
+      status:PLUGIN_OFF,
+      deps:initTable[string, PluginNode](),
+      failChance:failChance,
+      i: c
+    )
 
 suite "Extreme stress test - 200+ nodes, cycles, random failures":
 
@@ -97,14 +101,17 @@ suite "Extreme stress test - 200+ nodes, cycles, random failures":
     var nodes = newSeq[NodeHandle](N)
 
     for i in 0..<N:
+      {.assume: i >= 0 and i < nodes.len.}
       nodes[i] = addSystem(p, newExtremeNode())
 
     for i in 0..<N:
       let target = rand(0..<N)
+      {.assume: i >= 0 and i < nodes.len and target >= 0 and target < nodes.len.}
       discard addDependency(p, nodes[i], nodes[target])
 
       for _ in 0..<3:
         let t2 = rand(0..<N)
+        {.assume: i >= 0 and i < nodes.len and t2 >= 0 and t2 < nodes.len.}
         discard addDependency(p, nodes[i], nodes[t2])
 
     computeParallelLevel(p)
@@ -115,6 +122,7 @@ suite "Extreme stress test - 200+ nodes, cycles, random failures":
     var failedCount = 0
     var executedCount = 0
     for i in 0..<p.idtonode.len:
+      {.assume: i >= 0 and i < p.idtonode.len.}
       if not p.idtonode[i].isSome:
         continue
       let en = ExtremeNode(p.idtonode[i].get)

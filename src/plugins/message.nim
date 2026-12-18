@@ -71,9 +71,10 @@ proc `[]`*[T](c: CMData[T], i: int): T = c.data[i]
 proc timestamp*[T](c: CMData[T], i: int): int = c.timestamps[i]
 
 iterator items*[T](c: CMData[T]): T =
-  c.lock.withReadLock:
-    for data in c.data:
-      yield data
+  {.cast(noSideEffect).}:
+    c.lock.withReadLock:
+      for data in c.data:
+        yield data
 
 proc destroy*(bus: var CEventBus) =
   for k, msg in bus.messages.mpairs:

@@ -72,16 +72,19 @@ func hasAllDepsInitialized*(s: PluginNode): bool =
         return false
     return true
 
-func isResourcesAvailable*(n: PluginNode): bool =
+proc isResourceWriteRequested(resources: var seq[PluginResource], id: int): bool =
+  if id >= 0 and id < resources.len:
+    return resources[id].isWriteRequested.load > 0
+  false
+
+proc isResourcesAvailable*(n: PluginNode): bool =
   assert n.plugin.isSome, "Resource checks require an attached node"
-  template p: untyped = n.plugin.get
+  let p = n.plugin.get
   let nodeIndex = n.id.slot
 
   try:
-    for resourceId in p.res_manager.sysToRes[nodeIndex]:
-      let id = resourceId
-      {.assume: id < p.res_manager.resources.len.}
-      if p.res_manager.resources[id].isWriteRequested.load > 0:
+    for resourceId in p[].res_manager.sysToRes[nodeIndex]:
+      if isResourceWriteRequested(p[].res_manager.resources, int(resourceId)):
         return false
   except: discard
   true
@@ -128,7 +131,7 @@ proc addSystem*(p: var Plugin, obj: PluginNode): NodeHandle =
     obj.generation = p.generations[id]
     obj.pluginId = p.id
     p.dirty = true
-    obj.plugin = some(p)
+    obj.plugin = some(addr p)
     
     # Hold from the guard above
     {.assume: id < p.idtonode.len.}
@@ -141,7 +144,8 @@ proc addSystem*(p: var Plugin, obj: PluginNode): NodeHandle =
   p.idtonode[id].get.nodeHandle
 
 proc remSystem*(p: var Plugin, handle: NodeHandle) =
-  assert p.isValid(handle), "Cannot remove a stale node handle"
+  if not p.isValid(handle):
+    return
   let id = handle.id.slot
 
   rem_vertex(p.graph, id)
@@ -158,6 +162,7 @@ proc remSystem*(p: var Plugin, handle: NodeHandle) =
     resource.dirty = resource.readRequests.contains(id) or
       resource.writeRequests.contains(id)
     resource.readRequests.excl id
+    resource.writeRequests.excl id
 
 proc addDependency*(p: var Plugin, start, target: NodeHandle): bool =
   assert p.isValid(start) and p.isValid(target),
@@ -206,7 +211,7 @@ proc requestWrite*[T](p: var Plugin, node: PluginNode) =
 
 proc getReadResource*[T](node: PluginNode): lent T =
   assert node.plugin.isSome, "Resource access requires an attached node"
-  template plugin: untyped = node.plugin.get
+  template plugin: untyped = node.plugin.get[]
   let id = plugin.res_manager.getId(T)
 
   # resource is valid so this hold
@@ -217,7 +222,7 @@ proc getReadResource*[T](node: PluginNode): lent T =
 
 proc getWriteResource*[T](node: PluginNode): var T =
   assert node.plugin.isSome, "Resource access requires an attached node"
-  template plugin: untyped = node.plugin.get
+  template plugin: untyped = node.plugin.get[]
   assert getThreadId() == node.threadId,
     "Trying to access a resource outside the system's scheduled execution."
   let id = plugin.res_manager.getId(T)
@@ -230,15 +235,17 @@ proc getWriteResource*[T](node: PluginNode): var T =
 
 proc releaseResource*(n: PluginNode, id: Natural) =
   assert n.plugin.isSome, "Resource release requires an attached node"
-  n.plugin.get.res_manager.resetRequest(id, n.id.slot)
+  n.plugin.get[].res_manager.resetRequest(id, n.id.slot)
 
 proc releaseResources*(n: PluginNode) =
   assert n.plugin.isSome, "Resource release requires an attached node"
-  template p: untyped = n.plugin.get
+  template p: untyped = n.plugin.get[]
   let nodeIndex = n.id.slot
-  if nodeIndex in p.res_manager.sysToRes:
+  try:
     for resourceId in p.res_manager.sysToRes[nodeIndex]:
       p.res_manager.resetRequest(resourceId, nodeIndex)
+  except:
+    discard
 
 proc mergePlugin*(p1: var Plugin, p2: var Plugin) =
   var
@@ -258,7 +265,7 @@ proc mergePlugin*(p1: var Plugin, p2: var Plugin) =
       continue
     let node = p2.idtonode[idx].get
     if objectToId.hasKey(node.asKey):
-      idMap[i] = objectToId[node.asKey]
+      idMap[i] = objectToId.getOrDefault(node.asKey)
     else:
       idMap[i] = p1.addSystem(node).id.slot
 

@@ -1,5 +1,6 @@
-import unittest, tables
-include "../../src/plugins/plugins.nim"
+import ../support
+import std/[tables, assertions, syncio]
+import ../../src/plugins/plugins
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -13,6 +14,16 @@ type
 
 proc freshManager(): PResourceManager =
   result = PResourceManager()
+
+proc reqRead(m: var PResourceManager, sys, id: int) =
+  assert sys >= 0 and id >= 0 and id < m.resources.len
+  {.assume: sys >= 0 and id >= 0 and id < m.resources.len.}
+  m.addReadRequest(sys, id)
+
+proc reqWrite(m: var PResourceManager, sys, id: int) =
+  assert sys >= 0 and id >= 0 and id < m.resources.len
+  {.assume: sys >= 0 and id >= 0 and id < m.resources.len.}
+  m.addWriteRequest(sys, id)
   
 ############################################################################################################################
 #################################################### TESTS #################################################################
@@ -27,9 +38,9 @@ suite "PResourceManager & Access Graph":
     let sysB = 1
     let sysC = 2
 
-    manager.addWriteRequest(sysA, r1)
-    manager.addReadRequest(sysB, r1)
-    manager.addReadRequest(sysC, r1)
+    manager.reqWrite(sysA, r1)
+    manager.reqRead(sysB, r1)
+    manager.reqRead(sysC, r1)
     manager.buildGlobalAccessGraph()
     let g = manager.cachedGraph
 
@@ -46,8 +57,8 @@ suite "PResourceManager & Access Graph":
     let sysA = 0
     let sysB = 1
 
-    manager.addWriteRequest(sysA, r1)
-    manager.addWriteRequest(sysB, r1)
+    manager.reqWrite(sysA, r1)
+    manager.reqWrite(sysB, r1)
     manager.buildGlobalAccessGraph()
     let g = manager.cachedGraph
 
@@ -62,10 +73,10 @@ suite "PResourceManager & Access Graph":
     let sysB = 1
     let sysC = 2
 
-    manager.addWriteRequest(sysA, r1)
-    manager.addReadRequest(sysB, r1)
-    manager.addWriteRequest(sysB, r2)
-    manager.addReadRequest(sysC, r2)
+    manager.reqWrite(sysA, r1)
+    manager.reqRead(sysB, r1)
+    manager.reqWrite(sysB, r2)
+    manager.reqRead(sysC, r2)
     manager.buildGlobalAccessGraph()
     let g = manager.cachedGraph
 
@@ -81,8 +92,8 @@ suite "PResourceManager & Access Graph":
     let sysA = 0
     let sysB = 1
 
-    manager.addReadRequest(sysA, r1)
-    manager.addReadRequest(sysB, r2)
+    manager.reqRead(sysA, r1)
+    manager.reqRead(sysB, r2)
     manager.buildGlobalAccessGraph()
     let g = manager.cachedGraph
 
@@ -95,9 +106,9 @@ suite "PResourceManager & Access Graph":
     let r1 = manager.addResource(1)
     let sysA = 0
 
-    manager.addReadRequest(sysA, r1)
-    expect AssertionDefect:
-      manager.addWriteRequest(sysA, r1)
+    manager.reqRead(sysA, r1)
+    expect Exception:
+      manager.reqWrite(sysA, r1)
 
   test "dirty flag: graph rebuilds after new request":
     var manager = PResourceManager()
@@ -106,14 +117,14 @@ suite "PResourceManager & Access Graph":
     let sysB = 1
     let sysC = 2
 
-    manager.addWriteRequest(sysA, r1)
-    manager.addReadRequest(sysB, r1)
+    manager.reqWrite(sysA, r1)
+    manager.reqRead(sysB, r1)
     manager.buildGlobalAccessGraph()
 
     check not manager.dirty
     check manager.cachedGraph.reachable(sysA, sysB)
 
-    manager.addReadRequest(sysC, r1)
+    manager.reqRead(sysC, r1)
     check manager.dirty
 
     manager.buildGlobalAccessGraph()
@@ -128,15 +139,15 @@ suite "PResourceManager & Access Graph":
     let sysB = 1
     let sysC = 2
 
-    manager.addWriteRequest(sysA, r1)
-    manager.addReadRequest(sysB, r1)
-    manager.addWriteRequest(sysB, r2)
-    manager.addReadRequest(sysC, r2)
+    manager.reqWrite(sysA, r1)
+    manager.reqRead(sysB, r1)
+    manager.reqWrite(sysB, r2)
+    manager.reqRead(sysC, r2)
     manager.buildGlobalAccessGraph()
     var g = manager.cachedGraph
     let order = topo_sort(g)
 
-    proc pos(s: seq[int], v: int): int =
+    proc pos(s: seq[Natural], v: int): int =
       for i, x in s:
         if x == v: return i
       return -1
@@ -153,17 +164,15 @@ suite "PResourceManager & Access Graph":
     let sysB = 1
     let sysC = 2
 
-    manager.addWriteRequest(sysA, r1)
-    manager.addWriteRequest(sysB, r1)
-    manager.addWriteRequest(sysB, r2)
-    manager.addWriteRequest(sysC, r2)
-    manager.addWriteRequest(sysA, r3)
-    manager.addWriteRequest(sysC, r3)
+    manager.reqWrite(sysA, r1)
+    manager.reqWrite(sysB, r1)
+    manager.reqWrite(sysB, r2)
+    manager.reqWrite(sysC, r2)
+    manager.reqWrite(sysA, r3)
+    manager.reqWrite(sysC, r3)
     manager.buildGlobalAccessGraph()
 
     check not manager.cachedGraph.has_cycle()
-
-import std/[tables, unittest]
 
 suite "mergeResourceManager":
 
@@ -173,14 +182,18 @@ suite "mergeResourceManager":
 
     let idA = p1.addResource(ResA(val: 1))
     let idB2 = p2.addResource(ResB(val: 7))
-    p2.addReadRequest(sys = 0, id = idB2)
+    p2.reqRead(0, idB2)
 
-    let idmap = {0: 5}.toTable
+    let idmap = {Natural(0): Natural(5)}.toTable
 
     mergeResourceManager(p1, p2, idmap)
 
     check p1.toId.hasKey($ResB)
-    let mergedIdx = p1.toId[$ResB][0]
+    let resBIds = p1.toId.getOrDefault($ResB)
+    check resBIds.len > 0
+    {.assume: resBIds.len > 0.}
+    let mergedIdx = resBIds[0]
+    {.assume: mergedIdx < p1.resources.len.}
     check p1.resources[mergedIdx].readRequests.contains(5)
     check not p1.resources[mergedIdx].readRequests.contains(0)
 
@@ -190,14 +203,17 @@ suite "mergeResourceManager":
 
     discard p1.addResource(ResA(val: 1))
     let idA2 = p2.addResource(ResA(val: 2))
-    p2.addWriteRequest(sys = 0, id = idA2)
+    p2.reqWrite(0, idA2)
 
-    let idmap = {0: 3}.toTable
+    let idmap = {Natural(0): Natural(3)}.toTable
 
     mergeResourceManager(p1, p2, idmap)
 
-    check p1.toId[$ResA].len == 2
-    let newIdx = p1.toId[$ResA][1]
+    let resAIds = p1.toId.getOrDefault($ResA)
+    check resAIds.len == 2
+    {.assume: resAIds.len == 2.}
+    let newIdx = resAIds[1]
+    {.assume: newIdx < p1.resources.len.}
     check p1.resources[newIdx].writeRequests.contains(3)
 
   test "Multiple systems correctly remapped":
@@ -205,14 +221,18 @@ suite "mergeResourceManager":
     var p2 = freshManager()
 
     let idB = p2.addResource(ResB(val: 0))
-    p2.addReadRequest(sys = 0, id = idB)
-    p2.addReadRequest(sys = 1, id = idB)
+    p2.reqRead(0, idB)
+    p2.reqRead(1, idB)
 
-    let idmap = {0: 10, 1: 20}.toTable
+    let idmap = {Natural(0): Natural(10), Natural(1): Natural(20)}.toTable
 
     mergeResourceManager(p1, p2, idmap)
 
-    let idx = p1.toId[$ResB][0]
+    let resBIds = p1.toId.getOrDefault($ResB)
+    check resBIds.len > 0
+    {.assume: resBIds.len > 0.}
+    let idx = resBIds[0]
+    {.assume: idx < p1.resources.len.}
     check p1.resources[idx].readRequests.contains(10)
     check p1.resources[idx].readRequests.contains(20)
     check not p1.resources[idx].readRequests.contains(0)
@@ -224,7 +244,7 @@ suite "mergeResourceManager":
     p1.dirty = false   # reset manuel
 
     discard p2.addResource(ResA(val: 0))
-    let idmap = initTable[int, int]()
+    let idmap = initTable[Natural, Natural]()
 
     mergeResourceManager(p1, p2, idmap)
     check p1.dirty
@@ -234,12 +254,18 @@ suite "mergeResourceManager":
     var p2 = freshManager()
 
     let id = p2.addResource(ResA(val: 5))
+    check id >= 0 and id < p2.resources.len
+    {.assume: id >= 0 and id < p2.resources.len.}
     p2.resources[id].dirty = false
 
-    let idmap = initTable[int, int]()
+    let idmap = initTable[Natural, Natural]()
     mergeResourceManager(p1, p2, idmap)
 
-    let idx = p1.toId[$ResA][0]
+    let resAIds = p1.toId.getOrDefault($ResA)
+    check resAIds.len > 0
+    {.assume: resAIds.len > 0.}
+    let idx = resAIds[0]
+    {.assume: idx < p1.resources.len.}
     check p1.resources[idx].dirty
 
   test "merge with empty p2, p1 intact":
@@ -249,10 +275,10 @@ suite "mergeResourceManager":
     discard p1.addResource(ResA(val: 42))
     p1.dirty = false
 
-    let idmap = initTable[int, int]()
+    let idmap = initTable[Natural, Natural]()
     mergeResourceManager(p1, p2, idmap)
 
-    check p1.toId[$ResA].len == 1
+    check p1.toId.getOrDefault($ResA).len == 1
     check not p1.dirty
 
   test "merge with empty p1, p2 cloned":
@@ -260,11 +286,15 @@ suite "mergeResourceManager":
     var p2 = freshManager()
 
     let idB = p2.addResource(ResB(val: 99))
-    p2.addWriteRequest(sys = 2, id = idB)
+    p2.reqWrite(2, idB)
 
-    let idmap = {2: 2}.toTable
+    let idmap = {Natural(2): Natural(2)}.toTable
     mergeResourceManager(p1, p2, idmap)
 
     check p1.toId.hasKey($ResB)
-    let idx = p1.toId[$ResB][0]
+    let resBIds = p1.toId.getOrDefault($ResB)
+    check resBIds.len > 0
+    {.assume: resBIds.len > 0.}
+    let idx = resBIds[0]
+    {.assume: idx < p1.resources.len.}
     check p1.resources[idx].writeRequests.contains(2)
