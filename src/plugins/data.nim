@@ -24,20 +24,20 @@ type
 proc newPluginResource[T](obj: T): PluginResource =
   result = PluginResource(data: cast[pointer](obj))
 
-template contains(s: seq[bool], sys:int): bool =
+func hasSys(s: seq[bool], sys:Natural): bool {.requires: sys < s.len.} =
   s[sys]
 
-template contains(s: var seq[AtomicBool], sys:int): bool =
+func hasSys(s: var seq[AtomicBool], sys:Natural): bool {.requires: sys < s.len.} =
   s[sys].load()
 
-proc anySet(s: seq[bool]): bool =
+func anySet(s: seq[bool]): bool =
   for b in s:
     if b:
       return true
 
   return false
 
-proc anySet(s: var seq[AtomicBool]): bool =
+func anySet(s: var seq[AtomicBool]): bool =
   for b in s.mitems():
     if b.load():
       return true
