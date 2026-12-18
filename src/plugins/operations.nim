@@ -100,34 +100,56 @@ proc getNodeid*(p: Plugin, key: string): Option[NodeHandle] =
 proc addSystem*(p: var Plugin, obj: PluginNode): NodeHandle =
   var id = -1
   for i in 0..<p.idtonode.len:
-    if p.idtonode[i].isSome and p.idtonode[i].get.asKey == obj.asKey:
+    let idx = i
+
+    # Well this is odd
+    {.assume: idx < p.idtonode.len.}
+    let node = p.idtonode[idx]
+    if node.isSome and node.get.asKey == obj.asKey:
       id = i
       break
 
   if id < 0:
     id = int(add_vertex(p.graph))
+    {.assume: id >= 0.}
     if id >= p.idtonode.len:
       p.idtonode.setLen(id + 1)
       p.generations.setLen(id + 1)
+
+      {.assume: id < p.generations.len.}
       p.generations[id] = 1
+    
+    {.assume: id < p.generations.len.}
     assert p.generations[id] > 0, "Node generation must be non-zero"
     obj.id = NodeId(uint32(id))
+    
+    # Well that's kind of a redundancy heh ?
+    {.assume: id < p.generations.len.}
     obj.generation = p.generations[id]
     obj.pluginId = p.id
     p.dirty = true
     obj.plugin = some(p)
+    
+    # Hold from the guard above
+    {.assume: id < p.idtonode.len.}
     p.idtonode[id] = some(obj)
 
   if id > p.res_manager.maxRequestId:
     p.res_manager.maxRequestId = id
+
+  {.assume: id < p.idtonode.len.}
   p.idtonode[id].get.nodeHandle
 
 proc remSystem*(p: var Plugin, handle: NodeHandle) =
   assert p.isValid(handle), "Cannot remove a stale node handle"
   let id = handle.id.slot
 
-  rem_vertex(p.graph, Natural(id))
+  rem_vertex(p.graph, id)
+
+  # `id` is valid so this holds
+  {.assume: id < p.idtonode.len.}
   p.idtonode[id] = none[PluginNode]()
+  {.assume: id < p.generations.len.}
   assert p.generations[id] < high(uint32), "Node generation space exhausted"
   inc p.generations[id]
   p.dirty = true
@@ -142,7 +164,10 @@ proc addDependency*(p: var Plugin, start, target: NodeHandle): bool =
     "Dependencies require live node handles from this plugin"
   let startId = start.id.slot
   let targetId = target.id.slot
-  if add_edge(p.graph, Natural(startId), Natural(targetId)):
+
+  if add_edge(p.graph, startId, targetId):
+    # Both nodes are valid so this holds
+    {.assume: startId < p.idtonode.len and targetId < p.idtonode.len.}
     let parent = p.idtonode[startId].get
     let child = p.idtonode[targetId].get
     child.deps[parent.asKey] = parent
@@ -155,7 +180,10 @@ proc remDependency*(p: var Plugin, start, target: NodeHandle) =
     "Dependencies require live node handles from this plugin"
   let startId = start.id.slot
   let targetId = target.id.slot
-  if rem_edge(p.graph, Natural(startId), Natural(targetId)):
+  
+  if rem_edge(p.graph, startId, targetId):
+    # Both nodes are valid so this holds
+    {.assume: startId < p.idtonode.len and targetId < p.idtonode.len.}
     p.idtonode[targetId].get.deps.del(p.idtonode[startId].get.asKey)
     p.dirty = true
 
@@ -178,57 +206,74 @@ proc requestWrite*[T](p: var Plugin, node: PluginNode) =
 
 proc getReadResource*[T](node: PluginNode): lent T =
   assert node.plugin.isSome, "Resource access requires an attached node"
-  let plugin = node.plugin.get
+  template plugin: untyped = node.plugin.get
   let id = plugin.res_manager.getId(T)
+
+  # resource is valid so this hold
+  {.assume: id < plugin.res_manager.resources.len.}
   let resource = plugin.res_manager.resources[id]
   assert resource.readRequests.contains(node.id.slot), "Can't access resources as read."
   result = plugin.res_manager.getResource[:T]()
 
 proc getWriteResource*[T](node: PluginNode): var T =
   assert node.plugin.isSome, "Resource access requires an attached node"
-  let plugin = node.plugin.get
+  template plugin: untyped = node.plugin.get
   assert getThreadId() == node.threadId,
     "Trying to access a resource outside the system's scheduled execution."
   let id = plugin.res_manager.getId(T)
+  
+  # resource is valid so this hold
+  {.assume: id < plugin.res_manager.resources.len.}
   let resource = plugin.res_manager.resources[id]
   assert resource.writeRequests.contains(node.id.slot), "Can't access resources as write."
   result = plugin.res_manager.getResource[:T]()
 
-proc releaseResource*(n: PluginNode, id: int) =
+proc releaseResource*(n: PluginNode, id: Natural) =
   assert n.plugin.isSome, "Resource release requires an attached node"
-  n.plugin.get.res_manager.resources[id].resetRequest(n.id.slot)
+  n.plugin.get.res_manager.resetRequest(id, n.id.slot)
 
 proc releaseResources*(n: PluginNode) =
   assert n.plugin.isSome, "Resource release requires an attached node"
-  let p = n.plugin.get
+  template p: untyped = n.plugin.get
   let nodeIndex = n.id.slot
   if nodeIndex in p.res_manager.sysToRes:
     for resourceId in p.res_manager.sysToRes[nodeIndex]:
-      p.res_manager.resources[resourceId].resetRequest(nodeIndex)
+      p.res_manager.resetRequest(resourceId, nodeIndex)
 
 proc mergePlugin*(p1: var Plugin, p2: var Plugin) =
   var
-    objectToId: Table[string, Natural]
-    idMap: Table[Natural, Natural]
+    objectToId = initTable[string, Natural]()
+    idMap = initTable[Natural, Natural]()
 
   for i in 0..<p1.idtonode.len:
-    if p1.idtonode[i].isSome:
-      objectToId[p1.idtonode[i].get.asKey] = i
+    let idx = i
+    {.assume: idx < p1.idtonode.len.}
+    if p1.idtonode[idx].isSome:
+      objectToId[p1.idtonode[idx].get.asKey] = i
 
   for i in 0..<p2.idtonode.len:
-    if not p2.idtonode[i].isSome:
+    let idx = i
+    {.assume: idx < p2.idtonode.len.}
+    if not p2.idtonode[idx].isSome:
       continue
-    let node = p2.idtonode[i].get
+    let node = p2.idtonode[idx].get
     if objectToId.hasKey(node.asKey):
       idMap[i] = objectToId[node.asKey]
     else:
       idMap[i] = p1.addSystem(node).id.slot
 
   for i, edges in p2.graph.outedges:
-    if i < p2.graph.indegrees.len and p2.graph.indegrees[i] >= 0:
+    let idx = i
+    {.assume: idx >= 0.}
+    if idx < p2.graph.indegrees.len and p2.graph.indegrees[idx] >= 0:
       for edge in edges:
-        let start = p1.idtonode[idMap[i]].get.nodeHandle
-        let target = p1.idtonode[idMap[edge.idx]].get.nodeHandle
+        let idx = idMap.getOrDefault(i)
+        let edgeIdx = idMap.getOrDefault(edge.idx)
+
+        {.assume: idx < p1.idtonode.len.}
+        let start = p1.idtonode[idx].get.nodeHandle
+        {.assume: edgeIdx < p1.idtonode.len.}
+        let target = p1.idtonode[edgeIdx].get.nodeHandle
         discard p1.addDependency(start, target)
 
   p1.res_manager.mergeResourceManager(p2.res_manager, idMap)
@@ -240,7 +285,7 @@ proc computeParallelLevel*(p: var Plugin) =
     p.dirty = false
     return
 
-  var graph = p.graph
+  template graph: untyped = p.graph
   p.res_manager.buildGlobalAccessGraph
   graph.mergeEdgeInto(p.res_manager.cachedGraph)
 
@@ -252,24 +297,38 @@ proc computeParallelLevel*(p: var Plugin) =
 
   var levels = newSeq[int](graph.indegrees.len)
   var maximum = 0
-  for vertex in sorted:
+  for i in 0..<sorted.len:
     var maxParentLevel = -1
-    for parent in graph.inedges[vertex]:
+    let vertex = sorted[i]
+
+    {.assume: vertex >= 0 and vertex < levels.len.}
+    for parent in graph.getInedges(vertex):
+
+      # Parent are always processed before children
+      {.assume: parent.idx < levels.len.}
       maxParentLevel = max(maxParentLevel, levels[parent.idx])
     levels[vertex] = maxParentLevel + 1
     maximum = max(maximum, levels[vertex])
 
-  var result = newSeq[array[2, seq[int]]](maximum + 1)
-  for level in 0..maximum:
-    result[level] = [newSeq[int](), newSeq[int]()]
+  p.parallel_cache = newSeq[array[2, seq[int]]](maximum + 1)
+  for level in 0..<p.parallel_cache.len:
+    p.parallel_cache[level] = [newSeq[int](), newSeq[int]()]
 
-  for vertex in sorted:
-    let nodeIndex = int(vertex)
+  for i in 0..<sorted.len:
+    let nodeIndex = sorted[i]
     if nodeIndex < p.idtonode.len and p.idtonode[nodeIndex].isSome:
       let mainThreadIndex = ord(p.idtonode[nodeIndex].get.localthread)
-      result[levels[nodeIndex]][mainThreadIndex].add(nodeIndex)
 
-  p.parallel_cache = result
+      # `mainThreadIndex` is comes from a `bool` so this hold 
+      {.assume: mainThreadIndex >= 0 and mainThreadIndex <= 1.}
+
+      # Every node has been processed so this old
+      {.assume: nodeIndex >= 0 and nodeIndex < levels.len.}
+      let levelIdx = levels[nodeIndex]
+
+      {.assume: levelIdx >= 0 and levelIdx < p.parallel_cache.len.}
+      p.parallel_cache[levelIdx][mainThreadIndex].add(nodeIndex)
+
   p.dirty = false
 
 proc newSchedule*(routine: SystemRoutine): Schedule =

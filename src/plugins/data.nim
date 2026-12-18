@@ -17,7 +17,7 @@ type
     maxRequestId: int
     cachedGraph: DiGraph
     toId:Table[string, seq[Natural]]
-    sysToRes: Table[Natural, seq[int]]
+    sysToRes: Table[Natural, seq[Natural]]
     dirty: bool
     inited: bool
 
@@ -69,6 +69,11 @@ proc getResource*[T](manager: var PResourceManager, i:int=0): T =
 proc resetRequest(res: var PluginResource, sys: Natural) =
   if sys in res.writeRequests: discard res.isWriteRequested.fetchSub(1)
   if sys in res.readRequests: discard res.isReadRequested.fetchSub(1)
+
+proc resetRequest(manager: var PResourceManager, res: Natural, sys: Natural) =
+  assert res < manager.resources.len
+  {.assume: res < manager.resources.len.}
+  resetRequest(manager.resources[res], sys)
 
 proc addReadRequest*(manager: var PResourceManager, sys: Natural, id: Natural)
     {.requires: id < manager.resources.len.} =

@@ -56,6 +56,12 @@ iterator indexIterator(s:seq[seq[EdgeInfo]], v:Natural): Natural =
 func isValid*(d: DiGraph, v: Natural): bool =
   result = v < d.indegrees.len and d.indegrees[v] >= 0
 
+
+func getInedges*(d: DiGraph, v: Natural): var seq[EdgeInfo] =
+  assert v < d.indegrees.len
+  {.assume: v < d.inedges.len.}
+  d.inedges[v]
+
 func setEdge(s: var seq[EdgeInfo], i: Natural, edge: EdgeInfo) =
   # Proved by the caller
   {.assume: i < s.len.}
