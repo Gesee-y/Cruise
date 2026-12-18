@@ -41,34 +41,49 @@ proc getNode*(plugin: Plugin, handle: NodeHandle): PluginNode =
   {.assume: nodeIndex < plugin.idtonode.len.}
   plugin.idtonode[nodeIndex].get
 
-proc hasFailedDeps*(s: PluginNode): bool =
-  for _, dependency in s.deps.pairs:
-    if dependency.hasFailed:
-      return true
+func hasFailedDeps*(s: PluginNode): bool =
+ {.cast(noSideEffect).}:
+    for _, dependency in uncheckedBorrow(s).deps.pairs:
+      if dependency.hasFailed:
+        return true
 
-proc hasWaitingDeps*(s: PluginNode): bool =
-  for _, dependency in s.deps.pairs:
-    if dependency.isWaiting:
-      return true
+    return false
 
-proc hasUninitializedDeps*(s: PluginNode): bool =
-  for _, dependency in s.deps.pairs:
-    if dependency.isuninitialized:
-      return true
+func hasWaitingDeps*(s: PluginNode): bool =
+ {.cast(noSideEffect).}:
+    for _, dependency in uncheckedBorrow(s).deps.pairs:
+      if dependency.isWaiting:
+        return true
 
-proc hasAllDepsInitialized*(s: PluginNode): bool =
-  for _, dependency in s.deps.pairs:
-    if not dependency.isinitialized:
-      return false
-  true
+    return false
 
-proc isResourcesAvailable*(n: PluginNode): bool =
+func hasUninitializedDeps*(s: PluginNode): bool =
+ {.cast(noSideEffect).}:
+    for _, dependency in uncheckedBorrow(s).deps.pairs:
+      if dependency.isuninitialized:
+        return true
+
+    return false
+
+func hasAllDepsInitialized*(s: PluginNode): bool =
+ {.cast(noSideEffect).}:
+    for _, dependency in uncheckedBorrow(s).deps.pairs:
+      if not dependency.isinitialized:
+        return false
+    return true
+
+func isResourcesAvailable*(n: PluginNode): bool =
   assert n.plugin.isSome, "Resource checks require an attached node"
-  let p = n.plugin.get
+  template p: untyped = n.plugin.get
   let nodeIndex = n.id.slot
-  for resourceId in p.res_manager.sysToRes[nodeIndex]:
-    if p.res_manager.resources[resourceId].isWriteRequested.load > 0:
-      return false
+
+  try:
+    for resourceId in p.res_manager.sysToRes[nodeIndex]:
+      let id = resourceId
+      {.assume: id < p.res_manager.resources.len.}
+      if p.res_manager.resources[id].isWriteRequested.load > 0:
+        return false
+  except: discard
   true
 
 proc getDependency*[T](n: PluginNode): T =
