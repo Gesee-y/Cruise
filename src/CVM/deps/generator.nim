@@ -448,18 +448,17 @@ proc getVecScalarCode(op, lhsTyName, rhsTyName: string): tuple[code: VMOpCode, s
   result = (vocNoOp, 0)
   let isLhsVec = lhsTyName.startsWith("vec")
   let isRhsVec = rhsTyName.startsWith("vec")
-  assert (isLhsVec and not isRhsVec) or (isRhsVec and not isLhsVec), "getVecScalarCode: Requires vec and scalar"
-  
-  let vecTyName = if isLhsVec: lhsTyName else: rhsTyName
-  let vecDim = if vecTyName.contains("2"): 2 elif vecTyName.contains("3"): 3 else: 4
-  let opIsFloat = vecTyName.endsWith("f")
-  result.size = vecDim * 4
-  
-  case op
-  of "*": result.code = if opIsFloat: vocVecMulf else: vocVecMuli
-  of "+": result.code = if opIsFloat: vocVecAddf else: vocVecAddi
-  of "-": result.code = if opIsFloat: vocVecSubf else: vocVecSubi
-  else: discard
+  if (isLhsVec and not isRhsVec) or (isRhsVec and not isLhsVec):
+    let vecTyName = if isLhsVec: lhsTyName else: rhsTyName
+    let vecDim = if vecTyName.contains("2"): 2 elif vecTyName.contains("3"): 3 else: 4
+    let opIsFloat = vecTyName.endsWith("f")
+    result.size = vecDim * 4
+    
+    case op
+    of "*": result.code = if opIsFloat: vocVecMulf else: vocVecMuli
+    of "+": result.code = if opIsFloat: vocVecAddf else: vocVecAddi
+    of "-": result.code = if opIsFloat: vocVecSubf else: vocVecSubi
+    else: discard
 
 # Generate the bytecode for a given expression in the register `target` if valid
 proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(pos: -1)): CAllocation =
