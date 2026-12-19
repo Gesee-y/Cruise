@@ -890,11 +890,27 @@ proc toIR(n: NifCursor): CIRNode =
         result.add(toIR(condCur))
         result.add(toIR(bodyCur))
 
-      of AssumeS, AssertS: return
+      of AssumeS, AssertS, PragmasS: return
       of ContinueS:
         result = newCIRNode(c.info, cnkContinueStmt)
       of BreakS:
         result = newCIRNode(c.info, cnkBreakStmt)
-      else: return
-    else: assert false, "Unknown node: " & renderNode(c) & ". Kind = " & $c.kind & ", Expr = " & $c.exprKind & ", Stmt = " & $c.exprKind & ", Other = " & $c.otherKind
-  else: assert false, "Unknown node: " & renderNode(c) & ". Kind = " & $c.kind & ", Expr = " & $c.exprKind & ", Stmt = " & $c.exprKind & ", Other = " & $c.otherKind
+      of IncS, DecS:
+        result = newCIRNode(c.info, cnkInfix)
+        let op = if c.stmtKind == IncS: "+=" else: "-="
+        var it = firstChild(c)
+        let ty = it.getTypeName()
+        result.add(newCIRSym(it.info, op))
+        skip it
+        result.add(toIR(it))
+        if it.hasMore:
+          skip it
+          result.add(toIR(it))
+        else:
+          if ty.startsWith("int"): result.add(newCIRIntLit(it.info, 1))
+          elif ty.startsWith("float"): result.add(newCIRFloatLit(it.info, 1.0))
+          else: reportError it.info, "Unsupported type in IncS, DecS stmt, got `" & ty & "`."
+
+      else: assert false, "Unknown node: " & renderNode(c) & ". Kind = " & $c.kind & ", Expr = " & $c.exprKind & ", Stmt = " & $c.stmtKind & ", Other = " & $c.otherKind
+    else: assert false, "Unknown node: " & renderNode(c) & ". Kind = " & $c.kind & ", Expr = " & $c.exprKind & ", Stmt = " & $c.stmtKind & ", Other = " & $c.otherKind
+  else: assert false, "Unknown node: " & renderNode(c) & ". Kind = " & $c.kind & ", Expr = " & $c.exprKind & ", Stmt = " & $c.stmtKind & ", Other = " & $c.otherKind

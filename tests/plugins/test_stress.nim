@@ -139,7 +139,7 @@ suite "Extreme stress test - 200+ nodes, cycles, random failures":
     check failedCount >= 0
 
   test "All schedulers massive plugin graph execution":
-    for scheduler in [synchronousScheduler(), parallelScheduler(), PassiveScheduler()]:
+    for scheduler in [synchronousScheduler(), parallelScheduler(), passiveScheduler()]:
       var p = newPlugin()
       const N = 250
       var nodes = newSeq[NodeHandle](N)

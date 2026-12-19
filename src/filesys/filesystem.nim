@@ -39,7 +39,7 @@ type
     name*:         string       ## Absolute path on disk
     gen*:          int          ## Generation counter when this node was last seen
     lastGen*:      int          ## Previous generation (used for stale-node detection)
-    lastModified*: int         ## Last modification time, used for hot-reload detection
+    lastModified*: int          ## Last modification time, used for hot-reload detection
     dontWatch*:    bool         ## When true, this node (and its subtree if dir) is excluded
                                 ## from diffTree, detectChanges, and all watch callbacks.
     case kind*: FileNodeKind

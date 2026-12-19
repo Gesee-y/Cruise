@@ -448,17 +448,18 @@ proc getVecScalarCode(op, lhsTyName, rhsTyName: string): tuple[code: VMOpCode, s
   result = (vocNoOp, 0)
   let isLhsVec = lhsTyName.startsWith("vec")
   let isRhsVec = rhsTyName.startsWith("vec")
-  if (isLhsVec and not isRhsVec) or (isRhsVec and not isLhsVec):
-    let vecTyName = if isLhsVec: lhsTyName else: rhsTyName
-    let vecDim = if vecTyName.contains("2"): 2 elif vecTyName.contains("3"): 3 else: 4
-    let opIsFloat = vecTyName.endsWith("f")
-    result.size = vecDim * 4
-    
-    case op
-    of "*": result.code = if opIsFloat: vocVecMulf else: vocVecMuli
-    of "+": result.code = if opIsFloat: vocVecAddf else: vocVecAddi
-    of "-": result.code = if opIsFloat: vocVecSubf else: vocVecSubi
-    else: discard
+  assert (isLhsVec and not isRhsVec) or (isRhsVec and not isLhsVec), "getVecScalarCode: Requires vec and scalar"
+  
+  let vecTyName = if isLhsVec: lhsTyName else: rhsTyName
+  let vecDim = if vecTyName.contains("2"): 2 elif vecTyName.contains("3"): 3 else: 4
+  let opIsFloat = vecTyName.endsWith("f")
+  result.size = vecDim * 4
+  
+  case op
+  of "*": result.code = if opIsFloat: vocVecMulf else: vocVecMuli
+  of "+": result.code = if opIsFloat: vocVecAddf else: vocVecAddi
+  of "-": result.code = if opIsFloat: vocVecSubf else: vocVecSubi
+  else: discard
 
 # Generate the bytecode for a given expression in the register `target` if valid
 proc genExpr(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(pos: -1)): CAllocation =
@@ -1367,11 +1368,12 @@ proc getElemSize(ctx: CodeGenCtx, name: string, current = -1): int =
 
 proc genVar(ctx: var CodeGenCtx, c: CIRNode) =
   let symDef = c.getArg(0)
-  let varName {.used.} = symDef.getArg(0).name
+  let varName = symDef.getArg(0).name
   let typeName = symDef.getArg(1).name
   let tid = ctx.cache.getType(typeName)
   {.assume: tid >= 0.}
   let elemSize = ctx.getElemSize(ctx.cache.getTypeInstance(tid).returnType)
+  
   let l = getLiveness(varName)
   let bp = l.birth
   var lline = l.dead.line
@@ -1713,9 +1715,10 @@ proc genFunc(ctx: var CodeGenCtx, c: CIRNode) =
 proc genInfix(ctx: var CodeGenCtx, c: CIRNode, target: CAllocation = CAllocation(pos: -1)): CAllocation =
   {.assume: c.args.len >= 3.}
   result = default(CAllocation)
+
   let sourceOp = c.getArg(0).name
   let inplaceOp = sourceOp.inplaceBaseOperator
-  
+
   var lhsNode = c.getArg(1)
   var rhsNode = c.getArg(2)
 

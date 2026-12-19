@@ -292,7 +292,7 @@ suite "computeParallelLevel":
 suite "Schedulers (Synchronous, Parallel, Passive)":
 
   test "all schedulers execute diamond DAG and localthread nodes":
-    for scheduler in [synchronousScheduler(), parallelScheduler(), PassiveScheduler()]:
+    for scheduler in [synchronousScheduler(), parallelScheduler(), passiveScheduler()]:
       var p = newPlugin()
       let a = TestNode()
       let b = OtherTestNode()

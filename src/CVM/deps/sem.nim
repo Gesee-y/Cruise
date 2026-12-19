@@ -12,7 +12,7 @@ proc resolveSymbol(cache: var TypeCache, n: CIRNode) =
       return
     else:
       reportError n.info, """Unable to resolve symbol `""" & n.name & """`. May be a symbol inaccessible from the current module or not natively supported by GPU"""
-
+      
   setSymDeath(n.name, n.info)
 
 proc extendLifetime(cache: var TypeCache, n: CIRNode, pos: LineInfo) =
